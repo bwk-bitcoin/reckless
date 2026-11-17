@@ -377,6 +377,32 @@ auto hasVisibleAccessFailure(QWidget *page, const QString &error = QStringLitera
     });
 }
 
+// Dropping a bundle of a plugin already listed and off updates it without a caption;
+// one not listed yet is added with its caption (ws-plaude/silent#141).
+void importCaptions(modal::AppSettings *settings, PluginRegistry *registry, const QString &id,
+                    const QString &shots) {
+    auto *result = settings->findChild<QLabel *>(QStringLiteral("pluginResult"));
+    require(result != nullptr, "the plugin import caption exists");
+    require(!registry->isPluginEnabled(id) && visibleToggle(settings, id) != nullptr,
+            "the listed plugin is off");
+    settings->onBundlesImported({id}, {});
+    waitForRegistry(registry);
+    QCoreApplication::processEvents();
+    require(!result->isVisibleTo(settings), "updating a plugin that is off shows no caption");
+    if (!shots.isEmpty()) {
+        require(QDir().mkpath(shots), "create import captures directory");
+        require(settings->window()->grab().save(
+                    QDir(shots).filePath(QStringLiteral("issue141-updated.png"))),
+                "capture the whole window after the update");
+    }
+    auto fresh = QStringLiteral("import.fresh");
+    settings->onBundlesImported({fresh}, {});
+    require(result->isVisibleTo(settings) && result->text().contains(fresh),
+            "adding a plugin not listed yet shows its caption");
+    waitForRegistry(registry);
+    QCoreApplication::processEvents();
+}
+
 void staleSettingsGrant(modal::AppSettings *settings, PluginRegistry *registry, const QString &id,
                         const QByteArray &bytes, bool forget, const QString &shots) {
     auto hash =
@@ -817,6 +843,7 @@ void pluginAccessSettingsFailureSmoke(const QString &shots) {
     window.showTab(settings);
     QCoreApplication::processEvents();
     waitForRegistry(registry);
+    importCaptions(settings, registry, id, shots);
     staleSettingsGrant(settings, registry, id, bytes, false, shots);
     staleSettingsGrant(settings, registry, id, bytes, true, shots);
     accessModalOverSettings(&window, settings, registry, id, bytes, shots);

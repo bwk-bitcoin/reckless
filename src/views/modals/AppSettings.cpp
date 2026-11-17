@@ -200,6 +200,7 @@ void AppSettings::initMain() {
     m_removal_retry_btn->setVisible(false);
     m_removal_notice->setAction(m_removal_retry_btn);
     m_plugin_result = new Label(LabelRole::Caption);
+    m_plugin_result->setObjectName(QStringLiteral("pluginResult"));
     m_plugin_result->setTone(LabelTone::Success);
     m_plugin_result->setWordWrap(true);
     m_plugin_result->setVisible(false);
@@ -819,10 +820,16 @@ void AppSettings::onBundlesImported(const QStringList &plugin_ids, const QString
         m_plugin_notice->setText(errors.join(QLatin1Char('\n')));
         m_plugin_notice->setVisible(true);
     }
+    // A plugin already listed is updated: off, its row says all there is to know; on,
+    // it keeps running the old version (ws-plaude/silent#141).
     QStringList added;
     QStringList updated;
     for (const auto &id : plugin_ids) {
-        (m_plugin_registry->isPluginEnabled(id) ? updated : added).append(id);
+        if (!m_plugin_meta.contains(id)) {
+            added.append(id);
+        } else if (m_plugin_registry->isPluginEnabled(id)) {
+            updated.append(id);
+        }
     }
     m_plugin_registry->rescanDiscoveredPlugins();
     if (!m_plugin_registry->pluginRemovalReadError().isEmpty()) {
