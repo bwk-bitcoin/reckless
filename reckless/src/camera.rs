@@ -29,7 +29,7 @@ const MIN_CAPTURE_WIDTH: u32 = 1280;
 const MIN_CAPTURE_HEIGHT: u32 = 720;
 const MIN_CAPTURE_FPS: u32 = 10;
 /// bwk_qr::Config::default().max_image_pixels: a larger frame is downscaled before it
-/// is published, as a scan would refuse it.
+/// is published, so the preview and the scan work on at most this many pixels.
 const MAX_FRAME_PIXELS: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

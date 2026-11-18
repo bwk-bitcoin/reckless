@@ -12,7 +12,7 @@ use bwk_qr::{
 
 use crate::{
     ffi,
-    image::{box_downscale, downscale_factor, rgb_to_luma, RGB_CHANNELS},
+    image::{rgb_to_luma, RGB_CHANNELS},
 };
 
 /// Splits `payload` into BBQR parts of `part_bytes`, one QR image each.
@@ -56,15 +56,13 @@ impl Scanner {
     /// A frame that holds no readable part, or an unreadable one, completes nothing:
     /// a camera frame routinely does.
     pub fn scan(&mut self, rgb: &[u8], width: u32, height: u32) -> ScanOutcome {
-        // The scanner refuses a frame above its pixel limit as a bad frame.
-        let factor = downscale_factor(width, height, Config::default().max_image_pixels);
-        let luma = box_downscale(&rgb_to_luma(rgb), width, height, 1, factor);
+        // The decoder shrinks a frame above its pixel limit itself.
         let decoded = self
             .decoder
             .process_raw(&Image {
-                data: luma.data,
-                width: luma.width,
-                height: luma.height,
+                data: rgb_to_luma(rgb),
+                width,
+                height,
             })
             .unwrap_or_else(|e| {
                 log::debug!("bbqr: unreadable frame: {e}");
@@ -282,6 +280,42 @@ mod tests {
             outcome.payloads,
             vec![ADDRESS.as_bytes().to_vec()],
             "the plain code's text is the payload"
+        );
+    }
+
+    /// `code` drawn 6 times larger on a white 1920 x 1080 frame, above the decoder's
+    /// pixel limit, as a camera that only offers 1080p hands it over.
+    fn full_hd(code: &Image) -> Image {
+        const SCALE: u32 = 6;
+        let (width, height) = (1920, 1080);
+        let mut data = vec![255; (width * height) as usize];
+        let (left, top) = (
+            (width - code.width * SCALE) / 2,
+            (height - code.height * SCALE) / 2,
+        );
+        for y in 0..code.height * SCALE {
+            for x in 0..code.width * SCALE {
+                data[((top + y) * width + left + x) as usize] =
+                    code.data[((y / SCALE) * code.width + x / SCALE) as usize];
+            }
+        }
+        Image {
+            data,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_frame_above_the_decoder_pixel_limit_is_read() {
+        let frame = full_hd(&address_code());
+        assert!(frame.data.len() > Config::default().max_image_pixels);
+        let mut scanner = Scanner::with_text().expect("scanner");
+        let outcome = scanner.scan(&to_rgb(&frame), frame.width, frame.height);
+        assert_eq!(
+            outcome.payloads,
+            vec![ADDRESS.as_bytes().to_vec()],
+            "the decoder shrinks the frame and reads its code"
         );
     }
 
