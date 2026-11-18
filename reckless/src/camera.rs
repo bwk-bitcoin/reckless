@@ -4,16 +4,19 @@ use bwk_camera::{list, Camera, Config};
 
 use crate::ffi;
 
-/// The smallest mode an animated QR code is scanned at.
+/// The smallest mode an animated QR code is scanned at: 24 fps when the camera has a
+/// mode that fast, 10 otherwise.
 const MIN_CAPTURE_WIDTH: u32 = 1280;
 const MIN_CAPTURE_HEIGHT: u32 = 720;
-const MIN_CAPTURE_FPS: u32 = 10;
+const MIN_CAPTURE_FPS: u32 = 24;
+const FALLBACK_CAPTURE_FPS: u32 = 10;
 
 fn config() -> Config {
     Config {
         min_width: MIN_CAPTURE_WIDTH,
         min_height: MIN_CAPTURE_HEIGHT,
         min_fps: MIN_CAPTURE_FPS,
+        fallback_fps: Some(FALLBACK_CAPTURE_FPS),
         // the size a QR scan reads
         max_pixels: bwk_qr::config::Config::default().max_image_pixels,
     }
