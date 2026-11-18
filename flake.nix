@@ -20,7 +20,7 @@
     };
 
     bwk = {
-      url = "github:bwk-bitcoin/bwk/3eb8592f2d63facf7f2d4a4cc95f0d909e2772e3";
+      url = "github:bwk-bitcoin/bwk/f85160918726ea33ea43b96d443d6b972e5e9519";
       flake = false;
     };
 
@@ -88,7 +88,7 @@
         outputHashes = {
           "blindbitd-0.0.1" = "sha256-XfO7P9uVLbw8mpiqLZbUoKw8XsxqM1MyeBuq6TKeZ24=";
           "bipqr-0.0.1" = "sha256-OgRETlcT7qHg1IVIYx9F4blgDnOT2+k23NdAqC9/WyQ=";
-          "bwk-sp-0.1.0" = "sha256-LfUZO6Fh62TEbIYPGIDpDblchfjvpVISXwKaKDypIs4=";
+          "bwk-sp-0.1.0" = "sha256-Qa7Ob+ZmnmtFcTqDVwdePwfUBkX7Kfx/pPkCIJVorbE=";
           "electrsd-0.29.0" = "sha256-kpma4FwkvZxjvVlN/9TnpmWpABkN3iNgQZUtFNp65IM=";
         };
       };
@@ -122,9 +122,9 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/bwk-bitcoin/bwk.git?rev=3eb8592f2d63facf7f2d4a4cc95f0d909e2772e3"]
+[source."git+https://github.com/bwk-bitcoin/bwk.git?rev=f85160918726ea33ea43b96d443d6b972e5e9519"]
 git = "https://github.com/bwk-bitcoin/bwk.git"
-rev = "3eb8592f2d63facf7f2d4a4cc95f0d909e2772e3"
+rev = "f85160918726ea33ea43b96d443d6b972e5e9519"
 replace-with = "vendored-sources"
 
 [source."git+https://github.com/pythcoiner/bipqr?rev=d7363e0ea67af01b0407deff5f33c499a627f897"]
