@@ -15,30 +15,11 @@ use crate::{
     image::{box_downscale, downscale_factor, rgb_to_luma, RGB_CHANNELS},
 };
 
-/// QR versions a frame can be pinned at.
-const QR_VERSIONS: std::ops::RangeInclusive<u8> = 1..=40;
-
-/// An encoder pinned at the smallest QR version a full part of `part_bytes` fits, so
-/// a smaller part draws a coarser code: every part renders at the pinned version, and
-/// the default (27) would draw a short payload as a dense 125-module code.
-fn encoder_for(part_bytes: usize) -> Result<Encoder, Error> {
-    let config = |max_qr_version| Config {
-        max_qr_version,
-        bbqr_part_bytes: part_bytes,
-        ..Config::default()
-    };
-    if let Some(encoder) = QR_VERSIONS
-        .clone()
-        .find_map(|version| Encoder::new(config(version)).ok())
-    {
-        return Ok(encoder);
-    }
-    Encoder::new(config(*QR_VERSIONS.end()))
-}
-
 /// Splits `payload` into BBQR parts of `part_bytes`, one QR image each.
 pub fn frames(payload: &[u8], part_bytes: usize) -> Result<Vec<Image>, Error> {
-    encoder_for(part_bytes)?.encode_bytes(payload)
+    // Every part renders at the smallest version a full one fits: the default (27)
+    // would draw a short payload as a dense 125-module code.
+    Encoder::for_part_bytes(part_bytes)?.encode_bytes(payload)
 }
 
 /// What one scanned frame gave: the payloads it completed and the join progress.
