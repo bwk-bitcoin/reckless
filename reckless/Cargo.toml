@@ -10,11 +10,12 @@ doctest = false
 [dependencies]
 # When changing rev, also update flake.lock:
 #   nix --extra-experimental-features 'nix-command flakes' flake update bwk
-bwk = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13", features = ["musig"] }
-bwk-bup = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13", features = ["musig"] }
-bwk-sp = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13" }
-bwk-hwi = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13", features = ["service", "musig"] }
-bwk-qr = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13" }
+bwk = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4", features = ["musig"] }
+bwk-bup = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4", features = ["musig"] }
+bwk-sp = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4" }
+bwk-hwi = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4", features = ["service", "musig"] }
+bwk-qr = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4" }
+bwk-camera = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4" }
 bipqr = { git = "https://github.com/pythcoiner/bipqr", rev = "d7363e0ea67af01b0407deff5f33c499a627f897", default-features = false, features = ["bitcoin_0_32"] }
 crossbeam = "0.8"
 # `log` feature: bwk-hwi reports device detection through `tracing`, and this forwards
@@ -49,17 +50,9 @@ ureq = { version = "3.3", default-features = false, features = ["gzip", "native-
 # state replacement: a link planted in the data directory is refused, never followed.
 rustix = { version = "1.1", features = ["fs"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# V4L + MJPEG decode: mingw has no MSMF backend, and MJPEG decoding needs a C
-# toolchain (mozjpeg), so capture is Linux only and every other target gets an
-# explicit error.
-nokhwa = { version = "0.10", default-features = false, features = ["input-v4l", "decoding"] }
-# The same v4l nokhwa captures with: lists only the nodes that capture video.
-v4l = "0.14"
-
 [dev-dependencies]
 blindbitd = { git = "https://github.com/pythcoiner/blindbitd.git", features = ["electrum"] }
-bwk-utils = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "fdebfa191407cd65bb1f9dd8174d06ab928c2d13", features = ["test"] }
+bwk-utils = { git = "https://github.com/bwk-bitcoin/bwk.git", rev = "e94029f16bf38c8cac1908d54e798c5e6b0728d4", features = ["test"] }
 temp-dir = "0.1"
 
 [build-dependencies]

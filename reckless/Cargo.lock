@@ -24,7 +24,7 @@ version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "cipher",
  "cpufeatures",
 ]
@@ -202,7 +202,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 [[package]]
 name = "bbqr"
 version = "0.6.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bwk-error",
 ]
@@ -444,6 +444,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "block"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a"
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -461,7 +467,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "bwk"
 version = "0.0.8"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bip39",
  "bwk-backoff",
@@ -484,7 +490,7 @@ dependencies = [
 [[package]]
 name = "bwk-backoff"
 version = "0.0.3"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "rand 0.9.2",
 ]
@@ -492,7 +498,7 @@ dependencies = [
 [[package]]
 name = "bwk-bup"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bwk-descriptor",
  "bwk-keys",
@@ -501,9 +507,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bwk-camera"
+version = "0.0.1"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
+dependencies = [
+ "bwk-error",
+ "bwk-qr",
+ "flume",
+ "log",
+ "nokhwa",
+ "nokhwa-bindings-macos",
+ "objc",
+ "v4l",
+]
+
+[[package]]
 name = "bwk-coin"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bitcoin",
  "bwk-descriptor",
@@ -516,7 +537,7 @@ dependencies = [
 [[package]]
 name = "bwk-descriptor"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bwk-error",
  "bwk-keys",
@@ -528,7 +549,7 @@ dependencies = [
 [[package]]
 name = "bwk-electrum"
 version = "0.0.4"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bitcoin_slices",
  "bwk-backoff",
@@ -549,7 +570,7 @@ dependencies = [
 [[package]]
 name = "bwk-error"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -559,7 +580,7 @@ dependencies = [
 [[package]]
 name = "bwk-hwi"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "base32",
  "bitcoin",
@@ -594,7 +615,7 @@ dependencies = [
 [[package]]
 name = "bwk-keys"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -606,7 +627,7 @@ dependencies = [
 [[package]]
 name = "bwk-musig"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bwk-error",
  "secp256k1 0.33.1",
@@ -615,7 +636,7 @@ dependencies = [
 [[package]]
 name = "bwk-persist"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bwk-error",
  "fs2",
@@ -627,7 +648,7 @@ dependencies = [
 [[package]]
 name = "bwk-psbt"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bitcoin",
  "bwk-error",
@@ -636,7 +657,7 @@ dependencies = [
 [[package]]
 name = "bwk-qr"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bbqr",
  "bipqr",
@@ -648,7 +669,7 @@ dependencies = [
 [[package]]
 name = "bwk-sign"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bip39",
  "bipqr",
@@ -670,7 +691,7 @@ dependencies = [
 [[package]]
 name = "bwk-sp"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bech32 0.9.1",
  "bip39",
@@ -698,7 +719,7 @@ dependencies = [
 [[package]]
 name = "bwk-tx"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bitcoin",
  "bwk-coin",
@@ -713,7 +734,7 @@ dependencies = [
 [[package]]
 name = "bwk-utils"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "bitcoin",
  "bwk-sign",
@@ -795,6 +816,12 @@ dependencies = [
 
 [[package]]
 name = "cfg-if"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4785bdd1c96b2a846b2bd7cc02e86b6b3dbf14e7e53446c4f54c92a361040822"
+
+[[package]]
+name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
@@ -811,7 +838,7 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "cipher",
  "cpufeatures",
 ]
@@ -895,6 +922,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3e64b0cc0439b12df2fa678eae89a1c56a529fd067a9115f7827f1fffd22b32"
 
 [[package]]
+name = "cocoa"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c49e86fc36d5704151f5996b7b3795385f50ce09e3be0f47a0cfde869681cf8"
+dependencies = [
+ "bitflags 1.3.2",
+ "block",
+ "core-foundation 0.7.0",
+ "core-graphics",
+ "foreign-types",
+ "libc",
+ "objc",
+]
+
+[[package]]
+name = "cocoa-foundation"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81411967c50ee9a1fc11365f8c585f863a22a9697c89239c452292c40ba79b0d"
+dependencies = [
+ "bitflags 2.13.0",
+ "block",
+ "core-foundation 0.10.1",
+ "core-graphics-types",
+ "objc",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -908,7 +963,7 @@ dependencies = [
 [[package]]
 name = "coldcard"
 version = "0.13.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "aes",
  "base58",
@@ -962,19 +1017,83 @@ dependencies = [
 
 [[package]]
 name = "core-foundation"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57d24c7a13c43e870e37c1556b74555437870a04514f7685f5b354e090567171"
+dependencies = [
+ "core-foundation-sys 0.7.0",
+ "libc",
+]
+
+[[package]]
+name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
 dependencies = [
- "core-foundation-sys",
+ "core-foundation-sys 0.8.7",
  "libc",
 ]
+
+[[package]]
+name = "core-foundation-sys"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3a71ab494c0b5b860bdc8407ae08978052417070c2ced38573a9157ad75b8ac"
 
 [[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
+
+[[package]]
+name = "core-graphics"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3889374e6ea6ab25dba90bb5d96202f61108058361f6dc72e8b03e6f8bbe923"
+dependencies = [
+ "bitflags 1.3.2",
+ "core-foundation 0.7.0",
+ "foreign-types",
+ "libc",
+]
+
+[[package]]
+name = "core-graphics-types"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d44a101f213f6c4cdc1853d4b78aef6db6bdfa3468798cc1d9912f4735013eb"
+dependencies = [
+ "bitflags 2.13.0",
+ "core-foundation 0.10.1",
+ "libc",
+]
+
+[[package]]
+name = "core-media-sys"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "273bf3fc5bf51fd06a7766a84788c1540b6527130a0bce39e00567d6ab9f31f1"
+dependencies = [
+ "cfg-if 0.1.10",
+ "core-foundation-sys 0.7.0",
+ "libc",
+]
+
+[[package]]
+name = "core-video-sys"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34ecad23610ad9757664d644e369246edde1803fcb43ed72876565098a5d3828"
+dependencies = [
+ "cfg-if 0.1.10",
+ "core-foundation-sys 0.7.0",
+ "core-graphics",
+ "libc",
+ "metal",
+ "objc",
+]
 
 [[package]]
 name = "corepc-client"
@@ -1035,7 +1154,7 @@ version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9481c1c90cbf2ac953f07c8d4a58aa3945c425b7185c9154d67a65e4230da511"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
 ]
 
 [[package]]
@@ -1132,7 +1251,7 @@ version = "4.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "cpufeatures",
  "curve25519-dalek-derive",
  "fiat-crypto",
@@ -1463,7 +1582,7 @@ version = "0.2.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f98844151eee8917efc50bd9e8318cb963ae8b297431495d3f758616ea5c57db"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
  "libredox",
 ]
@@ -1583,7 +1702,7 @@ version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "js-sys",
  "libc",
  "wasi",
@@ -1596,7 +1715,7 @@ version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
  "r-efi 5.3.0",
  "wasip2",
@@ -1608,7 +1727,7 @@ version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
  "r-efi 6.0.0",
 ]
@@ -1695,7 +1814,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "818c0e1d27887aaf76fe737042e27a66b796a7b099e6d2e1a72d106c2dff3fa6"
 dependencies = [
  "cc",
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
  "pkg-config",
  "windows-sys 0.61.2",
@@ -1742,7 +1861,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
 dependencies = [
  "android_system_properties",
- "core-foundation-sys",
+ "core-foundation-sys 0.8.7",
  "iana-time-zone-haiku",
  "js-sys",
  "log",
@@ -1900,7 +2019,7 @@ version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "617ee6cf8e3f66f3b4ea67a4058564628cde41901316e19f559e14c7c72c5e7b"
 dependencies = [
- "core-foundation-sys",
+ "core-foundation-sys 0.8.7",
  "mach2",
 ]
 
@@ -1965,7 +2084,7 @@ version = "0.3.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce57d20d1ea864ce2ac172ab472d409214f4fd359f0b2a2775abdf522e2af99e"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "futures-util",
  "wasm-bindgen",
 ]
@@ -1988,7 +2107,7 @@ version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6e3919bbaa2945715f0bb6d3934a173d1e9a59ac23767fbaaef277265a7411b"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "ecdsa",
  "elliptic-curve",
  "once_cell",
@@ -2031,7 +2150,7 @@ version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "windows-link",
 ]
 
@@ -2124,6 +2243,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "malloc_buf"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62bb907fe88d54d8d9ce32a3cceab4218ed2f6b7d35617cafe9adf84e43919cb"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "memchr"
 version = "2.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2136,6 +2264,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5aa361d4faea93603064a027415f07bd8e1d5c88c9fbf68bf56a285428fd79ce"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "metal"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e198a0ee42bdbe9ef2c09d0b9426f3b2b47d90d93a4a9b0395c4cea605e92dc0"
+dependencies = [
+ "bitflags 1.3.2",
+ "block",
+ "cocoa",
+ "core-graphics",
+ "foreign-types",
+ "log",
+ "objc",
 ]
 
 [[package]]
@@ -2257,7 +2400,7 @@ checksum = "f346ff70e7dbfd675fe90590b92d59ef2de15a8779ae305ebcbfd3f0caf59be4"
 dependencies = [
  "autocfg",
  "bitflags 1.3.2",
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
  "memoffset",
  "pin-utils",
@@ -2270,7 +2413,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "598beaf3cc6fdd9a5dfb1630c2800c7acd31df7aaf0f565796fba2b53ca1af1b"
 dependencies = [
  "bitflags 1.3.2",
- "cfg-if",
+ "cfg-if 1.0.4",
  "libc",
 ]
 
@@ -2281,7 +2424,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71e2746dc3a24dd78b3cfcb7be93368c6de9963d30f43a6a73998a9cf4b17b46"
 dependencies = [
  "bitflags 2.13.0",
- "cfg-if",
+ "cfg-if 1.0.4",
  "cfg_aliases",
  "libc",
 ]
@@ -2325,6 +2468,8 @@ dependencies = [
  "flume",
  "image",
  "nokhwa-bindings-linux",
+ "nokhwa-bindings-macos",
+ "nokhwa-bindings-windows",
  "nokhwa-core",
  "paste",
  "thiserror",
@@ -2339,6 +2484,34 @@ dependencies = [
  "libc",
  "nokhwa-core",
  "v4l",
+]
+
+[[package]]
+name = "nokhwa-bindings-macos"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f70d3908ea68324e44a6b3a0f885aa59e433fb1f6678839d09e0df7d226fb42d"
+dependencies = [
+ "block",
+ "cocoa-foundation",
+ "core-foundation 0.10.1",
+ "core-media-sys",
+ "core-video-sys",
+ "flume",
+ "nokhwa-core",
+ "objc",
+ "once_cell",
+]
+
+[[package]]
+name = "nokhwa-bindings-windows"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5be28886bad8abcec3655c1f24b965b4cb596a72b23164c910c54439ce55d2a4"
+dependencies = [
+ "nokhwa-core",
+ "once_cell",
+ "windows",
 ]
 
 [[package]]
@@ -2431,6 +2604,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "915b1b472bc21c53464d6c8461c9d3af805ba1ef837e1cac254428f4a77177b1"
+dependencies = [
+ "malloc_buf",
+ "objc_exception",
+]
+
+[[package]]
+name = "objc_exception"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad970fb455818ad6cba4c122ad012fae53ae8b4795f86378bce65e4f6bab2ca4"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "object"
 version = "0.36.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2464,7 +2656,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08838db121398ad17ab8531ce9de97b244589089e290a384c900cb9ff7434328"
 dependencies = [
  "bitflags 2.13.0",
- "cfg-if",
+ "cfg-if 1.0.4",
  "foreign-types",
  "libc",
  "once_cell",
@@ -2600,7 +2792,7 @@ version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d1fe60d06143b2430aa532c94cfe9e29783047f06c0d7fd359a9a51b729fa25"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "cpufeatures",
  "opaque-debug",
  "universal-hash",
@@ -2811,6 +3003,7 @@ dependencies = [
  "blindbitd",
  "bwk",
  "bwk-bup",
+ "bwk-camera",
  "bwk-hwi",
  "bwk-qr",
  "bwk-sp",
@@ -2827,7 +3020,6 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "log",
- "nokhwa",
  "object",
  "rustix 1.1.3",
  "serde",
@@ -2837,7 +3029,6 @@ dependencies = [
  "thiserror",
  "tracing",
  "ureq",
- "v4l",
  "zeroize",
 ]
 
@@ -2916,7 +3107,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 dependencies = [
  "cc",
- "cfg-if",
+ "cfg-if 1.0.4",
  "getrandom 0.2.17",
  "libc",
  "untrusted",
@@ -3115,7 +3306,7 @@ dependencies = [
 [[package]]
 name = "secp256k1_spscan-sys"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=fdebfa191407cd65bb1f9dd8174d06ab928c2d13#fdebfa191407cd65bb1f9dd8174d06ab928c2d13"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=e94029f16bf38c8cac1908d54e798c5e6b0728d4#e94029f16bf38c8cac1908d54e798c5e6b0728d4"
 dependencies = [
  "cc",
 ]
@@ -3127,8 +3318,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
 dependencies = [
  "bitflags 2.13.0",
- "core-foundation",
- "core-foundation-sys",
+ "core-foundation 0.10.1",
+ "core-foundation-sys 0.8.7",
  "libc",
  "security-framework-sys",
 ]
@@ -3139,7 +3330,7 @@ version = "2.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
 dependencies = [
- "core-foundation-sys",
+ "core-foundation-sys 0.8.7",
  "libc",
 ]
 
@@ -3219,9 +3410,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a2f4ac56b5d3af3c40fbbee17be96d532cba02fa5853926aacdb77d926272ab"
 dependencies = [
  "bitflags 2.13.0",
- "cfg-if",
- "core-foundation",
- "core-foundation-sys",
+ "cfg-if 1.0.4",
+ "core-foundation 0.10.1",
+ "core-foundation-sys 0.8.7",
  "io-kit-sys",
  "libudev",
  "mach2",
@@ -3237,7 +3428,7 @@ version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "cpufeatures",
  "digest",
 ]
@@ -3725,7 +3916,7 @@ version = "0.2.128"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aecb87a33d3b0c5e3b7aa46336eaf486cffafbd281b195e4c8b80d50df2351bf"
 dependencies = [
- "cfg-if",
+ "cfg-if 1.0.4",
  "once_cell",
  "rustversion",
  "wasm-bindgen-macro",
@@ -3841,6 +4032,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
+name = "windows"
+version = "0.62.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
+dependencies = [
+ "windows-collections",
+ "windows-core",
+ "windows-future",
+ "windows-numerics",
+]
+
+[[package]]
+name = "windows-collections"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
+dependencies = [
+ "windows-core",
+]
+
+[[package]]
 name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3851,6 +4063,17 @@ dependencies = [
  "windows-link",
  "windows-result",
  "windows-strings",
+]
+
+[[package]]
+name = "windows-future"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
+dependencies = [
+ "windows-core",
+ "windows-link",
+ "windows-threading",
 ]
 
 [[package]]
@@ -3880,6 +4103,16 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-numerics"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
+dependencies = [
+ "windows-core",
+ "windows-link",
+]
 
 [[package]]
 name = "windows-result"
@@ -3931,6 +4164,15 @@ dependencies = [
  "windows_x86_64_gnu",
  "windows_x86_64_gnullvm",
  "windows_x86_64_msvc",
+]
+
+[[package]]
+name = "windows-threading"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
+dependencies = [
+ "windows-link",
 ]
 
 [[package]]
