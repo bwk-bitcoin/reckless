@@ -1,42 +1,54 @@
 //! Camera capture through bwk-camera, tuned for an animated QR code.
 
-use bwk_camera::{list, Camera, Config};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bwk_camera::{
+    capture::{list, Camera, CameraInfo},
+    error::Error,
+    Config,
+};
 
 use crate::ffi;
 
-/// The smallest mode an animated QR code is scanned at: 24 fps when the camera has a
-/// mode that fast, 10 otherwise.
-const MIN_CAPTURE_WIDTH: u32 = 1280;
-const MIN_CAPTURE_HEIGHT: u32 = 720;
+/// The frame rate an animated QR code is scanned at: 24 fps when the camera has a mode
+/// that fast, 10 otherwise.
 const MIN_CAPTURE_FPS: u32 = 24;
 const FALLBACK_CAPTURE_FPS: u32 = 10;
 
 fn config() -> Config {
     Config {
-        min_width: MIN_CAPTURE_WIDTH,
-        min_height: MIN_CAPTURE_HEIGHT,
         min_fps: MIN_CAPTURE_FPS,
         fallback_fps: Some(FALLBACK_CAPTURE_FPS),
-        // the size a QR scan reads
-        max_pixels: bwk_qr::config::Config::default().max_image_pixels,
+        fine_scan: false,
     }
+}
+
+/// The cameras that capture video. Waits for the answer: on macOS it comes once the
+/// user answered the camera permission dialog.
+fn cameras() -> Result<Vec<CameraInfo>, Error> {
+    list()
+        .recv()
+        .unwrap_or_else(|_| Err(Error::Capture("the camera list thread quit".to_string())))
 }
 
 // ===== Bridge =====
 
 pub fn camera_list() -> ffi::CameraListResult {
-    match list() {
+    match cameras() {
         Ok(infos) => ffi::CameraListResult {
             is_ok: true,
             error: String::new(),
             names: infos.iter().map(|info| info.name.clone()).collect(),
-            indexes: infos.iter().map(|info| info.index).collect(),
+            ids: infos
+                .iter()
+                .map(|info| info.id.as_str().to_string())
+                .collect(),
         },
         Err(e) => ffi::CameraListResult {
             is_ok: false,
             error: e.to_string(),
             names: Vec::new(),
-            indexes: Vec::new(),
+            ids: Vec::new(),
         },
     }
 }
@@ -44,6 +56,8 @@ pub fn camera_list() -> ffi::CameraListResult {
 /// A running camera, or why it could not start. Dropping it stops the capture.
 pub struct CameraHandle {
     inner: Result<Camera, String>,
+    /// The frames handed out so far.
+    seq: AtomicU64,
 }
 
 impl CameraHandle {
@@ -55,7 +69,7 @@ impl CameraHandle {
         self.inner.as_ref().err().cloned().unwrap_or_default()
     }
 
-    /// The latest frame, is_ok false until the first one is captured.
+    /// The frame captured since the last call, is_ok false when there is none.
     pub fn frame(&self) -> ffi::CameraFrameResult {
         let frame = match self.inner.as_ref() {
             Ok(camera) => camera.frame(),
@@ -65,12 +79,12 @@ impl CameraHandle {
             Some(frame) => ffi::CameraFrameResult {
                 is_ok: true,
                 error: String::new(),
-                data: frame.rgb.data,
-                width: frame.rgb.width,
-                height: frame.rgb.height,
-                seq: frame.seq,
+                width: frame.side(),
+                height: frame.side(),
+                data: frame.data().to_vec(),
+                seq: self.seq.fetch_add(1, Ordering::Relaxed) + 1,
             },
-            None => failed_frame("no frame captured yet"),
+            None => failed_frame("no new frame captured"),
         }
     }
 
@@ -83,11 +97,20 @@ impl CameraHandle {
     }
 }
 
-/// Spawns the capture thread for camera `index`; the device opens inside it. Call
-/// from a worker thread, not the GUI thread.
-pub fn camera_open(index: u32) -> Box<CameraHandle> {
+/// Spawns the capture thread for the camera `camera_list` gave `id`; the device opens
+/// inside it. Lists the cameras again to find it, so call from a worker thread, not the
+/// GUI thread. A camera gone since fails with no camera found.
+pub fn camera_open(id: &str) -> Box<CameraHandle> {
+    let started = cameras().and_then(|infos| {
+        let info = infos
+            .into_iter()
+            .find(|info| info.id.as_str() == id)
+            .ok_or(Error::NoCamera)?;
+        Camera::start(&info.id, config())
+    });
     Box::new(CameraHandle {
-        inner: Camera::start(index, config()).map_err(|e| e.to_string()),
+        inner: started.map_err(|e| e.to_string()),
+        seq: AtomicU64::new(0),
     })
 }
 

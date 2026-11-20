@@ -1487,11 +1487,12 @@ mod ffi {
         pub is_ok: bool,
         pub error: String,
         pub names: Vec<String>,
-        /// Parallel to `names`: the index to pass to camera_open.
-        pub indexes: Vec<u32>,
+        /// Parallel to `names`: the OS's id of each camera, to pass to camera_open.
+        pub ids: Vec<String>,
     }
 
-    /// Three bytes per pixel, interleaved RGB888.
+    /// Three bytes per pixel, interleaved RGB888: the centered square of the captured
+    /// frame, so `width` and `height` are equal.
     #[derive(Debug, Clone)]
     pub struct CameraFrameResult {
         pub is_ok: bool,
@@ -2132,7 +2133,8 @@ mod ffi {
         /// Render `text` (an address) as a single QR code.
         fn qr_text_image(text: &str) -> QrImageResult;
 
-        /// Splits `payload` into BBQR parts of `part_bytes`, one QR image each. Touches
+        /// Splits `payload` into BBQR parts of at least `part_bytes`, one QR image each,
+        /// every frame at the smallest QR size holding such a part. Touches
         /// nothing shared: safe on a worker thread.
         fn bbqr_frames(payload: &[u8], part_bytes: u32) -> Box<BbqrFrames>;
         fn is_ok(self: &BbqrFrames) -> bool;
@@ -2144,9 +2146,7 @@ mod ffi {
         fn bbqr_scanner_new() -> Box<BbqrScanner>;
         /// Also reads plain codes: each one's text is a payload, as an address code.
         fn bbqr_text_scanner_new() -> Box<BbqrScanner>;
-        fn is_ok(self: &BbqrScanner) -> bool;
-        fn get_error(self: &BbqrScanner) -> String;
-        /// Scans one RGB888 frame of `width * height * 3` bytes.
+        /// Scans the centered square of one RGB888 frame of `width * height * 3` bytes.
         fn scan(self: &mut BbqrScanner, rgb: &[u8], width: u32, height: u32) -> BbqrScanResult;
         /// Drops the parts seen so far.
         fn reset(self: &mut BbqrScanner);
@@ -3189,14 +3189,15 @@ mod ffi {
     // ===== Camera Methods =====
 
     extern "Rust" {
+        /// Blocks on macOS until the user answered the camera permission dialog.
         fn camera_list() -> CameraListResult;
-        /// Spawns the capture thread for camera `index`; the device opens inside it,
-        /// and a failure there shows up later through `failure()`. Call from a
-        /// worker thread, never the GUI thread.
-        fn camera_open(index: u32) -> Box<CameraHandle>;
+        /// Spawns the capture thread for the camera `camera_list` gave `id`; the device
+        /// opens inside it, and a failure there shows up later through `failure()`.
+        /// Lists the cameras again: call from a worker thread, never the GUI thread.
+        fn camera_open(id: &str) -> Box<CameraHandle>;
         fn is_ok(self: &CameraHandle) -> bool;
         fn get_error(self: &CameraHandle) -> String;
-        /// The latest frame, is_ok false until the first one is captured.
+        /// The frame captured since the last call, is_ok false when there is none.
         fn frame(self: &CameraHandle) -> CameraFrameResult;
         /// Why the capture stopped on its own, empty while it runs.
         fn failure(self: &CameraHandle) -> String;
@@ -3473,15 +3474,15 @@ pub fn validate_sp_descriptor(descriptor: String) -> bool {
 
 /// Render `text` (an address) as a single QR code.
 pub fn qr_text_image(text: &str) -> ffi::QrImageResult {
-    let encoded = bwk_qr::encoder::Encoder::new(bwk_qr::config::Config::default())
-        .and_then(|encoder| encoder.encode_text(text));
+    // the largest size the default Config allowed, version 27
+    let encoded = bwk_qr::encoder::Encoder::new(bwk_qr::config::QrSize::S125).encode_text(text);
     match encoded {
         Ok(image) => ffi::QrImageResult {
             is_ok: true,
             error: String::new(),
-            data: image.data,
-            width: image.width,
-            height: image.height,
+            data: image.data().to_vec(),
+            width: image.side(),
+            height: image.side(),
         },
         Err(e) => ffi::QrImageResult {
             is_ok: false,

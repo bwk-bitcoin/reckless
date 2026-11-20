@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include <reckless.h>
 
@@ -53,7 +54,8 @@ private:
     std::optional<rust::Box<CameraHandle>> m_handle;
     QTimer *m_poll_timer = nullptr;
     QStringList m_names;
-    QList<std::uint32_t> m_indexes;
+    // Parallel to m_names: the id camera_open() takes.
+    QList<std::string> m_ids;
     int m_camera = 0;
     // The open() made last; an older one's handle is dropped as it lands.
     quint64 m_attempt = 0;

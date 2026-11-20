@@ -333,11 +333,11 @@ fn test_sign_request_round_trips_through_bbqr_frames() {
         "expected the oversized psbt to split into multiple frames, got {}",
         frames.len()
     );
-    let mut scanner = reckless::bbqr::Scanner::new().expect("create scanner");
+    let mut scanner = reckless::bbqr::Scanner::new();
     let mut payloads = Vec::new();
     for frame in &frames {
-        let rgb: Vec<u8> = frame.data.iter().flat_map(|&luma| [luma; 3]).collect();
-        let outcome = scanner.scan(&rgb, frame.width, frame.height);
+        let rgb: Vec<u8> = frame.data().iter().flat_map(|&luma| [luma; 3]).collect();
+        let outcome = scanner.scan(&rgb, frame.side(), frame.side());
         payloads.extend(outcome.payloads);
     }
     assert_eq!(

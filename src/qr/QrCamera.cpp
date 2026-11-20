@@ -35,7 +35,7 @@ QrCamera::~QrCamera() {
 
 void QrCamera::start() {
     m_names.clear();
-    m_indexes.clear();
+    m_ids.clear();
     auto list = ::camera_list();
     if (!list.is_ok) {
         qWarning() << "camera list:" << toQt(list.error);
@@ -50,22 +50,22 @@ void QrCamera::start() {
     }
     for (std::size_t i = 0; i < list.names.size(); ++i) {
         m_names.append(toQt(list.names[i]));
-        m_indexes.append(list.indexes[i]);
+        m_ids.append(std::string(list.ids[i]));
     }
-    open(std::clamp(m_camera, 0, static_cast<int>(m_indexes.size()) - 1));
+    open(std::clamp(m_camera, 0, static_cast<int>(m_ids.size()) - 1));
 }
 
 void QrCamera::open(int camera) {
-    if (camera < 0 || camera >= m_indexes.size()) {
+    if (camera < 0 || camera >= m_ids.size()) {
         return;
     }
     stop();
     m_camera = camera;
     setState(State::Starting);
     quint64 attempt = m_attempt;
-    std::uint32_t index = m_indexes.at(camera);
+    std::string id = m_ids.at(camera);
     auto *thread = QThread::create(
-        [this, attempt, index]() { emit opened(attempt, ::camera_open(index).into_raw()); });
+        [this, attempt, id]() { emit opened(attempt, ::camera_open(id).into_raw()); });
     connect(thread, &QThread::finished, thread, &QThread::deleteLater, qontrol::UNIQUE);
     thread->start();
 }
