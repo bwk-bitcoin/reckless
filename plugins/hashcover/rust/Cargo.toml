@@ -1,0 +1,26 @@
+[package]
+name = "reckless-hashcover"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+doctest = false
+
+[dependencies]
+bwk = { path = "../../../../bwk/bwk", features = ["musig", "hashcover"] }
+bwk-bup = { path = "../../../../bwk/bup", features = ["musig", "hashcover"] }
+bitcoin = "0.32"
+cxx = "1.0"
+hex = "0.4"
+log = "0.4"
+serde_json = "1.0"
+
+[dev-dependencies]
+bwk-utils = { path = "../../../../bwk/utils", features = ["test"] }
+
+[build-dependencies]
+cxx-build = "1.0"
+
+[patch.crates-io]
+miniscript = { path = "../../../../rust-miniscript" }
