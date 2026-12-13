@@ -1,0 +1,8 @@
+{
+  "id": "hashcover",
+  "name": "Hashcover",
+  "version": "0.1.0",
+  "description": "mr() accounts with MuSig2 and SHRINCS backups (hashcover)",
+  "author": "pythcoiner",
+  "capabilities": ["account"]
+}
