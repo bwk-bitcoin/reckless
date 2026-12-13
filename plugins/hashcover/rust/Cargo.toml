@@ -10,6 +10,9 @@ doctest = false
 [dependencies]
 bwk = { path = "../../../../bwk/bwk", features = ["musig", "hashcover"] }
 bwk-bup = { path = "../../../../bwk/bup", features = ["musig", "hashcover"] }
+bwk-qr = { path = "../../../../bwk/qr", default-features = false, features = ["bbqr"] }
+bwk-camera = { path = "../../../../bwk/camera" }
+bip377 = { path = "../../../../bip377-shrincs", default-features = false, features = ["coordinator", "bitcoin_0_32"] }
 bitcoin = "0.32"
 cxx = "1.0"
 hex = "0.4"
@@ -17,6 +20,7 @@ log = "0.4"
 serde_json = "1.0"
 
 [dev-dependencies]
+bip377 = { path = "../../../../bip377-shrincs", default-features = false, features = ["coordinator", "signer", "bitcoin_0_32"] }
 bwk-utils = { path = "../../../../bwk/utils", features = ["test"] }
 
 [build-dependencies]
