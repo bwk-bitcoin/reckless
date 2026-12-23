@@ -16,6 +16,7 @@
 
 namespace catalog {
 class Button;
+class CopyButton;
 class EndpointRow;
 class Label;
 class Toggle;
@@ -28,9 +29,9 @@ namespace account::view {
 // One row per server the account syncs from, as IBackendSettings lists them and presents
 // them (extension::ENDPOINT_PRESENTATION): a passing Test saves the server and leaves it
 // disconnected, Connect waits for a saved server. A server's capabilities under its row,
-// then `extras`, what the account adds below, then Backup (BackupAccount). With `lock_connected`,
-// the address of a server reached over a transport (SSL and certificate toggles) cannot change
-// while it is connected.
+// then `extras`, what the account adds below, then Backup (BackupAccount, and Copy Descriptor
+// for an account that gives one). With `lock_connected`, the address of a server reached over
+// a transport (SSL and certificate toggles) cannot change while it is connected.
 class Settings : public qontrol::Screen {
     Q_OBJECT
 
@@ -113,6 +114,8 @@ protected:
     void retranslateUi();
     // What the account's backup holds and what opens it, its account's own kind.
     [[nodiscard]] auto backupSummary() const -> QString;
+    // The account's descriptor, empty when it has none to give.
+    [[nodiscard]] auto descriptor() const -> QString;
     void connectServices() const;
     [[nodiscard]] auto presentationOf(const backend::Endpoint &endpoint) const -> Presentation;
     // Puts the provider's texts on the rows.
@@ -162,6 +165,8 @@ private:
     QWidget *m_extras = nullptr;
     catalog::Label *m_backup_text = nullptr;
     catalog::Button *m_backup = nullptr;
+    // Shown only for an account with a descriptor to give.
+    catalog::CopyButton *m_copy_descriptor = nullptr;
 };
 
 } // namespace account::view

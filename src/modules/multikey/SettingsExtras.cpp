@@ -4,7 +4,6 @@
 #include "account/InterfaceEnums.h"
 #include "account/RequestId.h"
 #include "catalog/Button.h"
-#include "catalog/CopyButton.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/Card.h"
 #include "catalog/containers/Section.h"
@@ -221,8 +220,6 @@ void SettingsExtras::init() {
     m_descriptor->setTextFormat(Qt::PlainText);
     m_descriptor->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_descriptor->setTextWrapAnywhere(prettyDescriptor(descriptor, aliases));
-    m_copy_btn = catalog::btnCopyValue();
-    m_copy_btn->setTextToCopy(descriptor);
 
     m_register_btn = catalog::btnRegisterDescriptor();
     m_register_btn->setEnabled(metadata.is_ok);
@@ -327,13 +324,9 @@ void SettingsExtras::view() {
     policy->setContent(
         (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_policy)->push(registerRow));
 
-    auto *descriptorContent = (new qontrol::Row)
-                                  ->spacing(resolve(Spacing::S))
-                                  ->push(m_descriptor, 1)
-                                  ->pushAligned(m_copy_btn, Qt::AlignTop);
     auto *descriptorCard = new catalog::Card(catalog::Card::Role::Inset);
     descriptorCard->setPad(catalog::Card::Pad::M);
-    descriptorCard->setContent(descriptorContent);
+    descriptorCard->setContent(m_descriptor);
     auto *descriptor = new catalog::Section(TR("musig-settings-descriptor"));
     descriptor->setContent(descriptorCard);
 

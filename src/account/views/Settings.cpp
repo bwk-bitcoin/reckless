@@ -4,6 +4,7 @@
 #include "account/RequestId.h"
 #include "account/views/BackupAccount.h"
 #include "catalog/Button.h"
+#include "catalog/CopyButton.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/Section.h"
 #include "catalog/display/Badge.h"
@@ -106,6 +107,12 @@ void Settings::init() {
     m_backup_text->setWordWrap(true);
     m_backup_text->setText(backupSummary());
     m_backup = catalog::btnBackupAccount();
+    auto descriptor = this->descriptor();
+    m_copy_descriptor = catalog::btnCopyDescriptor();
+    m_copy_descriptor->setTextToCopy(descriptor);
+    if (descriptor.isEmpty()) {
+        m_copy_descriptor->hide();
+    }
     m_height_timer = new QTimer(this);
     m_height_timer->setInterval(HEIGHT_REFRESH_MS);
 
@@ -178,7 +185,11 @@ void Settings::view() {
     if (m_extras != nullptr) {
         col->push(m_extras);
     }
-    auto *backupRow = (new qontrol::Row)->pushSpacer()->push(m_backup);
+    auto *backupRow = (new qontrol::Row)
+                          ->spacing(resolve(Spacing::S))
+                          ->pushSpacer()
+                          ->push(m_copy_descriptor)
+                          ->push(m_backup);
     auto *backup = new catalog::Section(TR("settings-backup"));
     backup->setContent(
         (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_backup_text)->push(backupRow));
@@ -210,6 +221,10 @@ void Settings::hideEvent(QHideEvent *event) {
 auto Settings::backupSummary() const -> QString {
     return m_services.account == nullptr ? QString()
                                          : m_services.account->backupDescription().summary;
+}
+
+auto Settings::descriptor() const -> QString {
+    return m_services.account == nullptr ? QString() : m_services.account->descriptor();
 }
 
 // The provider says the texts in the language now in use.

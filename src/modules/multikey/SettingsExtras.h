@@ -16,7 +16,6 @@ class IBlockchain;
 namespace catalog {
 class Button;
 class ComboBox;
-class CopyButton;
 class Label;
 class ValidatedInput;
 } // namespace catalog
@@ -65,8 +64,6 @@ private:
     MusigAccountController *m_controller = nullptr;
     qontrol::Column *m_policy = nullptr;
     catalog::Label *m_descriptor = nullptr;
-    // Copies the descriptor as saved, not the shown one.
-    catalog::CopyButton *m_copy_btn = nullptr;
     // Opens Register Descriptor: the wallet's devices to register the account on.
     catalog::Button *m_register_btn = nullptr;
     catalog::Label *m_backend_text = nullptr;

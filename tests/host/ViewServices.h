@@ -163,6 +163,7 @@ public:
     [[nodiscard]] auto addressVerification(const QString &address) const
         -> std::optional<backend::AddressVerification> override;
     [[nodiscard]] auto backupDescription() const -> backend::BackupDescription override;
+    [[nodiscard]] auto descriptor() const -> QString override;
 
     void setAddresses(const QList<backend::Address> &addresses);
 

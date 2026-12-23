@@ -34,6 +34,10 @@ auto ServiceContext::backupDescription() const -> backend::BackupDescription {
     return {};
 }
 
+auto ServiceContext::descriptor() const -> QString {
+    return {};
+}
+
 void ServiceContext::backup(backend::RequestId token) {
     emit failed(token, QStringLiteral("This account has no backup"));
 }

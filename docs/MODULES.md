@@ -1695,7 +1695,9 @@ shell nor the views use it, and `reckless/tests/account_boundary.rs` keeps it th
 A backup is opaque bytes: the generic flows only hand them over.
 `IAccountBackend::backupDescription()` says what the account's backup holds and what opens
 it, for its own kind (`BackupDescription`: a summary for the Settings backup section, details
-for the Backup modal; a built-in account's controller gives its kind's). `backup()` makes
+for the Backup modal; a built-in account's controller gives its kind's).
+`IAccountBackend::descriptor()` is the account's descriptor, which Settings
+copies from its backup section, empty for an account with none to give. `backup()` makes
 one, answered with the keys it is not encrypted to; `inspectBackup()` answers what a
 file holds (`BackupInfo`: the kind of account, its id and network, what it includes, what a
 restore needs, warnings), or `backupLocked()` with the derivation paths of the xpubs that may

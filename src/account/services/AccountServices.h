@@ -129,6 +129,10 @@ public:
         return Controller::backupDescription();
     }
 
+    [[nodiscard]] auto descriptor() const -> QString override {
+        return services::toQString(m_owner->getDescriptor());
+    }
+
     // On a worker: it reads the account's stores.
     void backup(backend::RequestId token) override {
         auto *wallet = rustAccount();

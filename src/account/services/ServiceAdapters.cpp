@@ -151,6 +151,10 @@ public:
         return context() == nullptr ? backend::BackupDescription{} : context()->backupDescription();
     }
 
+    [[nodiscard]] auto descriptor() const -> QString override {
+        return context() == nullptr ? QString() : context()->descriptor();
+    }
+
     void newAddress(backend::RequestId request_id, QString kind) override {
         if (context() == nullptr) {
             emit error(request_id, closed());
@@ -286,6 +290,10 @@ public:
 
     // No account to back up.
     [[nodiscard]] auto backupDescription() const -> backend::BackupDescription override {
+        return {};
+    }
+
+    [[nodiscard]] auto descriptor() const -> QString override {
         return {};
     }
 

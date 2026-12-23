@@ -10,6 +10,15 @@ namespace catalog {
 
 CopyButton::CopyButton(Size size, QWidget *parent)
     : Button(size == Size::Large ? ButtonRole::Icon : ButtonRole::InlineIcon, parent) {
+    initCopy();
+}
+
+CopyButton::CopyButton(const QString &label, QWidget *parent)
+    : Button(label, ButtonRole::Default, parent) {
+    initCopy();
+}
+
+void CopyButton::initCopy() {
     setIcon(icon::copy());
     setFeedbackIcon(icon::check(), TR("btn-copied")); // flash a check on copy, then revert
     connect(this, &QPushButton::clicked, this, &CopyButton::onCopyClicked);

@@ -717,6 +717,13 @@ auto btnCopyAddress() -> CopyButton * {
     return makeCopy(CopyButton::Size::Large, 20, TR("btn-copy-address"));
 }
 
+auto btnCopyDescriptor() -> CopyButton * {
+    auto *button = new CopyButton(TR("btn-copy-descriptor"));
+    button->setIconSize(QSize(16, 16));
+    button->setWidth(BtnWidth::XL);
+    return button;
+}
+
 auto btnAwaitingPayment(int count) -> Button * {
     return make({.role = ButtonRole::Inline,
                  .label = TR("btn-awaiting-payment").arg(count),

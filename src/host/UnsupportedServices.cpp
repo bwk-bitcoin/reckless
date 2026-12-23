@@ -76,6 +76,10 @@ public:
         return {};
     }
 
+    [[nodiscard]] auto descriptor() const -> QString override {
+        return {};
+    }
+
     void newAddress(backend::RequestId request_id, [[maybe_unused]] QString kind) override {
         emit error(request_id, unsupportedMessage());
     }

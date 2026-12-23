@@ -1929,3 +1929,5 @@ account-type-create => "Create"
 account-type-create-sub => "Make a new account from your keys."
 account-type-restore => "Restore"
 account-type-restore-sub => "Bring back an account from its backup file."
+
+btn-copy-descriptor => "Copy Descriptor"

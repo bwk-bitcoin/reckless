@@ -50,6 +50,10 @@ public:
     // What the account's backup holds and what opens it, for its own kind.
     [[nodiscard]] virtual auto backupDescription() const -> BackupDescription = 0;
 
+    // The account's descriptor, empty when it has none to give. An SP account's
+    // holds its scan secret, whoever has it sees the account's payments.
+    [[nodiscard]] virtual auto descriptor() const -> QString = 0;
+
 public slots:
     // Hands out an address of the AddressKind::id `kind`, answered by addressCreated(): the
     // same static one each time for a reusable kind, else the next unused one, persisted.

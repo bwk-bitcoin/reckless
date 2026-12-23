@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QByteArray>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDialog>
@@ -46,6 +47,7 @@
 #include "account/views/Settings.h"
 #include "account/views/TransactionDetails.h"
 #include "catalog/Button.h"
+#include "catalog/CopyButton.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/FoldSection.h"
 #include "catalog/display/Label.h"
@@ -158,9 +160,14 @@ public:
     Receiving receiving;
     backend::BroadcastResult broadcastResult;
     QList<QByteArray> broadcasts;
+    QString accountDescriptor;
 
     ViewContext() : ServiceContext(QStringLiteral("views"), nullptr) {
         publishNetwork(backend::Network::Regtest);
+    }
+
+    [[nodiscard]] auto descriptor() const -> QString override {
+        return accountDescriptor;
     }
 
     // Complete over the given inputs: a MAX output takes what the fixed ones and the fee
@@ -742,6 +749,32 @@ void settingsIgnoresScanUpdates() {
     settings.hide();
 }
 
+// Copy Descriptor puts the account's descriptor on the clipboard, and is hidden for an
+// account with none to give.
+void settingsCopiesDescriptor() {
+    auto descriptor = QStringLiteral("tr(musig(A,B)/<0;1>/*)#checksum");
+    ViewContext context;
+    context.accountDescriptor = descriptor;
+    ViewServices view(&context);
+    account::view::Settings settings(view.services, nullptr);
+    settings.show();
+    require(settings.m_copy_descriptor->isVisible(),
+            "an account with a descriptor offers its copy");
+    QApplication::clipboard()->clear();
+    settings.m_copy_descriptor->click();
+    require(QApplication::clipboard()->text() == descriptor,
+            "Copy Descriptor puts the account's descriptor on the clipboard");
+    settings.hide();
+
+    ViewContext none;
+    ViewServices noneView(&none);
+    account::view::Settings noDescriptor(noneView.services, nullptr);
+    noDescriptor.show();
+    require(!noDescriptor.m_copy_descriptor->isVisible(),
+            "an account with no descriptor offers no copy");
+    noDescriptor.hide();
+}
+
 // The kinds' names follow the provider, a language change included; their awaiting
 // titles come from its extension.
 void receiveFollowsKindNames() {
@@ -1113,6 +1146,7 @@ void accountViewsSmoke() {
     labelEditKept<account::view::History>(TX_A);
     broadcastOutcomes();
     settingsIgnoresScanUpdates();
+    settingsCopiesDescriptor();
     receiveFollowsKindNames();
     finalizeReasonShown();
     feeRow();

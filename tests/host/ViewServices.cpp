@@ -129,6 +129,10 @@ auto FakeAccount::backupDescription() const -> backend::BackupDescription {
     return model.backup;
 }
 
+auto FakeAccount::descriptor() const -> QString {
+    return {};
+}
+
 void FakeAccount::backup(backend::RequestId request_id) {
     request({.id = request_id, .kind = QStringLiteral("backup")}, [this, request_id] {
         emit error(request_id, QStringLiteral("backup is not supported"));

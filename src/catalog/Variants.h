@@ -133,6 +133,7 @@ auto btnVerifyOnDeviceSm() -> Button *;
 auto btnCopyValue() -> CopyButton *;
 auto btnCopySm() -> CopyButton *;
 auto btnCopyAddress() -> CopyButton *;
+auto btnCopyDescriptor() -> CopyButton *;
 
 // Data-labelled entries take their text.
 auto btnAwaitingPayment(int count) -> Button *;
