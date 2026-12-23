@@ -12,11 +12,11 @@ use std::{
 use bitcoin::{
     bip32::{ChildNumber, Fingerprint, Xpub},
     secp256k1::Secp256k1,
-    Network as BtcNetwork,
+    BlockHash, Network as BtcNetwork,
 };
 use bwk_sp::{
     account::config::{Config as SpConfig, SubAccountConfig},
-    bwk::bwk_electrum::raw_client::CertificateCheck,
+    bwk::bwk_electrum::{checkpoint::Checkpoint, raw_client::CertificateCheck},
     bwk_sign::{
         bwk_descriptor::{
             descriptor::{tr_path, wpkh_path},
@@ -151,6 +151,15 @@ pub(crate) fn certificate_check(verify_certificate: bool) -> CertificateCheck {
 /// and bwk's taproot-activation floor never applies: it only lives in
 /// Config::sanitize, which the sp crate never calls.
 const MAINNET_BIRTHDAY_HEIGHT: u32 = 899_300;
+
+/// Mainnet block the header chain is anchored at: the last retarget boundary at
+/// or below `MAINNET_BIRTHDAY_HEIGHT`, bwk refuses a mainnet header store without one.
+const MAINNET_CHECKPOINT_HEIGHT: u32 = 899_136;
+
+/// Hash of mainnet block 899136. Read from mempool.space, blockstream.info and
+/// blockchain.info on 2026-12-23, all three agreeing.
+const MAINNET_CHECKPOINT_HASH: &str =
+    "0000000000000000000016d5bfa06b46a4a24410084e7cf339ccca0a79883c81";
 pub(crate) const DEFAULT_DUST_LIMIT: u64 = 546;
 
 /// Serde serialization helpers for Network.
@@ -278,6 +287,21 @@ impl Config {
     }
 
     /// Convert to bwk-sp::Config.
+    /// The block bwk anchors this account's header chain at, mainnet only.
+    fn header_checkpoint(&self) -> Option<Checkpoint> {
+        match self.network {
+            Network::Bitcoin => {
+                let hash =
+                    BlockHash::from_str(MAINNET_CHECKPOINT_HASH).expect("valid checkpoint hash");
+                Some(
+                    Checkpoint::new(MAINNET_CHECKPOINT_HEIGHT, hash)
+                        .expect("checkpoint on a retarget boundary"),
+                )
+            }
+            _ => None,
+        }
+    }
+
     pub fn to_sp_config(&self) -> Result<SpConfig, String> {
         if self.plugin_id != "sp" {
             return Err("not a Silent Payments account".into());
@@ -305,6 +329,7 @@ impl Config {
             _ => 1,
         });
         config.set_birthday_height(Some(birthday));
+        config.header_checkpoint = self.header_checkpoint();
 
         if !self.electrum_url.is_empty() {
             let (electrum_host, electrum_port) = parse_electrum_url(&self.electrum_url);
@@ -484,6 +509,7 @@ impl Config {
             }
         }
 
+        config.scanner.header_checkpoint = self.header_checkpoint();
         config.scanner.backend_factory = Some(Factory::configured(self)?);
         Ok(config)
     }
@@ -1203,6 +1229,58 @@ mod tests {
                 .birthday_height,
             Some(MAINNET_BIRTHDAY_HEIGHT)
         );
+    }
+
+    /// A `tr(musig(A,B)/<0;1>/*)` account on `network`.
+    fn musig_config_for(network: Network) -> Config {
+        let secp = Secp256k1::new();
+        let [a, b] = [1u8, 2].map(|seed| {
+            let master = bitcoin::bip32::Xpriv::new_master(BtcNetwork::Regtest, &[seed; 32])
+                .expect("valid seed");
+            Xpub::from_priv(&secp, &master)
+        });
+        let mut config = config_for(network);
+        config.plugin_id = crate::musig::MUSIG_PLUGIN_ID.to_string();
+        config.descriptor = format!("tr(musig({a},{b})/<0;1>/*)");
+        config
+    }
+
+    /// The header checkpoint of the SP and musig configs of an account on `network`.
+    fn header_checkpoints(network: Network) -> [Option<Checkpoint>; 2] {
+        [
+            config_for(network)
+                .to_sp_config()
+                .unwrap()
+                .header_checkpoint,
+            musig_config_for(network)
+                .to_musig_config()
+                .unwrap()
+                .scanner
+                .header_checkpoint,
+        ]
+    }
+
+    #[test]
+    fn mainnet_header_chain_is_anchored_at_the_checkpoint() {
+        for checkpoint in header_checkpoints(Network::Bitcoin) {
+            let checkpoint = checkpoint.expect("mainnet needs a header checkpoint");
+            assert_eq!(checkpoint.height(), 899_136);
+            assert_eq!(
+                checkpoint.hash().to_string(),
+                "0000000000000000000016d5bfa06b46a4a24410084e7cf339ccca0a79883c81"
+            );
+        }
+    }
+
+    #[test]
+    fn test_networks_have_no_header_checkpoint() {
+        for network in [Network::Regtest, Network::Signet, Network::Testnet] {
+            assert_eq!(
+                header_checkpoints(network),
+                [None, None],
+                "network {network:?} must not pin a mainnet checkpoint"
+            );
+        }
     }
 
     #[test]
