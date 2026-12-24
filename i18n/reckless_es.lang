@@ -787,6 +787,10 @@ keys-xpubs-empty => "No xpub cached yet." => "NONE"
 keys-xpubs-empty-offline
 => "No xpub cached. Connect the device to fetch them."
 => "NONE";;
+launcher-account-closing-message
+=> "%1 is still closing. Open it again once it has closed."
+=> "NONE";;
+launcher-account-closing-title => "Account Closing" => "NONE"
 main-keys-tab => "Keys" => "NONE"
 main-menu-tab => "+" => "+"
 main-settings-tab => "Settings" => "NONE"

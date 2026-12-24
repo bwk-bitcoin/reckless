@@ -78,6 +78,11 @@ void MenuTab::onItemClicked() {
     if (module == nullptr || id.isEmpty()) {
         return;
     }
+    if (module->instanceClosing(id)) {
+        AppController::execModal(new catalog::MessageModal(
+            TR("launcher-account-closing-title"), TR("launcher-account-closing-message").arg(id)));
+        return;
+    }
     // Route through the registry so the started instance is attributed to its
     // owning plugin; a direct module->startInstance() leaves it unowned and
     // blocks the plugin from being disabled later.
@@ -250,8 +255,10 @@ void MenuTab::rebuildRows() {
                         ->push(trashBtn)
                         ->pushSpacer();
 
-        if (AppController::get()->isAccountOpen(entry.id)) {
-            row->setEnabled(false);
+        // A closing wallet stays clickable, to tell why it does not open yet.
+        auto open = AppController::get()->isAccountOpen(entry.id);
+        row->setEnabled(!open);
+        if (open || entry.module->instanceClosing(entry.id)) {
             auto *dim = new QGraphicsOpacityEffect(row);
             dim->setOpacity(0.5); // design dims already-open wallets
             row->setGraphicsEffect(dim);

@@ -35,6 +35,7 @@ public:
     auto list() -> ReqId override;
     void deleteAccount(ReqId req_id, const QString &id) override;
     [[nodiscard]] auto accountUnavailable(const QString &id) const -> bool;
+    [[nodiscard]] auto instanceClosing(const QString &id) const -> bool override;
     // Follows the open account `id`: its lifecycle, and the context its services read.
     void watchAccount(const QString &id, AccountLifecycle *lifecycle, ServiceContext *services);
     // A service of the open, loaded account `account` on `network`, null otherwise. A

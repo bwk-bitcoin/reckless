@@ -1931,3 +1931,8 @@ account-type-restore => "Restore"
 account-type-restore-sub => "Bring back an account from its backup file."
 
 btn-copy-descriptor => "Copy Descriptor"
+
+launcher-account-closing-title => "Account Closing"
+
+launcher-account-closing-message
+=> "%1 is still closing. Open it again once it has closed.";;

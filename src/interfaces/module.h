@@ -62,6 +62,12 @@ public:
     virtual void setSignerPolling(bool /*enabled*/) {
     }
 
+    // The instance `id` was closed and still winds down: it cannot start again until it
+    // has. Default: an instance is gone once closed.
+    [[nodiscard]] virtual auto instanceClosing(const QString & /*id*/) const -> bool {
+        return false;
+    }
+
 signals:
     void shutdownFinished(ReqId req_id, QString error);
     void accountDeleted(ReqId req_id, QString id, QString error);

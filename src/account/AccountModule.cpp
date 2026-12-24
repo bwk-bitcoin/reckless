@@ -88,6 +88,13 @@ auto AccountModule::accountUnavailable(const QString &id) const -> bool {
     return m_pending.contains(id) || (m_runtimes.contains(id) && !m_runtimes.value(id).stopped);
 }
 
+// Its account stops once the tab closes, and stays until its backend has drained.
+auto AccountModule::instanceClosing(const QString &id) const -> bool {
+    auto runtime = m_runtimes.value(id);
+    return runtime.lifecycle != nullptr && !runtime.stopped &&
+           runtime.lifecycle->endpointsStopping();
+}
+
 void AccountModule::watchAccount(const QString &id, AccountLifecycle *lifecycle,
                                  ServiceContext *services) {
     if (lifecycle == nullptr) {
@@ -177,6 +184,8 @@ void AccountModule::onShutdownFinished(const QString &error) {
     } else if (!m_pending.contains(id) && error.isEmpty()) {
         m_runtimes.remove(id);
     }
+    // The launcher dims a closing account: it comes back once closed.
+    Host::get()->refreshLauncher();
 }
 
 void AccountModule::removeAccountStorage(const QString &id) {

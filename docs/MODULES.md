@@ -309,6 +309,9 @@ keeps no instance state. The module exposes:
   its owning plugin**; that ownership is what lets the host tear them down cleanly on
   disable.
 - `deleteInstance(id)`: release runtime ownership only. It must preserve saved data.
+- `instanceClosing(id)`: true while a closed instance still winds down and cannot start
+  again. The launcher dims it and tells the user instead of starting it, and refreshes
+  once the module calls `host->refreshLauncher()`. Default false.
 - `deleteAccount(req_id, id)`: explicit persisted deletion after UI confirmation.
   The registry supplies a nonzero request ID and records it before dispatch. The
   module answers `accountDeleted(req_id, id, error)` exactly once, including refusal;
@@ -768,6 +771,7 @@ public:
     virtual void  deleteAccount(ReqId req_id, const QString &id); // explicit deletion
     // the host's side of the polling switch; default no-op for modules that poll nothing
     virtual void  setSignerPolling(bool enabled) {}
+    virtual bool  instanceClosing(const QString &id) const { return false; } // winding down
 signals:
     void accountDeleted(ReqId req_id, QString id, QString error);
     void instances(ReqId, QList<QPair<QString,QString>>);  // (id, name) it can start
