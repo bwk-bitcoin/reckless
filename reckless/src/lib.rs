@@ -2058,6 +2058,7 @@ mod ffi {
         fn retry_stopped(self: &mut EndpointRetry);
         fn retry_lost(self: &mut EndpointRetry, now_ms: i64) -> RetryDecision;
         fn retry_due(self: &mut EndpointRetry) -> bool;
+        fn retry_armed(self: &EndpointRetry) -> bool;
         type SpEndpointChange;
         type MusigEndpointChange;
         fn sp_startup_endpoint_change(account: Box<Account>) -> Box<SpEndpointChange>;

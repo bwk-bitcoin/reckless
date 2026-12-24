@@ -664,6 +664,9 @@ void MusigAccountController::onElectrumReconnect() {
 }
 
 void MusigAccountController::connectElectrum(bool retry) {
+    if (retry && !m_reconnect->armed()) {
+        return;
+    }
     changeEndpoint(0, Endpoint::Electrum, true, retry);
 }
 
@@ -688,6 +691,7 @@ void MusigAccountController::onSettingsIdle() {
 }
 
 void MusigAccountController::onElectrumGaveUp(int losses) {
+    m_reconnect_pending = false;
     auto server = electrumUrl();
     if (server.isEmpty()) {
         server = TR("electrum-the-server");

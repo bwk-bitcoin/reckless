@@ -456,7 +456,9 @@ fn retry_budget_uses_explicit_time_and_ignores_duplicate_loss_notifications() {
         !retry.retry_lost(0).schedule,
         "unarmed connection does not retry"
     );
+    assert!(!retry.retry_armed(), "a connection never up is not armed");
     retry.retry_connected();
+    assert!(retry.retry_armed(), "a connection up arms the retry");
     for (time, count) in [(0, 1), (2000, 2), (4000, 3)] {
         let decision = retry.retry_lost(time);
         assert!(decision.schedule && !decision.give_up, "retry loss {count}");
@@ -475,6 +477,7 @@ fn retry_budget_uses_explicit_time_and_ignores_duplicate_loss_notifications() {
     );
     assert_eq!(decision.losses, 4, "reported exhausted budget");
     assert!(!retry.retry_due(), "exhausted connection remains down");
+    assert!(!retry.retry_armed(), "giving up disarms the retry");
     retry.retry_connected();
     assert!(
         retry.retry_lost(70_000).schedule,
@@ -484,6 +487,10 @@ fn retry_budget_uses_explicit_time_and_ignores_duplicate_loss_notifications() {
     assert!(
         !retry.retry_due() && !retry.retry_lost(70_001).schedule,
         "intentional disconnect cancels retry"
+    );
+    assert!(
+        !retry.retry_armed(),
+        "intentional disconnect disarms the retry"
     );
 }
 

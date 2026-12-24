@@ -38,6 +38,10 @@ void ElectrumReconnect::lost() {
     }
 }
 
+auto ElectrumReconnect::armed() const -> bool {
+    return m_state->retry_armed();
+}
+
 void ElectrumReconnect::onRetry() {
     if (m_state->retry_due()) {
         emit reconnect();

@@ -135,8 +135,9 @@ protected:
     // An automatic Electrum connection (at startup, or a `retry` of a lost one): the saved
     // server is tested first, without the account, so an unreachable server never takes
     // the account from the requests it serves. Runs as the Electrum Connecting operation.
-    // connectElectrum() follows a server that answered, electrumProbeFailed() one that did
-    // not: it ends the operation with `result`, as a failed connection does.
+    // connectElectrum() follows a server that answered, unless the reconnect gave up on the
+    // `retry` meanwhile; electrumProbeFailed() one that did not: it ends the operation with
+    // `result`, as a failed connection does.
     void probeElectrum(bool retry);
     virtual void connectElectrum(bool retry) = 0;
     virtual void electrumProbeFailed(bool retry, const EndpointResult &result) = 0;

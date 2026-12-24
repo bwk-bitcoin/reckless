@@ -24,6 +24,9 @@ public:
     // One loss gives several notifications (the merkle client, the transport error,
     // the listener's stop): only the first of them counts.
     void lost();
+    // A loss still reconnects: false once stopped or given up. A retry already
+    // running when it turns false connects nothing.
+    [[nodiscard]] auto armed() const -> bool;
 
 signals:
     // Start the connection again.

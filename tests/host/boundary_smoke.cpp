@@ -832,6 +832,7 @@ void retryPresentation() {
     reconnect.lost();
     require(requests.count() == 3 && gaveUp.count() == 1,
             "Qt presents the Rust retry budget and exhaustion exactly once");
+    require(!reconnect.armed(), "a retry that outlives the give-up connects nothing");
     reconnect.onRetry();
     require(requests.count() == 3, "exhausted retry cannot dispatch another request");
     reconnect.connected();

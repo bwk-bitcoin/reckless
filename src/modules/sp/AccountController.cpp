@@ -433,6 +433,9 @@ void AccountController::onElectrumReconnect() {
 }
 
 void AccountController::connectElectrum(bool retry) {
+    if (retry && !m_reconnect->armed()) {
+        return;
+    }
     changeEndpoint(0, Endpoint::Electrum, true, retry, !retry);
 }
 
@@ -463,6 +466,7 @@ void AccountController::onSettingsIdle() {
 }
 
 void AccountController::onElectrumGaveUp(int losses) {
+    m_reconnect_pending = false;
     auto server = endpointUrl(Endpoint::Electrum);
     if (server.isEmpty()) {
         server = TR("electrum-the-server");

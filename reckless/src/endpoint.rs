@@ -67,6 +67,10 @@ impl EndpointRetry {
         self.retrying = true;
         true
     }
+    /// A loss still reconnects: false once stopped or given up.
+    pub fn retry_armed(&self) -> bool {
+        self.armed
+    }
 }
 
 struct Change {

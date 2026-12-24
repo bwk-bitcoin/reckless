@@ -80,7 +80,8 @@ public slots:
     void onAccountLoaded();
     // A lost Electrum connection starts again.
     void onElectrumReconnect();
-    // The reconnect gave up: the user is told, the connection stays down.
+    // The reconnect gave up: the user is told, the connection stays down and a held back
+    // reconnect is dropped.
     void onElectrumGaveUp(int losses);
     // A reconnect held back by a settings test or save runs.
     void onSettingsIdle();
