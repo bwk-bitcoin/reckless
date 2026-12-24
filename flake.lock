@@ -3,17 +3,17 @@
     "bwk": {
       "flake": false,
       "locked": {
-        "lastModified": 1795132765,
-        "narHash": "sha256-vPNXdOtRftUa7Rp91QbYMsHvONMuQimXMtCaopQ3iTU=",
+        "lastModified": 1798098441,
+        "narHash": "sha256-hpEQ+Ioe+8FwykDsVk/odds/12Vd2cFaEL5U1NSC9RI=",
         "owner": "bwk-bitcoin",
         "repo": "bwk",
-        "rev": "3bc5dec3859af9149e8db53882a9108c7f58db20",
+        "rev": "1f86de97516aca3186adf3e6ce1bba92ae8da5f1",
         "type": "github"
       },
       "original": {
         "owner": "bwk-bitcoin",
         "repo": "bwk",
-        "rev": "3bc5dec3859af9149e8db53882a9108c7f58db20",
+        "rev": "1f86de97516aca3186adf3e6ce1bba92ae8da5f1",
         "type": "github"
       }
     },

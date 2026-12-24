@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
 use bwk_sp::{
     account::{recipient::SpRecipientAddress, Account as SpAccount, ScanMode},
     bwk::bwk_electrum::{
@@ -18,7 +19,7 @@ use bwk_sp::{
         bwk_descriptor::wallet::WalletDescriptor, miniscript::Descriptor as MiniscriptDescriptor,
     },
     bwk_tx::bwk_psbt::sp::sp_v0_output,
-    core::{utils::common::SilentPaymentAddress, SpVersion},
+    core::SpVersion,
     receiver::RecipientAddress,
 };
 
@@ -1000,7 +1001,7 @@ impl Account {
                     sp.scan_key,
                     sp.spend_key,
                     change.get_network(),
-                    SpVersion::V0,
+                    SpVersion::V0.as_u8(),
                 )
                 .map_err(|e| format!("Output #{index} pays no silent payment address: {e}"))?
                 .to_string(),

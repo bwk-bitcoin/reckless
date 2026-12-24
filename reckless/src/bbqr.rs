@@ -2,6 +2,7 @@
 //! animated QR frames, and camera frames are scanned and joined back into payloads.
 //! What the payload means is the codec's business.
 
+use bwk_bbqr::{Encoding, HEADER_LEN};
 use bwk_qr::{
     config::QrSize,
     decoder::{Decoded, Decoder},
@@ -15,15 +16,19 @@ use crate::{
     image::{rgb_to_luma, RGB_CHANNELS},
 };
 
-/// Splits `payload` into BBQR parts of at least `part_bytes`, one QR image each: every
-/// frame is drawn at the smallest QR size a part that long fits, and carries as much as
+/// The encoding BBQR parts are written in, bwk-qr's default.
+const ENCODING: Encoding = Encoding::Base32;
+
+/// Splits `payload` into BBQR parts of at least `part_bytes`, one QR image each: the
+/// frames are drawn at the smallest QR size a part that long fits, and carry as much as
 /// that size holds.
 pub fn frames(payload: &[u8], part_bytes: usize) -> Result<Vec<Image>, String> {
     let size = (1..=40)
         .filter_map(QrSize::from_version)
-        .find(|size| size.bbqr_part_bytes() >= part_bytes)
+        .find(|size| ENCODING.part_bytes(size.bbqr_part_chars() - HEADER_LEN) >= part_bytes)
         .ok_or_else(|| format!("no QR size holds a {part_bytes} byte BBQR part"))?;
     Encoder::new(size)
+        .with_bbqr_encoding(ENCODING)
         .encode_bbqr(payload)
         .map_err(|e| e.to_string())
 }

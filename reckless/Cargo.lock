@@ -207,12 +207,6 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bech32"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d86b93f97252c47b41663388e6d155714a9d0c398b99f1005cbc5f978b29f445"
-
-[[package]]
-name = "bech32"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32637268377fc7b10a8c6d51de3e7fba1ce5dd371a96e342b34e6078db558e7f"
@@ -297,7 +291,7 @@ checksum = "a1a121ccf1177a09084bd6ce97c52119919aac08ea3649967958eae41beceebf"
 dependencies = [
  "base58ck",
  "base64 0.21.7",
- "bech32 0.11.1",
+ "bech32",
  "bitcoin-io",
  "bitcoin-units",
  "bitcoin_hashes 0.14.1",
@@ -465,7 +459,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "bwk"
 version = "0.0.8"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bip39",
  "bwk-backoff",
@@ -486,9 +480,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bwk-address"
+version = "0.0.1"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
+dependencies = [
+ "bech32",
+ "bitcoin",
+ "serde",
+]
+
+[[package]]
 name = "bwk-backoff"
 version = "0.0.3"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "rand 0.9.2",
 ]
@@ -496,15 +500,16 @@ dependencies = [
 [[package]]
 name = "bwk-bbqr"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
+ "bwk-deflate",
  "bwk-error",
 ]
 
 [[package]]
 name = "bwk-bup"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bwk-descriptor",
  "bwk-keys",
@@ -515,7 +520,7 @@ dependencies = [
 [[package]]
 name = "bwk-camera"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bwk-error",
  "bwk-qr",
@@ -525,12 +530,13 @@ dependencies = [
  "nokhwa-bindings-macos",
  "objc",
  "v4l",
+ "windows",
 ]
 
 [[package]]
 name = "bwk-coin"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bitcoin",
  "bwk-descriptor",
@@ -541,9 +547,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bwk-deflate"
+version = "0.1.0"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
+dependencies = [
+ "bwk-error",
+]
+
+[[package]]
 name = "bwk-descriptor"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bwk-error",
  "bwk-keys",
@@ -555,7 +569,7 @@ dependencies = [
 [[package]]
 name = "bwk-electrum"
 version = "0.0.4"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bitcoin_slices",
  "bwk-backoff",
@@ -576,7 +590,7 @@ dependencies = [
 [[package]]
 name = "bwk-error"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -586,7 +600,7 @@ dependencies = [
 [[package]]
 name = "bwk-hwi"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "base32",
  "bitcoin",
@@ -621,7 +635,7 @@ dependencies = [
 [[package]]
 name = "bwk-keys"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -633,7 +647,7 @@ dependencies = [
 [[package]]
 name = "bwk-musig"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bwk-error",
  "secp256k1 0.33.1",
@@ -642,7 +656,7 @@ dependencies = [
 [[package]]
 name = "bwk-persist"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bwk-error",
  "fs2",
@@ -654,7 +668,7 @@ dependencies = [
 [[package]]
 name = "bwk-psbt"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bitcoin",
  "bwk-error",
@@ -663,7 +677,7 @@ dependencies = [
 [[package]]
 name = "bwk-qr"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bipqr",
  "bwk-bbqr",
@@ -675,7 +689,7 @@ dependencies = [
 [[package]]
 name = "bwk-sign"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bip39",
  "bipqr",
@@ -697,13 +711,13 @@ dependencies = [
 [[package]]
 name = "bwk-sp"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
- "bech32 0.9.1",
  "bip39",
  "bitcoin",
  "bitcoin_hashes 0.13.0",
  "bwk",
+ "bwk-address",
  "bwk-coin",
  "bwk-error",
  "bwk-psbt",
@@ -725,7 +739,7 @@ dependencies = [
 [[package]]
 name = "bwk-tx"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bitcoin",
  "bwk-coin",
@@ -740,7 +754,7 @@ dependencies = [
 [[package]]
 name = "bwk-utils"
 version = "0.0.1"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "bitcoin",
  "bwk-sign",
@@ -969,7 +983,7 @@ dependencies = [
 [[package]]
 name = "coldcard"
 version = "0.13.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "aes",
  "base58",
@@ -2299,7 +2313,7 @@ version = "12.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "487906208f38448e186e3deb02f2b8ef046a9078b0de00bdb28bf4fb9b76951c"
 dependencies = [
- "bech32 0.11.1",
+ "bech32",
  "bitcoin",
  "serde",
 ]
@@ -3008,6 +3022,8 @@ dependencies = [
  "bitcoin",
  "blindbitd",
  "bwk",
+ "bwk-address",
+ "bwk-bbqr",
  "bwk-bup",
  "bwk-camera",
  "bwk-hwi",
@@ -3312,7 +3328,7 @@ dependencies = [
 [[package]]
 name = "secp256k1_spscan-sys"
 version = "0.1.0"
-source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=3bc5dec3859af9149e8db53882a9108c7f58db20#3bc5dec3859af9149e8db53882a9108c7f58db20"
+source = "git+https://github.com/bwk-bitcoin/bwk.git?rev=1f86de97516aca3186adf3e6ce1bba92ae8da5f1#1f86de97516aca3186adf3e6ce1bba92ae8da5f1"
 dependencies = [
  "cc",
 ]
