@@ -823,9 +823,6 @@ TOOLCHAIN
                 ++ pkgs.lib.optionals isWindows [ mingwPkgs.windows.pthreads ];
               dontWrapQtApps = true;
               dontStrip = isApple;
-              enableParallelBuilding = false;
-              CARGO_BUILD_JOBS = "1";
-              CMAKE_BUILD_PARALLEL_LEVEL = "1";
               CARGO_NET_OFFLINE = "true";
               HOST_CC = "${pkgs.stdenv.cc}/bin/cc";
               HOST_CXX = "${pkgs.stdenv.cc}/bin/c++";
@@ -833,6 +830,8 @@ TOOLCHAIN
               preConfigure = ''
                 export HOME="$TMPDIR"
                 export CARGO_HOME="$TMPDIR/cargo-home"
+                export CARGO_BUILD_JOBS="$NIX_BUILD_CORES"
+                export CMAKE_BUILD_PARALLEL_LEVEL="$NIX_BUILD_CORES"
                 mkdir -p "$CARGO_HOME"
                 cat > "$CARGO_HOME/config.toml" <<EOF
                 [source.crates-io]
