@@ -404,7 +404,10 @@ CARGO_EOF
       ];
 
       # ─── Linux ───
-      linuxRustLib = buildRustLib {};
+      linuxRustLib = buildRustLib {
+        # v4l2-sys-mit (bwk-camera's Linux capture) generates its bindings with bindgen.
+        extraNativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
+      };
 
       linux = buildGui {
         rustLib = linuxRustLib;
