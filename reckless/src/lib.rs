@@ -2292,6 +2292,9 @@ mod ffi {
             arch_requirements: u8,
         ) -> String;
 
+        /// The x86-64 level (1 to 4) of the running CPU, 0 on another architecture.
+        fn host_cpu_level() -> u8;
+
         /// Every installed plugin's sidecar, as JSON text.
         fn plugin_bundles() -> Vec<String>;
         fn plugin_metadata() -> Vec<PluginMetadata>;
@@ -4048,7 +4051,7 @@ pub use musig::{
     musig_descriptor_fingerprints, musig_first_receive_address, new_musig_account,
     new_musig_account_offline, validate_musig_descriptor, MusigAccount, MUSIG_PLUGIN_ID,
 };
-pub use plugin_admission::plugin_admission;
+pub use plugin_admission::{host_cpu_level, plugin_admission};
 pub use plugin_bundle::{
     plugin_bundles, plugin_install, plugin_library, plugin_metadata, plugin_remove,
 };

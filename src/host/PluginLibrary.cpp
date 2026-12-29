@@ -24,17 +24,9 @@
 
 auto hostArchRequirements() -> quint8 {
     auto requirements = QPluginMetaData::archRequirements();
-#if defined(Q_PROCESSOR_X86_64) && (defined(Q_CC_GNU) || defined(Q_CC_CLANG))
+#ifdef Q_PROCESSOR_X86_64
     // Test the CPU, not just the instruction set used to compile the host.
-    auto level = 1;
-    if (__builtin_cpu_supports("x86-64-v4")) {
-        level = 4;
-    } else if (__builtin_cpu_supports("x86-64-v3")) {
-        level = 3;
-    } else if (__builtin_cpu_supports("x86-64-v2")) {
-        level = 2;
-    }
-    requirements = (requirements & 0x80) | level;
+    requirements = (requirements & 0x80) | ::host_cpu_level();
 #endif
     return requirements;
 }

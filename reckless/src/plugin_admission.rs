@@ -365,6 +365,42 @@ fn read_record(data: &[u8], host: &Compatibility) -> Result<MetadataRecord, Stri
     })
 }
 
+/// The x86-64 psABI level (1 to 4) of the running CPU, 0 on another architecture.
+/// Detected here because `__builtin_cpu_supports` needs compiler-rt, which the macOS
+/// cross link does not have. LAHF/SAHF (v2) has no stable detection, but every CPU with
+/// SSE4.2 has it.
+pub fn host_cpu_level() -> u8 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::is_x86_feature_detected as has;
+
+        let v2 = has!("cmpxchg16b")
+            && has!("popcnt")
+            && has!("sse3")
+            && has!("ssse3")
+            && has!("sse4.1")
+            && has!("sse4.2");
+        let v3 = v2
+            && has!("avx")
+            && has!("avx2")
+            && has!("bmi1")
+            && has!("bmi2")
+            && has!("f16c")
+            && has!("fma")
+            && has!("lzcnt")
+            && has!("movbe");
+        let v4 = v3
+            && has!("avx512f")
+            && has!("avx512bw")
+            && has!("avx512cd")
+            && has!("avx512dq")
+            && has!("avx512vl");
+        1 + u8::from(v2) + u8::from(v3) + u8::from(v4)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    0
+}
+
 pub fn plugin_admission(
     bytes: &[u8],
     expected_iid: String,
