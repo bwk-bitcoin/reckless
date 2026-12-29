@@ -9,7 +9,7 @@
 // ws-plaude/silent#134: the caller of a keys call gets each bipqr request shown and
 // each reply read, refused ones included; no other caller does.
 // ws-plaude/silent#135: on the MuSig2 QR routes, a device's own refusal reaches the
-// caller as DeviceRefused with its code, its 0x0D included.
+// caller as DeviceRefused with its code, its 0x0C included.
 // ws-plaude/silent#130: unregisterDescriptor on a QR key asks the device to forget the
 // wallet in the keys QR window; its ok and its 0x04 clear the registration record.
 #include "AppController.h"
@@ -162,7 +162,7 @@ void checkWindow(BusSpy &spy, keys::flow::SigningFlow *flow, const QString &titl
 // response-error MSG_TYPE of `type`, the echoed REQUEST_ID, ERROR and ERROR_MESSAGE.
 auto errorResponse(quint8 type, quint16 request_id, quint8 code, const QByteArray &message)
     -> QByteArray {
-    QByteArray bytes("BIPXXX");
+    QByteArray bytes("BIP377");
     bytes.append(char(0x01));
     bytes.append(char(0xC0 | type));
     bytes.append(char(request_id >> 8));
@@ -435,7 +435,7 @@ void qrExchanges(bool device_refuses) {
     const auto &shown = mine.seen.at(0);
     require(shown.direction == plugin::ExchangeDirection::Request &&
                 shown.route == plugin::KeyRouteKind::Qr && shown.accepted &&
-                shown.bytes.startsWith("BIPXXX") && shown.bytes.size() > 10 &&
+                shown.bytes.startsWith("BIP377") && shown.bytes.size() > 10 &&
                 static_cast<quint8>(shown.bytes.at(7)) == 0x03 &&
                 shown.bytes.mid(8, 2) == QByteArray("\x00\x01", 2),
             "the request is the whole bipqr Register Descriptor message, REQUEST_ID 1");
@@ -640,14 +640,14 @@ void qrUnregistration(quint8 code) {
                          label->text().startsWith(QStringLiteral("This device keeps no wallet"));
             explained |= code == plugin::DEVICE_USER_DECLINED;
         }
-        require(explained, "0x04 and 0x0F say what they mean for the wallet");
+        require(explained, "0x04 and 0x0E say what they mean for the wallet");
         button(flow, QStringLiteral("Close"))->click();
         pump(200);
     }
     const bool cleared = code == 0 || code == plugin::DEVICE_ALIAS_UNKNOWN;
     require(carriesDescriptor(*module) == cleared,
             "an ok or 0x04 clears the record, so requests carry the wallet again; 0x01 and "
-            "0x0F keep it");
+            "0x0E keep it");
     require(openFlows().isEmpty(), "the window is closed");
 }
 
@@ -715,7 +715,7 @@ void qrRegistrationSmoke() {
             !plugin::musigSessionLost(plugin::SignError::DeviceRefused,
                                       plugin::DEVICE_USER_DECLINED) &&
             !plugin::musigSessionLost(plugin::SignError::Other, 0),
-        "a device's 0x0D and Reckless's own lost session both restart the attempt");
+        "a device's 0x0C and Reckless's own lost session both restart the attempt");
 
     qrRefusal(plugin::DEVICE_USER_DECLINED, "registration was declined");
     qrRefusal(0xFF, "device is locked");

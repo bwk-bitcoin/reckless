@@ -978,14 +978,6 @@ impl KeysModule {
         }
     }
 
-    /// The silent payment account on the module's network.
-    pub fn qr_request_get_sp_account(&mut self) -> ffi::QrMessageResult {
-        let Some(manager) = self.inner.as_ref() else {
-            return failed_message(&self.error);
-        };
-        to_message(self.session.get_sp_account(manager.network()))
-    }
-
     /// Decodes a response's bytes and validates them against the outstanding request.
     pub fn qr_decode_response(&mut self, payload: &[u8]) -> Box<QrResponse> {
         Box::new(QrResponse {
@@ -1647,25 +1639,15 @@ impl QrResponse {
             Ok(qr::QrResponse::Unregistered { .. }) => ffi::QrResponseKind::Unregistered,
             Ok(qr::QrResponse::AddressVerified(_)) => ffi::QrResponseKind::AddressVerified,
             Ok(qr::QrResponse::SignedPsbt(_)) => ffi::QrResponseKind::SignedPsbt,
-            Ok(qr::QrResponse::SpAccount { .. }) => ffi::QrResponseKind::SpAccount,
             Ok(qr::QrResponse::MusigPrepared { .. }) => ffi::QrResponseKind::MusigPrepared,
             Ok(qr::QrResponse::MusigSignedPsbt(_)) => ffi::QrResponseKind::MusigSignedPsbt,
         }
     }
 
-    /// The signer's fingerprint when kind() is Xpubs or SpAccount, else empty.
+    /// The signer's fingerprint when kind() is Xpubs, else empty.
     pub fn fingerprint(&self) -> String {
         match self.inner.as_ref() {
-            Ok(qr::QrResponse::Xpubs { fingerprint, .. })
-            | Ok(qr::QrResponse::SpAccount { fingerprint, .. }) => fingerprint.to_string(),
-            _ => String::new(),
-        }
-    }
-
-    /// The SP descriptor when kind() is SpAccount, else empty.
-    pub fn descriptor(&self) -> String {
-        match self.inner.as_ref() {
-            Ok(qr::QrResponse::SpAccount { descriptor, .. }) => descriptor.clone(),
+            Ok(qr::QrResponse::Xpubs { fingerprint, .. }) => fingerprint.to_string(),
             _ => String::new(),
         }
     }
@@ -1711,14 +1693,10 @@ impl QrResponse {
         }
     }
 
-    /// The derived xpubs when kind() is Xpubs, the taproot and segwit xpubs when
-    /// SpAccount, else empty.
+    /// The derived xpubs when kind() is Xpubs, else empty.
     pub fn xpubs(&self) -> Vec<ffi::KeyXpub> {
         match self.inner.as_ref() {
             Ok(qr::QrResponse::Xpubs {
-                fingerprint, xpubs, ..
-            })
-            | Ok(qr::QrResponse::SpAccount {
                 fingerprint, xpubs, ..
             }) => xpubs
                 .iter()
@@ -1754,15 +1732,15 @@ impl QrResponse {
     pub fn device_error_code(&self) -> u8 {
         match self.inner.as_ref() {
             Err(Error::SignerRefused { code, .. }) => u8::from(*code),
-            Err(Error::MusigSession) => u8::from(bipqr::ll::response::Error::MusigSession),
+            Err(Error::MusigSession) => u8::from(bip377::ll::response::Error::MusigSession),
             Err(Error::AlreadyRegistered { .. }) => {
-                u8::from(bipqr::ll::response::Error::AlreadyRegistered)
+                u8::from(bip377::ll::response::Error::AlreadyRegistered)
             }
             Err(Error::SignerUnsupported { .. }) => {
-                u8::from(bipqr::ll::response::Error::UnsupportedOperation)
+                u8::from(bip377::ll::response::Error::UnsupportedOperation)
             }
             Err(Error::SignerNetworkMismatch { .. }) => {
-                u8::from(bipqr::ll::response::Error::NetworkMismatch)
+                u8::from(bip377::ll::response::Error::NetworkMismatch)
             }
             _ => 0,
         }
@@ -2450,12 +2428,12 @@ mod key_accounts_tests {
 #[cfg(test)]
 mod qr_error_kind_tests {
     use super::{ffi, Error};
-    use bipqr::ll::{response, MessageType};
+    use bip377::ll::{response, MessageType};
 
     // ws-plaude/silent#126: each device refusal answers its bipqr code, every other
     // failure 0.
     #[test]
-    fn a_device_refusal_answers_its_bipqr_code() {
+    fn a_device_refusal_answers_its_bip377_code() {
         let code = |inner: Result<crate::keys::qr::QrResponse, Error>| {
             super::QrResponse { inner }.device_error_code()
         };
@@ -2475,26 +2453,26 @@ mod qr_error_kind_tests {
             })),
             0xff
         );
-        assert_eq!(code(Err(Error::MusigSession)), 0x0d);
+        assert_eq!(code(Err(Error::MusigSession)), 0x0c);
         assert_eq!(
             code(Err(Error::AlreadyRegistered {
                 message_type: MessageType::RegisterDescriptor,
                 message: "taken".into(),
             })),
-            0x0e
+            0x0d
         );
         assert_eq!(
             code(Err(Error::SignerUnsupported {
                 message_type: MessageType::Signing,
                 message: "no".into(),
             })),
-            0x0f
+            0x0e
         );
         assert_eq!(
             code(Err(Error::SignerNetworkMismatch {
                 message: "mainnet".into(),
             })),
-            0x10
+            0x0f
         );
         assert_eq!(
             code(Err(Error::RequestIdMismatch {

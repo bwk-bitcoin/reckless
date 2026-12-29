@@ -11,7 +11,6 @@
 
 #include "FlowCopy.h"
 #include "catalog/containers/Modal.h"
-#include "qr/QrTypes.h"
 #include "theme/Palette.h"
 
 #include <interfaces/types.h>
@@ -117,9 +116,7 @@ signals:
     // One nonce-cache session was prepared for the key named.
     void noncesPrepared(ReqId req_id, QString fingerprint);
     void addressVerified(ReqId req_id, bool matched);
-    // `xpubs` are the key's sub-account xpubs the route handed with the descriptor.
-    void descriptorFetched(ReqId req_id, QString descriptor, QString fingerprint,
-                           QList<qr::QrXpub> xpubs);
+    void descriptorFetched(ReqId req_id, QString descriptor, QString fingerprint);
     void xpubFetched(ReqId req_id, QString xpub, QString fingerprint, QString path);
     // The device registered the request's wallet (ws-plaude/silent#114): `stored`
     // when it kept the wallet itself, else `proof_hex` is the proof of registration to
@@ -150,7 +147,7 @@ public slots:
     void onFlowBack();
     void onPsbtSigned(const QString &psbt_v2_hex);
     void onVerifyResultChanged(std::optional<SigningFlow::VerifyResult> result);
-    void onDescriptorFetched(const QString &descriptor, const QList<qr::QrXpub> &xpubs);
+    void onDescriptorFetched(const QString &descriptor);
     void onXpubFetched(const QString &xpub);
     void onDescriptorRegistered(bool stored, const QString &proof_hex);
     void onRegistrationChecked(bool registered);
@@ -232,8 +229,7 @@ signals:
     void noncesPrepared();
     // What the device said about the address, none while it is asked again.
     void verifyResultChanged(std::optional<SigningFlow::VerifyResult> result);
-    // `xpubs` are the sub-account xpubs handed along, none on a route that has none.
-    void descriptorFetched(const QString &descriptor, const QList<qr::QrXpub> &xpubs);
+    void descriptorFetched(const QString &descriptor);
     void xpubFetched(const QString &xpub);
     // The device registered the wallet; `stored` and `proof_hex` as in SigningFlow.
     void descriptorRegistered(bool stored, const QString &proof_hex);

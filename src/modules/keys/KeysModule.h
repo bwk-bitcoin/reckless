@@ -32,7 +32,6 @@ enum class UsbError : std::uint8_t;
 
 namespace qr {
 struct QrDevice;
-struct QrXpub;
 } // namespace qr
 
 namespace keys {
@@ -190,8 +189,8 @@ public:
     // module-supplied route signer, or the offline stand-in) and wraps it as a
     // KeyEntry. Called by KeysBus for every KeyInfo it hands out.
     [[nodiscard]] auto buildKeyEntry(const KeyInfo &info) -> KeyEntry;
-    // The route a key hands its sp() descriptor over: its first QR or usable hot
-    // route, Unknown when it has none.
+    // The route a key hands its sp() descriptor over: its usable hot route, Unknown when
+    // it has none. A QR device gives no scan secret (BIP-377).
     [[nodiscard]] static auto descriptorRoute(const KeyInfo &info) -> KeyRouteKind;
     // The route a key hands an xpub over: its connected USB device first, then its QR
     // or usable hot route, Unknown when it has none.
@@ -419,10 +418,9 @@ private slots:
     void onFlowCancelled(ReqId req_id);
     void onFlowXpubFetched(ReqId req_id, const QString &xpub, const QString &fingerprint,
                            const QString &path);
-    // A flow fetched an sp() descriptor: the xpubs handed with it cached on its key,
-    // then the descriptor handed to the caller.
+    // A flow fetched an sp() descriptor: handed to the caller.
     void onFlowDescriptorFetched(ReqId req_id, const QString &descriptor,
-                                 const QString &fingerprint, const QList<qr::QrXpub> &xpubs);
+                                 const QString &fingerprint);
     // A signOnDevice() request answered by its device.
     void onDeviceSignedPsbt(const QString &psbt_v2_hex);
     void onDeviceSignFailed(flow::UsbError error, const QString &message, plugin::SignError kind);

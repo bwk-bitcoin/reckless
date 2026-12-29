@@ -16,8 +16,8 @@ class ISigner;
 // the device's own ISigner for a connected USB route, a signer supplied by the keys
 // module for a hot, QR or SD card route, and a stand-in that answers only info and
 // cached xpubs when no route is usable. `can_sign` is false for that stand-in.
-// `descriptor_route` is the route spDescriptor() fetches over (QR or hot), Unknown
-// when the key has neither. `can_show_address` is true when the key has a USB or QR
+// `descriptor_route` is the route spDescriptor() fetches over (hot), Unknown when
+// the key has none. `can_show_address` is true when the key has a USB or QR
 // route, a device with a screen verifyAddress() can show an address on. `route` is the
 // key's first route, connected or not, Unknown when it has none. `on_device` is true
 // when the key's best route is its connected USB device: signOnDevice(),
@@ -206,9 +206,9 @@ signals:
     void registrationChecked(ReqId req_id, bool registered);
     // A failure the caller reports, once. `kind` is DeviceRefused when the signing
     // device refused the request itself, `device_code` then being its bipqr error code
-    // (0x01 to 0x10, 0xFF vendor) and `message` its reason (ws-plaude/silent#126).
-    // MusigSession is Reckless's own lost MuSig2 session; a device's 0x0D is
-    // DeviceRefused with code 0x0D. Either way (plugin::musigSessionLost()), retire the
+    // (0x01 to 0x0F, 0xFF vendor) and `message` its reason (ws-plaude/silent#126).
+    // MusigSession is Reckless's own lost MuSig2 session; a device's 0x0C is
+    // DeviceRefused with code 0x0C. Either way (plugin::musigSessionLost()), retire the
     // account's Ledger attempts before dropping every nonce and partial signature and
     // starting a fresh attempt at round 1. InvalidRequest is a request Reckless cannot
     // take, Other is any other failure of Reckless's. `device_code` is 0 unless

@@ -7,7 +7,7 @@
 
 use std::{collections::BTreeMap, path::Path};
 
-use bipqr::ll::{request, response::Capabilities, RequestId};
+use bip377::ll::{request, response::Capabilities, RequestId};
 use bitcoin::{
     bip32::{DerivationPath, Fingerprint},
     psbt::raw,
@@ -792,7 +792,7 @@ fn check_transcript(
 mod tests {
     use std::{collections::BTreeMap, str::FromStr};
 
-    use bipqr::ll::{
+    use bip377::ll::{
         decode, encode_response, request, response, types, Message, Request, Response,
         SignResponseKind,
     };

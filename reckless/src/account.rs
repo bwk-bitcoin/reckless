@@ -9,9 +9,11 @@ use std::{
 
 use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
 use bwk_sp::{
-    account::{recipient::SpRecipientAddress, Account as SpAccount, ScanMode},
+    account::{
+        recipient::SpRecipientAddress, sp_coin_entry_to_coin, Account as SpAccount, ScanMode,
+    },
     bwk::bwk_electrum::{
-        coin_store::{Payment, PaymentType},
+        coin_store::{coin_status, Payment, PaymentType},
         label_store::LabelKey,
         notification::{Notification as BwkNotification, SpNotification, TxListenerNotif},
     },
@@ -129,7 +131,12 @@ impl Account {
         if !connect {
             runtime.electrum_url.clear();
         }
-        let sp_config = runtime.to_sp_config()?;
+        let mut sp_config = runtime.to_sp_config()?;
+        // Without an Electrum server nothing can prove a scanned coin, which would never
+        // be spendable: the Blindbit server is then taken at its word. An account with no
+        // sub-account does not connect to its server at startup.
+        sp_config.header_scanner =
+            !config.electrum_url.is_empty() && (connect || !sp_config.descriptors.is_empty());
         let factory = Factory::open(&config)?;
         let config_store = factory.config_store();
         let mut account = SpAccount::with_backend_factory(
@@ -442,10 +449,11 @@ impl Account {
         }
     }
 
-    /// Get balance in satoshis (SP + sub-accounts).
+    /// What can be spent now, in satoshis (SP + sub-accounts): a silent payment coin
+    /// counts once Electrum proved it.
     pub fn balance(&self) -> u64 {
         match &self.inner {
-            Some(inner) => inner.account.total_balance(),
+            Some(inner) => inner.account.spendable_balance().to_sat(),
             None => 0,
         }
     }
@@ -579,9 +587,11 @@ impl Account {
             )
         });
         let spend_pk = inner.account.sp_receiver().spend_pubkey();
+        let header_scanner = inner.account.get_config().header_scanner;
         let mut coins = Vec::new();
         for (outpoint, entry) in inner.account.coins() {
-            let mut coin = bwk_sp::account::sp_coin_entry_to_coin(outpoint, &entry);
+            let status = coin_status(entry.inclusion(), header_scanner);
+            let mut coin = sp_coin_entry_to_coin(outpoint, &entry, status);
             coin.label = inner.account.get_coin_label(&outpoint);
             coins.push(crate::spending::sp_coin(
                 &coin,
@@ -620,16 +630,19 @@ impl Account {
         })
     }
 
-    /// Get spendable coins summary (SP + sub-accounts).
+    /// Get the balances (SP + sub-accounts). A coin reported in a block but not proven
+    /// yet counts as unconfirmed.
     pub fn spendable_coins(&self) -> CoinState {
         match &self.inner {
             Some(inner) => {
-                let summary = inner.account.all_spendable_coins();
+                let balances = inner.account.balances();
                 CoinState {
-                    confirmed_count: summary.confirmed_count,
-                    confirmed_balance: summary.confirmed_balance.to_sat(),
-                    unconfirmed_count: summary.unconfirmed_count,
-                    unconfirmed_balance: summary.unconfirmed_balance.to_sat(),
+                    confirmed_count: balances.confirmed_count,
+                    confirmed_balance: balances.confirmed_balance.to_sat(),
+                    unconfirmed_count: balances.unconfirmed_count + balances.unverified_count,
+                    unconfirmed_balance: (balances.unconfirmed_balance
+                        + balances.unverified_balance)
+                        .to_sat(),
                 }
             }
             None => CoinState {
@@ -827,6 +840,7 @@ impl Account {
         if !tx_template.input_outpoints.is_empty() {
             // Manual coin selection
             let sp_coins = inner.account.coins();
+            let header_scanner = inner.account.get_config().header_scanner;
             for outpoint_str in &tx_template.input_outpoints {
                 let outpoint = parse_outpoint(outpoint_str)?;
                 // Try SP coins first
@@ -834,7 +848,8 @@ impl Account {
                     if !entry.is_spendable() {
                         return Err(TemplateError::NotSpendable(outpoint_str.clone()));
                     }
-                    builder.add_input(sp_coin_entry_to_coin(outpoint, entry));
+                    let status = coin_status(entry.inclusion(), header_scanner);
+                    builder.add_input(sp_coin_entry_to_coin(outpoint, entry, status));
                 } else {
                     // Try sub-account coins
                     let mut found = false;
@@ -2310,29 +2325,6 @@ pub(crate) fn parse_outpoint(s: &str) -> Result<bitcoin::OutPoint, TemplateError
         .parse()
         .map_err(|e| TemplateError::Vout(s.to_string(), format!("{e}")))?;
     Ok(bitcoin::OutPoint { txid, vout })
-}
-
-/// Convert an SpCoinEntry to a bwk_sp::bwk::bwk_coin::Coin for use with TxBuilder.
-fn sp_coin_entry_to_coin(
-    outpoint: bitcoin::OutPoint,
-    entry: &bwk_sp::account::coin_store::SpCoinEntry,
-) -> bwk_sp::bwk::bwk_coin::Coin {
-    const TR_KEYSPEND_SATISFACTION_WEIGHT: u64 = 66;
-    bwk_sp::bwk::bwk_coin::Coin {
-        txout: bitcoin::TxOut {
-            value: entry.amount(),
-            script_pubkey: entry.script().clone(),
-        },
-        outpoint,
-        height: entry.height().map(u64::from),
-        sequence: bitcoin::Sequence::ENABLE_RBF_NO_LOCKTIME,
-        status: bwk_sp::bwk::bwk_coin::CoinStatus::Confirmed,
-        label: None,
-        satisfaction_size: TR_KEYSPEND_SATISFACTION_WEIGHT,
-        spend_info: bwk_sp::bwk::bwk_coin::CoinSpendInfo::Sp {
-            tweak: *entry.tweak(),
-        },
-    }
 }
 
 #[cfg(test)]

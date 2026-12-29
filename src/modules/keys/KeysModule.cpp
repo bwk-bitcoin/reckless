@@ -675,7 +675,7 @@ auto KeysModule::buildKeyEntry(const KeyInfo &info) -> KeyEntry {
 
 auto KeysModule::descriptorRoute(const KeyInfo &info) -> KeyRouteKind {
     for (const auto &route : info.routes) {
-        if (route == KeyRouteKind::Qr || (route == KeyRouteKind::Hot && info.has_hot_secret)) {
+        if (route == KeyRouteKind::Hot && info.has_hot_secret) {
             return route;
         }
     }
@@ -686,7 +686,12 @@ auto KeysModule::xpubRoute(const KeyInfo &info) -> KeyRouteKind {
     if (findLiveDeviceSigner(toQt(info.fingerprint)) != nullptr) {
         return KeyRouteKind::Usb;
     }
-    return descriptorRoute(info);
+    for (const auto &route : info.routes) {
+        if (route == KeyRouteKind::Qr || (route == KeyRouteKind::Hot && info.has_hot_secret)) {
+            return route;
+        }
+    }
+    return KeyRouteKind::Unknown;
 }
 
 auto KeysModule::findLiveDeviceSigner(const QString &fingerprint) -> ISigner * {
@@ -1619,15 +1624,7 @@ void KeysModule::onFlowXpubFetched(ReqId req_id, const QString &xpub, const QStr
 }
 
 void KeysModule::onFlowDescriptorFetched(ReqId req_id, const QString &descriptor,
-                                         const QString &fingerprint,
-                                         const QList<qr::QrXpub> &xpubs) {
-    // Cached first: the caller reads the cache when the descriptor lands.
-    for (const auto &xpub : xpubs) {
-        auto cached = cacheXpub(fingerprint, xpub.path, xpub.xpub);
-        if (!cached.is_ok) {
-            qWarning() << "keys:" << toQt(cached.error);
-        }
-    }
+                                         const QString &fingerprint) {
     m_bus->deliverSpDescriptor(req_id, descriptor, fingerprint);
 }
 

@@ -169,22 +169,17 @@ pub enum Error {
     RequestIdMismatch { expected: String, got: String },
     #[error("expected a response to {expected:?}, got {got:?}")]
     ResponseKindMismatch {
-        expected: bipqr::ll::MessageType,
-        got: bipqr::ll::MessageType,
+        expected: bip377::ll::MessageType,
+        got: bip377::ll::MessageType,
     },
     #[error("signer refused {message_type:?} with {code:?}: {message}")]
     SignerRefused {
-        message_type: bipqr::ll::MessageType,
-        code: bipqr::ll::response::Error,
+        message_type: bip377::ll::MessageType,
+        code: bip377::ll::response::Error,
         message: String,
     },
     #[error("get_keys requested {requested} key(s) but the response carries {returned}")]
     XpubCountMismatch { requested: usize, returned: usize },
-    #[error("the signer returned the wrong kind of key at '{path}', {requested:?} was requested")]
-    KeyKindMismatch {
-        path: DerivationPath,
-        requested: bipqr::ll::request::KeyKind,
-    },
     #[error("signed PSBT failed to parse as PSBT v2 or v0")]
     InvalidSignedPsbt,
     #[error("signer returned bare signatures, only a full signed PSBT is accepted")]
@@ -203,7 +198,7 @@ pub enum Error {
         "signer refused {message_type:?}, another descriptor is registered under this wallet's alias: {message}"
     )]
     AlreadyRegistered {
-        message_type: bipqr::ll::MessageType,
+        message_type: bip377::ll::MessageType,
         message: String,
     },
     /// The device advertises neither descriptor form (ws-plaude/silent#139).
@@ -214,7 +209,7 @@ pub enum Error {
     NotWalletPolicy(String),
     #[error("this device does not support {message_type:?}: {message}")]
     SignerUnsupported {
-        message_type: bipqr::ll::MessageType,
+        message_type: bip377::ll::MessageType,
         message: String,
     },
     #[error("this device is set to another network: {message}")]
@@ -228,11 +223,11 @@ pub enum Error {
     #[error("could not read a psbt from {path}: tried {tried}")]
     UnreadablePsbtFile { path: PathBuf, tried: &'static str },
     #[error(transparent)]
-    Encode(#[from] bipqr::ll::encode::Error),
+    Encode(#[from] bip377::ll::encode::Error),
     #[error(transparent)]
-    Decode(#[from] bipqr::ll::decode::Error),
+    Decode(#[from] bip377::ll::decode::Error),
     #[error(transparent)]
-    XpubConvert(#[from] bipqr::backend::rust_bitcoin::Error),
+    XpubConvert(#[from] bip377::backend::rust_bitcoin::Error),
     #[error("MuSig2 session missing or mismatch")]
     MusigSession,
 }

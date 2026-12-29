@@ -1,4 +1,4 @@
-//! The bipqr protocol codec: builds signing-flow requests as protocol messages, and
+//! The BIP-377 protocol codec: builds signing-flow requests as protocol messages, and
 //! decodes and validates the matching responses. Framing the bytes is the transport's
 //! business.
 //!
@@ -8,80 +8,35 @@
 
 use std::str::FromStr;
 
-use bipqr::{
-    backend::{Active, Backend},
+use bip377::{
+    backend::{rust_bitcoin::RustBitcoin, Backend},
     ll::{
         decode, encode_request,
-        request::{self, KeyKind, Scan, SpKeys},
-        response, types, Message, MessageType, Request, RequestId, Response, SignResponseKind,
+        request::{self, Scan, SpKeys},
+        response, Message, MessageType, Request, RequestId, Response, SignResponseKind,
     },
 };
 use bitcoin::{
-    bip32::{ChildNumber, DerivationPath, Fingerprint, Xpriv, Xpub},
+    bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub},
     Network, Psbt,
 };
 use bwk_sp::{
     account::bip375,
-    bwk_sign::{
-        bwk_descriptor::{
-            descriptor::{tr_path, wpkh_path},
-            sp_descriptor::SpDescriptor,
-        },
-        qr_musig_host::merge_signatures_v2,
-    },
+    bwk_sign::{bwk_descriptor::sp_descriptor::SpDescriptor, qr_musig_host::merge_signatures_v2},
     bwk_tx::bwk_psbt::{PsbtV2, TxModifiable},
     receiver::{scan_path, spend_path},
 };
 
 use crate::{
-    config::sub_account,
     hwi,
     keys::{
         error::Error,
-        hot::{sp_account, watch_only_sp_descriptor},
         musig_sessions::{
             Host, QrMusigAnswer, QrPreparationMaterial, QrSigningMaterial, PEER_CAPABILITIES,
         },
         psbt, CAPABILITY_BIP380_DESCRIPTORS, CAPABILITY_BIP388_POLICIES,
     },
 };
-
-/// What a `GetKeys` request asked for. Its response carries the keys in request
-/// order and nothing else to pair them with.
-enum KeysRequest {
-    /// Every key public.
-    Xpubs(Vec<DerivationPath>),
-    SpAccount(SpAccountPaths),
-}
-
-/// The keys of a silent payment account: its spend key public and its scan key
-/// private, then the taproot and segwit sub-accounts' xpubs.
-struct SpAccountPaths {
-    network: Network,
-    account: ChildNumber,
-    spend: DerivationPath,
-    scan: DerivationPath,
-    taproot: DerivationPath,
-    segwit: DerivationPath,
-}
-
-impl KeysRequest {
-    /// The keys asked for, in request order.
-    fn keys(&self) -> Vec<(DerivationPath, KeyKind)> {
-        match self {
-            Self::Xpubs(paths) => paths
-                .iter()
-                .map(|path| (path.clone(), KeyKind::Public))
-                .collect(),
-            Self::SpAccount(paths) => vec![
-                (paths.spend.clone(), KeyKind::Public),
-                (paths.scan.clone(), KeyKind::Private),
-                (paths.taproot.clone(), KeyKind::Public),
-                (paths.segwit.clone(), KeyKind::Public),
-            ],
-        }
-    }
-}
 
 /// The nonce cache exchange an outstanding request belongs to: bwk's host that built
 /// it, which checks the answer, the session it names, and the PSBT a Signing request
@@ -109,7 +64,7 @@ impl MusigOutstanding {
 struct Outstanding {
     id: RequestId,
     message_type: MessageType,
-    keys: Option<KeysRequest>,
+    keys: Option<Vec<DerivationPath>>,
     /// The address a `VerifyAddress` request asked the device to confirm, so the
     /// response can be compared against it. `None` for every other request.
     expected_address: Option<String>,
@@ -166,36 +121,9 @@ impl QrSession {
         if paths.is_empty() {
             return Err(Error::EmptyPathList);
         }
-        self.get_keys(KeysRequest::Xpubs(paths))
-    }
-
-    /// Asks for the silent payment account in one request: the signer gives out its
-    /// scan key, never its spend key, and the sp() descriptor is built from them here.
-    pub fn get_sp_account(&mut self, network: Network) -> Result<QrRequest, Error> {
-        let account = sp_account()?;
-        let sub_account = sub_account();
-        let paths = SpAccountPaths {
-            network,
-            account,
-            spend: spend_path(network, account),
-            scan: scan_path(network, account),
-            taproot: tr_path(network, sub_account).expect("the sub-account is hardened"),
-            segwit: wpkh_path(network, sub_account).expect("the sub-account is hardened"),
-        };
-        self.get_keys(KeysRequest::SpAccount(paths))
-    }
-
-    fn get_keys(&mut self, keys: KeysRequest) -> Result<QrRequest, Error> {
-        let requests = keys
-            .keys()
-            .iter()
-            .map(|(path, kind)| request::KeyRequest {
-                derivation_path: Active::to_ll_path(path),
-                kind: *kind,
-            })
-            .collect();
-        let body = request::Body::GetKeys(request::GetKeys { keys: requests });
-        self.issue(body, Some(keys), None, None)
+        let keys = paths.iter().map(RustBitcoin::to_ll_path).collect();
+        let body = request::Body::GetKeys(request::GetKeys { keys });
+        self.issue(body, Some(paths), None, None)
     }
 
     /// The capability bits of the device the next requests go to, as recorded.
@@ -277,7 +205,7 @@ impl QrSession {
         let (descriptor_body, proof) = registration.carried(body);
         let body = request::Body::VerifyAddress(request::VerifyAddress {
             descriptor_alias: hwi::wallet_name(descriptor),
-            derivation_path: Active::to_ll_path(&path),
+            derivation_path: RustBitcoin::to_ll_path(&path),
             address: Some(address.clone()),
             descriptor: descriptor_body,
             proof,
@@ -429,7 +357,7 @@ impl QrSession {
     fn issue(
         &mut self,
         body: request::Body,
-        keys: Option<KeysRequest>,
+        keys: Option<Vec<DerivationPath>>,
         expected_address: Option<String>,
         original_psbt_v2: Option<Vec<u8>>,
     ) -> Result<QrRequest, Error> {
@@ -646,13 +574,6 @@ pub enum QrResponse {
     /// merged in. Always v2, even for a plain (non-SP) sign request that was sent to
     /// the device as v0.
     SignedPsbt(Vec<u8>),
-    /// A silent payment account: its watch-only sp() descriptor, built from the keys
-    /// the signer gave, and its taproot and segwit sub-accounts' xpubs.
-    SpAccount {
-        descriptor: String,
-        fingerprint: Fingerprint,
-        xpubs: Vec<(DerivationPath, Xpub)>,
-    },
     /// A peer's answer to a nonce preparation, or its refusal for the session, for
     /// the host and the cache to accept.
     MusigPrepared(QrMusigAnswer),
@@ -661,92 +582,30 @@ pub enum QrResponse {
     MusigSignedPsbt(QrMusigAnswer),
 }
 
-/// A `Keys` response must carry one key per requested key, each of the requested kind.
-fn validate_keys(keys: response::Keys, requested: &KeysRequest) -> Result<QrResponse, Error> {
-    let requested_keys = requested.keys();
-    if keys.keys.len() != requested_keys.len() {
+/// A `Keys` response must carry one xpub per requested path, in request order.
+fn validate_keys(keys: response::Keys, requested: &[DerivationPath]) -> Result<QrResponse, Error> {
+    if keys.keys.len() != requested.len() {
         return Err(Error::XpubCountMismatch {
-            requested: requested_keys.len(),
+            requested: requested.len(),
             returned: keys.keys.len(),
         });
     }
-    let fingerprint = Active::from_ll_fingerprint(&keys.fingerprint);
-    match requested {
-        KeysRequest::Xpubs(paths) => {
-            let mut xpubs = Vec::with_capacity(paths.len());
-            for (path, key) in paths.iter().zip(keys.keys.iter()) {
-                xpubs.push((path.clone(), public_key(key, path)?));
-            }
-            Ok(QrResponse::Xpubs {
-                fingerprint,
-                xpubs,
-                vendor: keys.vendor,
-                model: keys.model,
-                version: format!(
-                    "{}.{}.{}",
-                    keys.version.major, keys.version.minor, keys.version.patch
-                ),
-                // bipqr's bits as they come, those this version does not define dropped
-                // (ws-plaude/silent#139).
-                capabilities: crate::keys::qr_capabilities(keys.capabilities.0),
-            })
-        }
-        KeysRequest::SpAccount(paths) => {
-            let keys = keys
-                .keys
-                .try_into()
-                .expect("the key count is checked above");
-            sp_account_response(fingerprint, keys, paths)
-        }
+    let mut xpubs = Vec::with_capacity(requested.len());
+    for (path, key) in requested.iter().zip(keys.keys.iter()) {
+        xpubs.push((path.clone(), RustBitcoin::from_ll_xpub(key)?));
     }
-}
-
-/// `keys` are in `SpAccountPaths` request order.
-fn sp_account_response(
-    fingerprint: Fingerprint,
-    [spend, scan, taproot, segwit]: [types::ExtendedKey; 4],
-    paths: &SpAccountPaths,
-) -> Result<QrResponse, Error> {
-    let spend = public_key(&spend, &paths.spend)?;
-    let scan = private_key(&scan, &paths.scan)?;
-    let taproot = public_key(&taproot, &paths.taproot)?;
-    let segwit = public_key(&segwit, &paths.segwit)?;
-    let descriptor = watch_only_sp_descriptor(
-        fingerprint,
-        paths.network,
-        paths.account,
-        scan.private_key,
-        spend.public_key,
-    );
-    Ok(QrResponse::SpAccount {
-        descriptor: descriptor.to_string(),
-        fingerprint,
-        xpubs: vec![
-            (paths.taproot.clone(), taproot),
-            (paths.segwit.clone(), segwit),
-        ],
-    })
-}
-
-/// The xpub the signer returned for a public key request at `path`.
-fn public_key(key: &types::ExtendedKey, path: &DerivationPath) -> Result<Xpub, Error> {
-    Active::from_ll_xpub(key).map_err(|e| match Active::from_ll_xpriv(key) {
-        Ok(_) => Error::KeyKindMismatch {
-            path: path.clone(),
-            requested: KeyKind::Public,
-        },
-        Err(_) => Error::from(e),
-    })
-}
-
-/// The xpriv the signer returned for a private key request at `path`.
-fn private_key(key: &types::ExtendedKey, path: &DerivationPath) -> Result<Xpriv, Error> {
-    Active::from_ll_xpriv(key).map_err(|e| match Active::from_ll_xpub(key) {
-        Ok(_) => Error::KeyKindMismatch {
-            path: path.clone(),
-            requested: KeyKind::Private,
-        },
-        Err(_) => Error::from(e),
+    Ok(QrResponse::Xpubs {
+        fingerprint: RustBitcoin::from_ll_fingerprint(&keys.fingerprint),
+        xpubs,
+        vendor: keys.vendor,
+        model: keys.model,
+        version: format!(
+            "{}.{}.{}",
+            keys.version.major, keys.version.minor, keys.version.patch
+        ),
+        // bipqr's bits as they come, those this version does not define dropped
+        // (ws-plaude/silent#139).
+        capabilities: crate::keys::qr_capabilities(keys.capabilities.0),
     })
 }
 
@@ -825,9 +684,9 @@ fn sp_keys(descriptor: &SpDescriptor) -> Result<SpKeys, Error> {
         _ => Network::Testnet,
     };
     Ok(SpKeys {
-        fingerprint: Active::to_ll_fingerprint(&fingerprint),
-        spend_path: Active::to_ll_path(&spend_path(network, account)),
-        scan: Scan::Path(Active::to_ll_path(&scan_path(network, account))),
+        fingerprint: RustBitcoin::to_ll_fingerprint(&fingerprint),
+        spend_path: RustBitcoin::to_ll_path(&spend_path(network, account)),
+        scan: Scan::Path(RustBitcoin::to_ll_path(&scan_path(network, account))),
     })
 }
 

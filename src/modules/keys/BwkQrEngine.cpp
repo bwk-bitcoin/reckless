@@ -68,14 +68,6 @@ void BwkQrEngine::getXpubs(const QStringList &paths) {
     issue(m_module->rust()->qr_request_get_xpubs(std::move(rustPaths)));
 }
 
-void BwkQrEngine::getSpAccount() {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_get_sp_account());
-}
-
 void BwkQrEngine::sign(const QString &fingerprint, const QString &psbt_v2_hex,
                        const QString &descriptor) {
     if (m_module->rust() == nullptr) {
@@ -266,8 +258,8 @@ void BwkQrEngine::onMusigAccepted(bool is_ok, const QString &message, bool musig
         return;
     }
     if (!is_ok) {
-        // The device's own refusal carries its code (ws-plaude/silent#135): its 0x0D is
-        // a lost session, which the route answers DeviceRefused 0x0D; any other code is
+        // The device's own refusal carries its code (ws-plaude/silent#135): its 0x0C is
+        // a lost session, which the route answers DeviceRefused 0x0C; any other code is
         // its refusal of the request. Reckless's own session failures keep MusigSession.
         if (device_code == plugin::DEVICE_MUSIG_SESSION) {
             emit error(qr::QrError::MusigSession, message, device_code);
@@ -301,9 +293,6 @@ void BwkQrEngine::forwardResponse(const ::QrResponse &decoded) {
         emit xpubs(KeysModule::toQt(decoded.fingerprint()), toQrXpubs(entries), device);
         return;
     }
-    case QrResponseKind::SpAccount:
-        emit spAccount(KeysModule::toQt(decoded.descriptor()), toQrXpubs(decoded.xpubs()));
-        return;
     case QrResponseKind::SignedPsbt:
         emit signedPsbt(KeysModule::toQt(decoded.psbt_hex()));
         return;

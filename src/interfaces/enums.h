@@ -52,7 +52,7 @@ enum class SpendError : std::uint32_t {
 enum class RetirementStatus : std::uint32_t { Pending = 0, Retired = 1, Failed = 2 };
 // MusigSession means Reckless lost the MuSig2 session; restart from round 1.
 // DeviceRefused is the signing device's own refusal, with its bipqr error code
-// (ws-plaude/silent#126): a device's 0x0D comes as DeviceRefused with code 0x0D.
+// (ws-plaude/silent#126): a device's 0x0C comes as DeviceRefused with code 0x0C.
 enum class SignError : std::uint32_t {
     Other = 0,
     MusigSession = 1,
@@ -67,15 +67,15 @@ enum class StepState : std::uint32_t { Pending = 0, Passed = 1, Failed = 2, Skip
 // Which way a keys call's message went (IKeys::exchange, ws-plaude/silent#134).
 enum class ExchangeDirection : std::uint32_t { Request = 0, Reply = 1 };
 
-// The device's bipqr codes a DeviceRefused error carries (ENCODING.md): 0x01 to 0x10,
+// The device's BIP-377 codes a DeviceRefused error carries (ENCODING.md): 0x01 to 0x0F,
 // 0xFF for a vendor error. Only the ones Reckless itself acts on are named.
 inline constexpr std::uint8_t DEVICE_USER_DECLINED = 0x01;
 // Unknown or unregistered DESCRIPTOR_ALIAS: to an unregistration, the device no longer
 // holds the wallet (ws-plaude/silent#130).
 inline constexpr std::uint8_t DEVICE_ALIAS_UNKNOWN = 0x04;
-inline constexpr std::uint8_t DEVICE_MUSIG_SESSION = 0x0D;
+inline constexpr std::uint8_t DEVICE_MUSIG_SESSION = 0x0C;
 // Unsupported operation: to an unregistration, a device that keeps no registrations.
-inline constexpr std::uint8_t DEVICE_UNSUPPORTED_OPERATION = 0x0F;
+inline constexpr std::uint8_t DEVICE_UNSUPPORTED_OPERATION = 0x0E;
 
 // Whether a sign error means the MuSig2 session is lost, whoever lost it: the caller
 // restarts the attempt from round 1.

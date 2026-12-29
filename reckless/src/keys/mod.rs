@@ -29,7 +29,7 @@ pub use record::{
 };
 pub use store::KeyStore;
 
-use bipqr::ll::response::Capabilities;
+use bip377::ll::response::Capabilities;
 
 /// Bump when `KeyRecord`'s on-disk shape changes in a way older Reckless versions cannot
 /// read. `KeyRecord::check_version` refuses to load anything greater than this.
@@ -39,7 +39,7 @@ pub const KEY_RECORD_VERSION: u32 = 1;
 pub const KEYS_DIR_NAME: &str = "keys";
 
 /// The capability bits a device reports, a USB one and a QR one alike: bipqr's
-/// `CAPABILITIES` field (ENCODING.md), as `bipqr::ll::response::Capabilities` names
+/// `CAPABILITIES` field (ENCODING.md), as `bip377::ll::response::Capabilities` names
 /// them (ws-plaude/silent#139). A QR device's bits are read as they come, its unknown
 /// ones dropped; a USB device or a plugin signer is described with the same bits.
 pub const CAPABILITY_BIP380_DESCRIPTORS: u32 = Capabilities::BIP380_DESCRIPTORS;

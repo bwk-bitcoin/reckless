@@ -1183,11 +1183,11 @@ void error(std::optional<ReqId> req_id, QString message,
 
 The kinds (ws-plaude/silent#126):
 - `DeviceRefused`: the signing device refused the request itself. `device_code` is its
-  bipqr error code (`0x01` declined to `0x10`, `0xFF` vendor) and `message` its reason;
+  bipqr error code (`0x01` declined to `0x0F`, `0xFF` vendor) and `message` its reason;
   a USB device's rejection is `0x01`. A caller can tell the device's answer from
   Reckless's own failures by the kind alone, never by the message text.
 - `MusigSession`: Reckless lost the MuSig2 session (a hot key, a USB device's session
-  state, the nonce cache). A device's own `0x0D` is `DeviceRefused` with code `0x0D`.
+  state, the nonce cache). A device's own `0x0C` is `DeviceRefused` with code `0x0C`.
   Either way (`plugin::musigSessionLost(kind, device_code)`) the caller drops every
   nonce and partial signature and starts again from round 1.
 - `InvalidRequest`: a request Reckless cannot take.
@@ -1723,9 +1723,9 @@ saved.
   scan path asks for a silent payment scan key, which no connected device gives
   (`ISigner` has no such request, and bwk-hwi reports silent payments for no USB device):
   for a backup only a scan key opens, each device's row says so and it is asked nothing.
-  The keys of Keys that can give one (a QR or hot route, `KeyEntry::descriptor_route`) are
+  The keys of Keys that can give one (a hot route, `KeyEntry::descriptor_route`) are
   then listed too, on the scan path's network (any test network for coin 1), and a click
-  asks one for its silent payment account (`IKeys::spDescriptor()`, its QR exchange or its
+  asks one for its silent payment account (`IKeys::spDescriptor()`, its
   password): the sp() descriptor it answers is tried, its scan secret the key. Under Other
   options: the paths, an xpub pasted or imported from a file, and a mnemonic, typed once
   its risk is acknowledged, which gives its scan secret at a scan path and its public key

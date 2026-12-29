@@ -657,8 +657,9 @@ impl MusigAccount {
                 CoinState {
                     confirmed_count: state.confirmed_coins as u64,
                     confirmed_balance: state.confirmed_balance,
-                    unconfirmed_count: state.unconfirmed_coins as u64,
-                    unconfirmed_balance: state.unconfirmed_balance,
+                    // A coin reported in a block but not proven yet counts as unconfirmed.
+                    unconfirmed_count: (state.unconfirmed_coins + state.unverified_coins) as u64,
+                    unconfirmed_balance: state.unconfirmed_balance + state.unverified_balance,
                 }
             }
             None => CoinState {

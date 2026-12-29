@@ -6,7 +6,7 @@
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use bipqr::ll::{decode, encode_response, request, response, Message, Request};
+use bip377::ll::{decode, encode_response, request, response, Message, Request};
 use bitcoin::{
     absolute::LockTime, bip32::DerivationPath, hashes::Hash, transaction::Version, Amount,
     OutPoint, Transaction, TxIn, TxOut, Txid,
@@ -431,7 +431,7 @@ const MNEMONIC_J: &str = "scheme spot photo card baby mountain device kick cradl
 /// The device's error response to the wire request it was shown.
 fn refusal(payload: &[u8], error: response::Error) -> Vec<u8> {
     let request = wire_request(payload);
-    encode_response(&bipqr::ll::Response {
+    encode_response(&bip377::ll::Response {
         id: request.id,
         body: response::Body::Error(response::ErrorBody {
             message_type: request.body.message_type(),
@@ -443,10 +443,10 @@ fn refusal(payload: &[u8], error: response::Error) -> Vec<u8> {
 }
 
 /// The device's refusal reaches the caller with its code, whichever way it goes: its
-/// 0x0D goes to the cache, which drops the session it names, and comes back with the
+/// 0x0C goes to the cache, which drops the session it names, and comes back with the
 /// code; any other refusal is the session's own, the request ended with the code.
 fn check_refusal(decoded: Box<reckless::QrResponse>, code: u8, fingerprint: &str, policy: &str) {
-    if code != 0x0d {
+    if code != 0x0c {
         assert!(!decoded.is_ok(), "the session refuses the answer at once");
         assert_eq!(
             (decoded.error_kind(), decoded.device_error_code()),
@@ -466,7 +466,7 @@ fn check_refusal(decoded: Box<reckless::QrResponse>, code: u8, fingerprint: &str
     assert_eq!(
         (accepted.device_code, accepted.musig_session),
         (code, false),
-        "the device's 0x0D keeps its code, not Reckless's own lost session: {}",
+        "the device's 0x0C keeps its code, not Reckless's own lost session: {}",
         accepted.error
     );
 }
@@ -480,7 +480,7 @@ fn a_devices_refusal_of_a_nonce_preparation_keeps_its_code() {
     let fingerprint = a.fingerprint().to_string();
     let mut module = reckless::new_keys_module(FfiNetwork::Regtest);
     for (error, code) in [
-        (response::Error::MusigSession, 0x0d),
+        (response::Error::MusigSession, 0x0c),
         (response::Error::UserDeclined, 0x01),
     ] {
         let material = reckless::qr_musig_prepare_material(&fingerprint, &policy);
@@ -508,7 +508,7 @@ fn a_devices_refusal_of_a_cached_signing_request_keeps_its_code() {
     let mut device_a = peer(&a);
     let mut device_b = peer(&b);
     for (error, code) in [
-        (response::Error::MusigSession, 0x0d),
+        (response::Error::MusigSession, 0x0c),
         (response::Error::UserDeclined, 0x01),
     ] {
         prepare_cached_session(&mut module, &mut device_a, &a, &policy);

@@ -100,7 +100,7 @@ private:
 // response-error MSG_TYPE of the request's TYPE, its REQUEST_ID, ERROR, ERROR_MESSAGE.
 auto refusal(const QByteArray &request, quint8 code) -> QByteArray {
     QByteArray message("refused by the device");
-    QByteArray bytes("BIPXXX");
+    QByteArray bytes("BIP377");
     bytes.append(char(0x01));
     bytes.append(char(0xC0 | (static_cast<quint8>(request.at(7)) & 0x3F)));
     bytes.append(request.mid(8, 2));
@@ -160,9 +160,9 @@ void qrCacheExchangeSmoke() {
     require(requests.count() == 1, "a refused answer never issues another request");
 
     // ws-plaude/silent#135: the device's own error response to a nonce preparation
-    // reaches the route with its code: its 0x0D as a lost session with the code (the
-    // route then answers DeviceRefused 0x0D), its 0x01 as its refusal.
-    for (auto [code, kind] : {std::pair{quint8(0x0D), qr::QrError::MusigSession},
+    // reaches the route with its code: its 0x0C as a lost session with the code (the
+    // route then answers DeviceRefused 0x0C), its 0x01 as its refusal.
+    for (auto [code, kind] : {std::pair{quint8(0x0C), qr::QrError::MusigSession},
                               std::pair{quint8(0x01), qr::QrError::DeviceRefused}}) {
         RequestSpy asked;
         QObject::connect(&engine, &qr::QrEngine::request, &asked, &RequestSpy::onRequest,
@@ -170,7 +170,7 @@ void qrCacheExchangeSmoke() {
         auto before = errors.count();
         engine.prepareMusig(QString::fromLatin1(FINGERPRINT), QString::fromLatin1(POLICY));
         waitUntil([&asked] { return asked.count() > 0; });
-        require(asked.count() == 1 && asked.payload().startsWith("BIPXXX"),
+        require(asked.count() == 1 && asked.payload().startsWith("BIP377"),
                 "a new preparation request");
         engine.response({.payload = refusal(asked.payload(), code)});
         waitUntil([&errors, before] { return errors.count() > before; });

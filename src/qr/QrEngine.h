@@ -23,9 +23,6 @@ public:
     explicit QrEngine(QObject *parent = nullptr);
     // Each path is written m/...
     virtual void getXpubs(const QStringList &paths) = 0;
-    // The silent payment account: its sp() descriptor, with its taproot and segwit
-    // sub-accounts' xpubs.
-    virtual void getSpAccount() = 0;
     // To the device of the key `fingerprint`: the request carries what that key's
     // recorded registration of `descriptor` needs (ws-plaude/silent#117).
     virtual void sign(const QString &fingerprint, const QString &psbt_v2_hex,
@@ -57,7 +54,6 @@ signals:
     // One xpub per path asked, in the order asked.
     void xpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpubs,
                const qr::QrDevice &device);
-    void spAccount(const QString &descriptor, const QList<qr::QrXpub> &xpubs);
     void signedPsbt(const QString &psbt_v2_hex);
     // The prepared answer checked out and is in the cache.
     void noncesPrepared();
@@ -68,7 +64,7 @@ signals:
     // The device no longer holds the wallet.
     void descriptorUnregistered();
     // `device_code` is the device's bipqr error code when it refused the request
-    // (DeviceRefused, or MusigSession for its 0x0D), else 0 (ws-plaude/silent#126).
+    // (DeviceRefused, or MusigSession for its 0x0C), else 0 (ws-plaude/silent#126).
     void error(qr::QrError kind, const QString &message, quint8 device_code = 0);
     // Each request shown and each reply read, as their whole message bytes
     // (ws-plaude/silent#134): a reply refused is not `accepted`, `note` saying why.

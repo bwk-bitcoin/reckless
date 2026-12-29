@@ -744,7 +744,7 @@ fn test_usb_sign_payload_refuses_a_pending_sp_output() {
 // carries; a proof of any length is kept (a QR proof is not the Ledger's 32-byte HMAC).
 #[test]
 fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
-    use bipqr::ll::{decode, request, Message};
+    use bip377::ll::{decode, request, Message};
     const POLICY: &str = "tr(musig([73c5da0a/87h/1h/0h]tpubDCChhoz5Qdrkn7Z7KXawq6Ad6r3A4MUkCoVTqeWxfTkA6bHNJ3CHUEtALQdkNeixNz4446PcAmw4WKcj3mV2vb29H7sg9EPzbyCU1y2merw,[b8688df1/87h/1h/0h]tpubDC44ZFebbFm5ZXnG5Xt8k9PpdSZXUQ4HyuU8e8u5zfutYuu8EW4MLKS54EFTfGYgeqt7P2jEEd1iCF5kSPi7Xrj6EZcsStCcAjPy97DSiLb)/<0;1>/*)";
     datadir();
     let mut module = reckless::new_keys_module(FfiNetwork::Regtest);

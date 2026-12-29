@@ -201,7 +201,6 @@ mod ffi {
         Registration,
         AddressVerified,
         SignedPsbt,
-        SpAccount,
         MusigPrepared,
         MusigSignedPsbt,
         /// The device forgot the wallet (bipqr Unregister Descriptor, ws-plaude/silent#130).
@@ -225,7 +224,7 @@ mod ffi {
         Other,
         RequestIdMismatch,
         SignaturesUnsupported,
-        /// The device lost or refused its MuSig2 session (response error 0x0D).
+        /// The device lost or refused its MuSig2 session (response error 0x0C).
         MusigSession,
         /// The device answered the outstanding request with an error of its own:
         /// declined, unregistered wallet, unsupported, network mismatch, ...
@@ -1350,7 +1349,7 @@ mod ffi {
         pub musig_session: bool,
         pub psbt_v2_hex: String,
         /// The device's bipqr error code when the answer was its own error response
-        /// (ws-plaude/silent#135), 0 otherwise: 0x0D its lost session, 0x01 a decline.
+        /// (ws-plaude/silent#135), 0 otherwise: 0x0C its lost session, 0x01 a decline.
         pub device_code: u8,
     }
 
@@ -3144,7 +3143,6 @@ mod ffi {
             descriptors: Vec<String>,
             psbt_v2_hex: &str,
         ) -> QrMessageResult;
-        fn qr_request_get_sp_account(self: &mut KeysModule) -> QrMessageResult;
 
         /// Decodes a response's bytes and validates them against the outstanding
         /// request.
@@ -3156,10 +3154,8 @@ mod ffi {
         fn error_kind(self: &QrResponse) -> QrErrorKind;
         /// Only meaningful when is_ok().
         fn kind(self: &QrResponse) -> QrResponseKind;
-        /// The signer's fingerprint when kind() is Xpubs or SpAccount, else empty.
+        /// The signer's fingerprint when kind() is Xpubs, else empty.
         fn fingerprint(self: &QrResponse) -> String;
-        /// The SP descriptor when kind() is SpAccount, else empty.
-        fn descriptor(self: &QrResponse) -> String;
         /// The signed PSBT as v2 hex when kind() is SignedPsbt, else empty.
         fn psbt_hex(self: &QrResponse) -> String;
         /// The device vendor when kind() is Xpubs, else empty.
@@ -3170,8 +3166,7 @@ mod ffi {
         fn version(self: &QrResponse) -> String;
         /// The device capability bits when kind() is Xpubs, else 0.
         fn capabilities(self: &QrResponse) -> u32;
-        /// The derived xpubs when kind() is Xpubs, the taproot and segwit xpubs when
-        /// SpAccount, else empty.
+        /// The derived xpubs when kind() is Xpubs, else empty.
         fn xpubs(self: &QrResponse) -> Vec<KeyXpub>;
         /// The device's verify_address answer when kind() is AddressVerified, else false.
         fn verified(self: &QrResponse) -> bool;

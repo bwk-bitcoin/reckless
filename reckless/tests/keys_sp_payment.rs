@@ -16,7 +16,7 @@
 
 use std::str::FromStr;
 
-use bipqr::ll::{encode_response, response, MessageType, Response};
+use bip377::ll::{encode_response, response, MessageType, Response};
 use bitcoin::{
     bip32::{ChildNumber, DerivationPath},
     ecdsa,

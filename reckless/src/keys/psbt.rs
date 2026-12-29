@@ -1812,7 +1812,7 @@ mod tests {
     /// proof and a partial signature merges into the original v2 with all of them.
     #[test]
     fn a_musig_sp_signatures_only_reply_merges_its_share_proof_and_partial_signature() {
-        use bipqr::ll::{
+        use bip377::ll::{
             decode, encode_response, request, response, types, Message, Request, Response,
             SignResponseKind,
         };

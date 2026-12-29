@@ -7,12 +7,10 @@ mod common;
 
 use std::str::FromStr;
 
-use bipqr::{
-    backend::{Active, Backend},
+use bip377::{
+    backend::{rust_bitcoin::RustBitcoin, Backend},
     ll::{
-        decode, encode_request, encode_response,
-        request::{self, KeyKind, KeyRequest},
-        response,
+        decode, encode_request, encode_response, request, response,
         types::{ExtendedKey, Fingerprint as ProtocolFingerprint},
         Message, MessageType, Request, RequestId, Response,
     },
@@ -26,7 +24,7 @@ use bitcoin::{
 use bwk_sp::{
     bwk_sign::{
         bwk_descriptor::{
-            descriptor::{tr_path, wpkh, wpkh_path, DescriptorDerivator},
+            descriptor::{wpkh, wpkh_path, DescriptorDerivator},
             wallet::to_wallet,
         },
         hot_signer::HotSigner,
@@ -266,17 +264,8 @@ fn test_five_requests_round_trip() {
     let sign = session
         .sign(&["wpkh(desc)".to_string()], &sign_psbt_bytes())
         .expect("sign request");
-    let sp_account = session
-        .get_sp_account(bitcoin::Network::Regtest)
-        .expect("get_sp_account request");
 
-    let ids = [
-        xpubs.id(),
-        register.id(),
-        verify.id(),
-        sign.id(),
-        sp_account.id(),
-    ];
+    let ids = [xpubs.id(), register.id(), verify.id(), sign.id()];
     for id in &ids {
         assert_ne!(
             id.0,
@@ -290,7 +279,7 @@ fn test_five_requests_round_trip() {
     assert_eq!(
         sorted_ids.len(),
         ids.len(),
-        "expected 5 distinct request ids, got {ids:?}"
+        "expected 4 distinct request ids, got {ids:?}"
     );
 
     for (request, expected_type) in [
@@ -298,7 +287,6 @@ fn test_five_requests_round_trip() {
         (&register, MessageType::RegisterDescriptor),
         (&verify, MessageType::AddressVerification),
         (&sign, MessageType::Signing),
-        (&sp_account, MessageType::GetKeys),
     ] {
         match decode(request.message()).expect("decode request message") {
             Message::Request(decoded) => {
@@ -353,8 +341,8 @@ fn test_sign_request_round_trips_through_bbqr_frames() {
 fn test_request_id_mismatch_is_refused() {
     let mut session = QrSession::new();
     let request = session
-        .get_sp_account(bitcoin::Network::Regtest)
-        .expect("get_sp_account request");
+        .get_xpubs(vec![DerivationPath::from_str("m/84'/1'/0'").expect("path")])
+        .expect("get_xpubs request");
     let outstanding_hex = format!("{:02x}{:02x}", request.id().0[0], request.id().0[1]);
 
     let wrong_id = RequestId([0xff, 0xff]);
@@ -670,7 +658,7 @@ fn test_xpubs_response_carries_the_device() {
     let response = Response {
         id: session.outstanding_id().expect("outstanding request"),
         body: response::Body::Keys(response::Keys {
-            keys: vec![Active::to_ll_xpub(&xpub)],
+            keys: vec![RustBitcoin::to_ll_xpub(&xpub)],
             fingerprint: ProtocolFingerprint([0xde, 0xad, 0xbe, 0xef]),
             vendor: "vendor".to_string(),
             model: "model".to_string(),
@@ -735,7 +723,7 @@ fn test_four_path_xpubs_response_keeps_the_request_order() {
         body: keys_body(
             expected
                 .iter()
-                .map(|(_, xpub)| Active::to_ll_xpub(xpub))
+                .map(|(_, xpub)| RustBitcoin::to_ll_xpub(xpub))
                 .collect(),
             [0xde, 0xad, 0xbe, 0xef],
         ),
@@ -794,11 +782,13 @@ fn test_sp_verify_request_carries_the_account_keys_not_the_descriptor() {
     assert_eq!(
         body.descriptor,
         Some(request::DescriptorBody::SpKeys(request::SpKeys {
-            fingerprint: Active::to_ll_fingerprint(
+            fingerprint: RustBitcoin::to_ll_fingerprint(
                 &bitcoin::bip32::Fingerprint::from_str(&fp).unwrap()
             ),
-            spend_path: Active::to_ll_path(&DerivationPath::from_str("m/352'/1'/0'/0'/0").unwrap()),
-            scan: request::Scan::Path(Active::to_ll_path(
+            spend_path: RustBitcoin::to_ll_path(
+                &DerivationPath::from_str("m/352'/1'/0'/0'/0").unwrap()
+            ),
+            scan: request::Scan::Path(RustBitcoin::to_ll_path(
                 &DerivationPath::from_str("m/352'/1'/0'/1'/0").unwrap()
             )),
         }))
@@ -861,210 +851,6 @@ fn test_sp_verify_answer_is_compared_with_the_address() {
     }
 }
 
-// ===== Silent payment account =====
-
-const TEST_FINGERPRINT: [u8; 4] = [0x73, 0xc5, 0xda, 0x0a];
-
-/// The networks an sp account is asked on, with their reckless `Network` and the coin
-/// type of their paths.
-const SP_ACCOUNT_NETWORKS: [(bitcoin::Network, reckless::Network, u32); 2] = [
-    (bitcoin::Network::Regtest, reckless::Network::Regtest, 1),
-    (bitcoin::Network::Bitcoin, reckless::Network::Bitcoin, 0),
-];
-
-fn path(path: &str) -> DerivationPath {
-    DerivationPath::from_str(path).expect("valid path")
-}
-
-/// The spend, scan, taproot and segwit paths of the test account, in request order.
-fn sp_account_paths(coin: u32) -> [DerivationPath; 4] {
-    [
-        path(&format!("m/352'/{coin}'/0'/0'/0")),
-        path(&format!("m/352'/{coin}'/0'/1'/0")),
-        path(&format!("m/86'/{coin}'/0'")),
-        path(&format!("m/84'/{coin}'/0'")),
-    ]
-}
-
-/// The keys a signer on the test mnemonic answers an sp account request with: the
-/// spend key public, the scan key private, the taproot and segwit xpubs.
-fn sp_account_keys(network: bitcoin::Network, coin: u32) -> Vec<ExtendedKey> {
-    let signer = HotSigner::new_from_mnemonics(network, TEST_MNEMONIC).expect("valid signer");
-    let [spend, scan, taproot, segwit] = sp_account_paths(coin);
-    vec![
-        Active::to_ll_xpub(&signer.xpub(&spend).xkey),
-        Active::to_ll_xpriv(&signer.xpriv(&scan).xkey),
-        Active::to_ll_xpub(&signer.xpub(&taproot).xkey),
-        Active::to_ll_xpub(&signer.xpub(&segwit).xkey),
-    ]
-}
-
-/// Issues an sp account request and answers it with `keys` from the test key.
-fn answer_sp_account(
-    network: bitcoin::Network,
-    keys: Vec<ExtendedKey>,
-) -> Result<QrResponse, Error> {
-    let mut session = QrSession::new();
-    session
-        .get_sp_account(network)
-        .expect("get_sp_account request");
-    let response = Response {
-        id: session.outstanding_id().expect("outstanding request"),
-        body: keys_body(keys, TEST_FINGERPRINT),
-    };
-    let encoded = encode_response(&response).expect("encode response");
-    session.decode_response(&encoded)
-}
-
-#[test]
-fn test_sp_account_request_asks_the_four_keys() {
-    for (network, _, coin) in SP_ACCOUNT_NETWORKS {
-        let request = QrSession::new()
-            .get_sp_account(network)
-            .expect("get_sp_account request");
-        let keys = match decode(request.message()).expect("decodes") {
-            Message::Request(Request {
-                body: request::Body::GetKeys(body),
-                ..
-            }) => body.keys,
-            other => panic!("not a get keys request: {other:?}"),
-        };
-        let expected: Vec<KeyRequest> = [
-            (format!("m/352'/{coin}'/0'/0'/0"), KeyKind::Public),
-            (format!("m/352'/{coin}'/0'/1'/0"), KeyKind::Private),
-            (format!("m/86'/{coin}'/0'"), KeyKind::Public),
-            (format!("m/84'/{coin}'/0'"), KeyKind::Public),
-        ]
-        .into_iter()
-        .map(|(key_path, kind)| KeyRequest {
-            derivation_path: Active::to_ll_path(&path(&key_path)),
-            kind,
-        })
-        .collect();
-        assert_eq!(
-            keys, expected,
-            "unexpected key requests on {network}: spend public, scan private, then the \
-             taproot and segwit xpubs"
-        );
-    }
-}
-
-#[test]
-fn test_sp_account_response_builds_the_watch_only_descriptor() {
-    for (network, reckless_network, coin) in SP_ACCOUNT_NETWORKS {
-        let answer = answer_sp_account(network, sp_account_keys(network, coin));
-        let Ok(QrResponse::SpAccount {
-            descriptor,
-            fingerprint,
-            xpubs,
-        }) = answer
-        else {
-            panic!("expected an accepted sp account response on {network}");
-        };
-        assert_eq!(
-            descriptor,
-            common::descriptor_from_mnemonic(TEST_MNEMONIC, reckless_network),
-            "expected the hot key's watch-only sp() descriptor on {network}"
-        );
-        assert_eq!(
-            fingerprint.to_string(),
-            "73c5da0a",
-            "unexpected fingerprint on {network}"
-        );
-        let signer = HotSigner::new_from_mnemonics(network, TEST_MNEMONIC).expect("valid signer");
-        let account = ChildNumber::from_hardened_idx(0).expect("valid account index");
-        let taproot = tr_path(network, account).expect("valid tr path");
-        let segwit = wpkh_path(network, account).expect("valid wpkh path");
-        assert_eq!(
-            xpubs,
-            vec![
-                (taproot.clone(), signer.xpub(&taproot).xkey),
-                (segwit.clone(), signer.xpub(&segwit).xkey),
-            ],
-            "expected the taproot and segwit xpubs with their paths on {network}"
-        );
-    }
-}
-
-#[test]
-fn test_sp_account_key_of_the_wrong_kind_is_refused() {
-    let network = bitcoin::Network::Regtest;
-    let signer = HotSigner::new_from_mnemonics(network, TEST_MNEMONIC).expect("valid signer");
-    let [spend, scan, _, _] = sp_account_paths(1);
-
-    // The scan key as an xpub.
-    let mut keys = sp_account_keys(network, 1);
-    keys[1] = Active::to_ll_xpub(&signer.xpub(&scan).xkey);
-    let error = answer_sp_account(network, keys).err();
-    assert!(
-        matches!(
-            &error,
-            Some(Error::KeyKindMismatch { path, requested: KeyKind::Private }) if *path == scan
-        ),
-        "expected a private key mismatch at the scan path, got {error:?}"
-    );
-
-    // The spend key as an xpriv.
-    let mut keys = sp_account_keys(network, 1);
-    keys[0] = Active::to_ll_xpriv(&signer.xpriv(&spend).xkey);
-    let error = answer_sp_account(network, keys).err();
-    assert!(
-        matches!(
-            &error,
-            Some(Error::KeyKindMismatch { path, requested: KeyKind::Public }) if *path == spend
-        ),
-        "expected a public key mismatch at the spend path, got {error:?}"
-    );
-}
-
-#[test]
-fn test_sp_account_key_count_mismatch_is_refused() {
-    let network = bitcoin::Network::Regtest;
-    let mut keys = sp_account_keys(network, 1);
-    keys.pop();
-    let error = answer_sp_account(network, keys).err();
-    assert!(
-        matches!(
-            error,
-            Some(Error::XpubCountMismatch {
-                requested: 4,
-                returned: 3
-            })
-        ),
-        "expected 4 keys requested and 3 returned, got {error:?}"
-    );
-}
-
-#[test]
-fn test_sp_account_private_key_export_refusal_surfaces() {
-    let mut session = QrSession::new();
-    session
-        .get_sp_account(bitcoin::Network::Regtest)
-        .expect("get_sp_account request");
-    let response = Response {
-        id: session.outstanding_id().expect("outstanding request"),
-        body: response::Body::Error(response::ErrorBody {
-            message_type: MessageType::GetKeys,
-            error: response::Error::from(0x0c),
-            message: "scan branch only".to_string(),
-        }),
-    };
-    let encoded = encode_response(&response).expect("encode response");
-
-    let error = session.decode_response(&encoded).err();
-    assert!(
-        matches!(
-            &error,
-            Some(Error::SignerRefused {
-                message_type: MessageType::GetKeys,
-                code: response::Error::PrivateKeyExportRefused,
-                message,
-            }) if message == "scan branch only"
-        ),
-        "expected the signer's private key export refusal, got {error:?}"
-    );
-}
-
 // ===== Signer refusals of a signing request =====
 //
 // The nonce cache MuSig exchanges are built and checked by bwk's QR MuSig host on
@@ -1114,7 +900,7 @@ fn test_an_alias_registered_with_another_descriptor_is_its_own_refusal() {
     );
 }
 
-// ws-plaude/silent#106: 0x0F, 0x10 and the unreadable request reply are their own errors.
+// ws-plaude/silent#106: 0x0E, 0x0F and the unreadable request reply are their own errors.
 #[test]
 fn test_an_unsupported_operation_is_its_own_refusal() {
     let mut session = QrSession::new();
@@ -1364,13 +1150,13 @@ fn requests_carry_the_body_and_proof_or_the_alias_as_the_registration_says() {
 }
 
 // ws-plaude/silent#130: the Unregister Descriptor request names the wallet by its alias
-// alone, encoded as bipqr's vectors are; the device's ok answer is read as the wallet
+// alone, encoded as BIP-377's vectors are; the device's ok answer is read as the wallet
 // forgotten, and its refusals keep their codes.
 #[test]
 fn an_unregistration_names_the_alias_and_reads_the_answer_as_the_vectors_are() {
-    // bipqr test_vectors/unregister_descriptor.json, alias "main", REQUEST_ID 1.
-    let request_vector = hex::decode("42495058585801070001046d61696e").expect("hex");
-    let answer_vector = hex::decode("42495058585801870001046d61696e").expect("hex");
+    // BIP-377 test_vectors/unregister_descriptor.json, alias "main", REQUEST_ID 1.
+    let request_vector = hex::decode("42495033373701070001046d61696e").expect("hex");
+    let answer_vector = hex::decode("42495033373701870001046d61696e").expect("hex");
     assert_eq!(
         encode_request(&Request {
             id: RequestId([0x00, 0x01]),
@@ -1618,7 +1404,7 @@ fn registered_form(session: &mut QrSession, descriptor: &str) -> request::Descri
 
 #[test]
 fn a_request_carries_the_descriptor_form_its_device_takes() {
-    use bipqr::ll::response::Capabilities;
+    use bip377::ll::response::Capabilities;
     let policy = musig_policy();
     // Not known, or a device taking BIP-380 descriptors: the descriptor, as before.
     for device in [

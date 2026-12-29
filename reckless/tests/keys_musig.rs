@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use base64::{prelude::BASE64_STANDARD, Engine};
-use bipqr::ll::{
+use bip377::ll::{
     decode, encode_response, request, response, types, Message, MessageType, Response,
     SignResponseKind,
 };

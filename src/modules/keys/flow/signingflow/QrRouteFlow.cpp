@@ -63,7 +63,8 @@ void QrRouteFlow::start() {
                                    request().address);
         return;
     case Context::Fetch:
-        m_qr_engine->getSpAccount();
+        // A QR device gives public keys only, an sp() descriptor needs the scan secret.
+        emit failed(TR("keys-sp-descriptor-unavailable"));
         return;
     case Context::FetchXpub:
         m_qr_engine->getXpubs({request().path});
@@ -184,8 +185,6 @@ void QrRouteFlow::connectCamera() {
     connect(m_qr_engine, &qr::QrEngine::descriptorUnregistered, this,
             &QrRouteFlow::onQrUnregistered, qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::descriptorRegistered, this, &QrRouteFlow::onQrRegistered,
-            qontrol::UNIQUE);
-    connect(m_qr_engine, &qr::QrEngine::spAccount, this, &QrRouteFlow::onQrSpAccount,
             qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::xpubs, this, &QrRouteFlow::onQrXpubs, qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::error, this, &QrRouteFlow::onQrError, qontrol::UNIQUE);
@@ -346,11 +345,6 @@ void QrRouteFlow::onQrUnregistered() {
     emit descriptorUnregistered();
 }
 
-void QrRouteFlow::onQrSpAccount(const QString &descriptor, const QList<qr::QrXpub> &xpubs) {
-    m_camera->stop();
-    emit descriptorFetched(descriptor, xpubs);
-}
-
 void QrRouteFlow::onQrXpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpubs,
                             const qr::QrDevice & /*device*/) {
     m_camera->stop();
@@ -380,7 +374,7 @@ void QrRouteFlow::onReplyRead(const QByteArray &bytes, bool accepted, const QStr
 void QrRouteFlow::onQrError(qr::QrError kind, const QString &message, quint8 device_code) {
     if (kind == qr::QrError::MusigSession) {
         // The signer holds no MuSig2 session for this PSBT: the caller restarts. The
-        // device said so itself (0x0D): DeviceRefused with its code
+        // device said so itself (0x0C): DeviceRefused with its code
         // (ws-plaude/silent#126).
         m_camera->stop();
         if (device_code != 0) {
@@ -396,7 +390,7 @@ void QrRouteFlow::onQrError(qr::QrError kind, const QString &message, quint8 dev
         m_camera->stop();
         // An unregistration's refusals say what they mean for the wallet
         // (ws-plaude/silent#130): 0x04, the device no longer holds it, Reckless forgets
-        // its registration too; 0x0F, the device keeps no registrations to forget.
+        // its registration too; 0x0E, the device keeps no registrations to forget.
         auto reason = message;
         if (request().context == Context::Unregister &&
             device_code == plugin::DEVICE_ALIAS_UNKNOWN) {

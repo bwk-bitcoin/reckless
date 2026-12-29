@@ -198,7 +198,7 @@ create-account-backend-network => "The server runs on %1, not %2." => "NONE"
 create-account-backends-section => "Backends" => "NONE"
 create-account-electrum => "Electrum:" => "Electrum:"
 create-account-key-no-route
-=> "Only a QR Code or Hot Key route can return a descriptor."
+=> "Only a Hot Key route can return a descriptor."
 => "NONE";;
 create-account-key-route => "Gets the descriptor with %1." => "NONE"
 create-account-key-section => "Key" => "NONE"
@@ -277,14 +277,6 @@ flow-fetch-hot-busy => "Getting the descriptor…" => "NONE"
 flow-fetch-hot-prompt
 => "Enter the password of “%1” to get its silent payment descriptor."
 => "NONE";;
-flow-fetch-qr-hint
-=> "Scan this code with the device to request its silent payment descriptor."
-=> "NONE";;
-flow-fetch-qr-title => "Show Descriptor Request" => "NONE"
-flow-fetch-scan-hint
-=> "Hold the descriptor code from the device in front of the camera."
-=> "NONE";;
-flow-fetch-scan-title => "Scan Descriptor" => "NONE"
 flow-fetch-sd-title => "Descriptor from SD Card" => "NONE"
 flow-fetch-title => "Get Descriptor" => "NONE"
 flow-fetch-usb-wait

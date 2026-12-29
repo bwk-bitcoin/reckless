@@ -690,8 +690,6 @@ flow-sign-qr-title => "Show Transaction"
 
 flow-verify-qr-title => "Show Address Request"
 
-flow-fetch-qr-title => "Show Descriptor Request"
-
 flow-fetch-xpub-qr-title => "Show Xpub Request"
 
 flow-sign-qr-hint => "Scan this code with the signing device."
@@ -699,16 +697,11 @@ flow-sign-qr-hint => "Scan this code with the signing device."
 flow-verify-qr-hint
 => "Scan this code with the device. It derives the address and shows it.";;
 
-flow-fetch-qr-hint
-=> "Scan this code with the device to request its silent payment descriptor.";;
-
 flow-fetch-xpub-qr-hint => "Scan this code with the device to request its xpub."
 
 flow-sign-scan-title => "Scan Signed Transaction"
 
 flow-verify-scan-title => "Scan the Device Answer"
-
-flow-fetch-scan-title => "Scan Descriptor"
 
 flow-fetch-xpub-scan-title => "Scan Xpub"
 
@@ -717,9 +710,6 @@ flow-sign-scan-hint
 
 flow-verify-scan-hint
 => "Hold the answer code from the device in front of the camera.";;
-
-flow-fetch-scan-hint
-=> "Hold the descriptor code from the device in front of the camera.";;
 
 flow-fetch-xpub-scan-hint
 => "Hold the xpub code from the device in front of the camera.";;
@@ -1069,7 +1059,7 @@ create-account-pick-key => "Pick a key first."
 create-account-key-route => "Gets the descriptor with %1."
 
 create-account-key-no-route
-=> "Only a QR Code or Hot Key route can return a descriptor.";;
+=> "Only a Hot Key route can return a descriptor.";;
 
 create-account-no-key-title => "No Key Registered"
 

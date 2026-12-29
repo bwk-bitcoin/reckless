@@ -437,7 +437,7 @@ void KeyDetail::refreshAccounts(const KeyInfo &info) {
     bool applies = registrationApplies(info);
     m_qr_route = std::ranges::find(info.routes, KeyRouteKind::Qr) != info.routes.end();
     // Only a QR device advertising Unregister Descriptor can forget a wallet; another
-    // answers 0x0F (ws-plaude/silent#139).
+    // answers 0x0E (ws-plaude/silent#139).
     m_qr_unregister = false;
     for (const auto &device : m_module->rust()->key_devices(m_fingerprint.toStdString())) {
         m_qr_unregister |= KeysModule::toQt(device.module) == QStringLiteral("qr") &&
