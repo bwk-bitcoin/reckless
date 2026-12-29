@@ -714,10 +714,13 @@ TOOLCHAIN
         llvmPackages = llvmPkgs;
       };
 
-      macosArmQt6 = pkgs.callPackage "${qt_static}/nix/combine.nix" {
+      macosArmQt6 = (pkgs.callPackage "${qt_static}/nix/combine.nix" {
         qtbase = macosArmQt6Base;
         qtsvg = macosArmQt6Svg;
-      };
+      }).overrideAttrs (_: {
+        # GNU strip and ranlib drop the symbol index of Mach-O archives, ld64.lld needs it.
+        dontStrip = true;
+      });
 
       macosArm = buildGui {
         rustLib = macosArmRustLib;
@@ -767,10 +770,13 @@ TOOLCHAIN
         llvmPackages = llvmPkgs;
       };
 
-      macosX86Qt6 = pkgs.callPackage "${qt_static}/nix/combine.nix" {
+      macosX86Qt6 = (pkgs.callPackage "${qt_static}/nix/combine.nix" {
         qtbase = macosX86Qt6Base;
         qtsvg = macosX86Qt6Svg;
-      };
+      }).overrideAttrs (_: {
+        # GNU strip and ranlib drop the symbol index of Mach-O archives, ld64.lld needs it.
+        dontStrip = true;
+      });
 
       macosX86 = buildGui {
         rustLib = macosX86RustLib;
