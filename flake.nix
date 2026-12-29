@@ -102,17 +102,19 @@
         ];
       };
 
-      # Filtered source containing only files that affect dependency compilation.
-      # Changes to account.rs/config.rs won't invalidate this derivation.
-      depsOnlySource = pkgs.lib.fileset.toSource {
+      # Each phase gets only the files it reads, a change elsewhere does not rebuild it.
+      sourceOf = files: pkgs.lib.fileset.toSource {
         root = ./.;
-        fileset = pkgs.lib.fileset.unions [
-          ./reckless/Cargo.toml
-          ./reckless/Cargo.lock
-          ./reckless/build.rs
-          ./reckless/src/lib.rs
-        ];
+        fileset = pkgs.lib.fileset.unions files;
       };
+      depsOnlySource = sourceOf [ ./reckless/Cargo.toml ./reckless/Cargo.lock ];
+      rustSource = sourceOf [
+        ./reckless/Cargo.toml
+        ./reckless/Cargo.lock
+        ./reckless/build.rs
+        ./reckless/src
+      ];
+      guiSource = sourceOf [ ./CMakeLists.txt ./src ./i18n ./scripts ];
 
       # Shared cargo config written during both deps and final builds
       cargoConfig = ''
@@ -149,8 +151,8 @@ CARGO_EOF
         chmod -R u+w /build/src
       '';
 
-      # Phase 1: Build all dependency crates (cached when Cargo.lock/Cargo.toml/build.rs/lib.rs unchanged).
-      # Uses a stub for account.rs/config.rs so only the CXX bridge + deps compile.
+      # Phase 1: Build all dependency crates (cached when Cargo.lock/Cargo.toml unchanged).
+      # Uses a stub crate so only the deps compile.
       buildRustDeps = { rustTarget ? null
                       , extraNativeBuildInputs ? []
                       , extraBuildInputs ? []
@@ -162,7 +164,6 @@ CARGO_EOF
         pkgs.stdenv.mkDerivation {
           pname = "reckless-rust-deps";
           version = "0.1.0";
-          CARGO_BUILD_JOBS = "1";
 
           dontUnpack = true;
           dontConfigure = true;
@@ -189,15 +190,15 @@ CARGO_EOF
             ${sourceLayout depsOnlySource}
             ${cargoConfig}
 
-            # Create stub modules so deps compile without the real implementation
+            # Stub crate: only the dependencies matter here
             mkdir -p /build/src/reckless/reckless/src
-            touch /build/src/reckless/reckless/src/account.rs
-            touch /build/src/reckless/reckless/src/config.rs
+            touch /build/src/reckless/reckless/src/lib.rs
+            echo 'fn main() {}' > /build/src/reckless/reckless/build.rs
 
             ${preBuildSetup}
 
             cd /build/src/reckless/reckless
-            cargo build --release ${targetArg} || true
+            cargo build --release -j "$NIX_BUILD_CORES" ${targetArg}
           '';
 
           installPhase = ''
@@ -205,11 +206,8 @@ CARGO_EOF
             # Save the target directory with all compiled deps
             mkdir -p $out
             cp -r target $out/target
-            # Remove only reckless crate fingerprints so it recompiles with real source
-            find $out/target -name "libreckless*" -delete
-            find $out/target -name "reckless-*" -path "*/fingerprint/*" -exec rm -rf {} + 2>/dev/null || true
-            find $out/target -name "reckless-*" -path "*/deps/*" -delete 2>/dev/null || true
-            find $out/target -name "reckless-*" -path "*/build/*" -exec rm -rf {} + 2>/dev/null || true
+            # Remove what the stub crate built so reckless compiles with the real source
+            find $out/target \( -name "reckless-*" -o -name "libreckless*" \) -prune -exec rm -rf {} +
           '';
 
           dontFixup = true;
@@ -234,7 +232,6 @@ CARGO_EOF
         pkgs.stdenv.mkDerivation {
           pname = "reckless-rust";
           version = "0.1.0";
-          CARGO_BUILD_JOBS = "1";
 
           dontUnpack = true;
           dontConfigure = true;
@@ -258,17 +255,18 @@ CARGO_EOF
           buildPhase = ''
             export HOME=$TMPDIR
 
-            ${sourceLayout self}
+            ${sourceLayout rustSource}
             ${cargoConfig}
 
-            # Restore cached dependency artifacts
-            cp -r ${deps}/target /build/src/reckless/reckless/target
+            # Restore cached dependency artifacts. Without their timestamps cargo sees
+            # crates older than their own dependencies and compiles them again.
+            cp -r --preserve=timestamps ${deps}/target /build/src/reckless/reckless/target
             chmod -R u+w /build/src/reckless/reckless/target
 
             ${preBuildSetup}
 
             cd /build/src/reckless/reckless
-            cargo build --release ${targetArg}
+            cargo build --release -j "$NIX_BUILD_CORES" ${targetArg}
           '';
 
           installPhase = ''
@@ -285,6 +283,8 @@ CARGO_EOF
               find target -name 'cxx.h' -path '*/cxxbridge/rust/*' | head -1 | xargs -I{} cp {} $out/include/cxx.h
             fi
           '';
+
+          passthru = { inherit deps; };
 
           dontFixup = true;
         };
@@ -304,7 +304,7 @@ CARGO_EOF
 
           dontWrapQtApps = true;
 
-          src = self;
+          src = guiSource;
 
           nativeBuildInputs = with pkgs; [
             cmake
@@ -792,6 +792,13 @@ TOOLCHAIN
         '';
       };
 
+      # The slow build inputs of a target. Nothing in the final binary refers to them, so
+      # `nix store gc` deletes them unless the justfile roots this.
+      buildCache = rustLib: qt6Static: pkgs.linkFarm "reckless-build-cache" {
+        qt = qt6Static;
+        rust-deps = rustLib.deps;
+      };
+
     in {
       # Plugins share the host's Qt ABI and cross-compilation toolchains.
       lib.mkPluginPackages = { src, pname, version }:
@@ -861,6 +868,11 @@ TOOLCHAIN
         aarch64-apple-darwin = macosArm;
         x86_64-apple-darwin = macosX86;
         default = linux;
+
+        linux-cache = buildCache linuxRustLib linuxQt6;
+        windows-cache = buildCache windowsRustLib windowsQt6;
+        aarch64-apple-darwin-cache = buildCache macosArmRustLib macosArmQt6;
+        x86_64-apple-darwin-cache = buildCache macosX86RustLib macosX86Qt6;
       };
 
       devShells.${system}.default = pkgs.mkShell {

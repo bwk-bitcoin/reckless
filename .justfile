@@ -6,28 +6,28 @@ nix_flags := "--extra-experimental-features 'nix-command flakes'"
 lint_base_commit := "401356d"
 
 # Build Linux
-build:
-    {{nix}} {{nix_flags}} build .#linux
+build: (_nix-build "linux")
 
 # Build all targets (Linux + Windows + macOS)
 build-all: build build-win build-apple
 
 # Build Windows (MinGW cross-compilation)
-build-win:
-    {{nix}} {{nix_flags}} build .#windows
+build-win: (_nix-build "windows")
 
 # Build macOS (ARM + x86_64)
-build-apple:
-    {{nix}} {{nix_flags}} build .#aarch64-apple-darwin
-    {{nix}} {{nix_flags}} build .#x86_64-apple-darwin
+build-apple: build-apple-arm build-apple-x86
 
 # Build macOS ARM only
-build-apple-arm:
-    {{nix}} {{nix_flags}} build .#aarch64-apple-darwin
+build-apple-arm: (_nix-build "aarch64-apple-darwin")
 
 # Build macOS x86_64 only
-build-apple-x86:
-    {{nix}} {{nix_flags}} build .#x86_64-apple-darwin
+build-apple-x86: (_nix-build "x86_64-apple-darwin")
+
+# Build a target, its Qt and Rust dependencies rooted in .cache/nix against `nix store gc`
+_nix-build target:
+    mkdir -p .cache/nix
+    {{nix}} {{nix_flags}} build .#{{target}}-cache --out-link .cache/nix/{{target}}
+    {{nix}} {{nix_flags}} build .#{{target}}
 
 # Fetch and build qontrol into lib/qontrol
 qontrol:
