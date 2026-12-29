@@ -735,7 +735,7 @@ TOOLCHAIN
           sed -i '/^\s*pthread$/d' CMakeLists.txt
           sed -i '/^\s*dl$/d' CMakeLists.txt
           sed -i '/^\s*udev$/d' CMakeLists.txt
-          sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"/; }' CMakeLists.txt
+          sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"\n\1"-framework AVFoundation"\n\1"-framework CoreMedia"\n\1"-framework CoreVideo"/; }' CMakeLists.txt
         '';
       };
 
@@ -788,7 +788,7 @@ TOOLCHAIN
           sed -i '/^\s*pthread$/d' CMakeLists.txt
           sed -i '/^\s*dl$/d' CMakeLists.txt
           sed -i '/^\s*udev$/d' CMakeLists.txt
-          sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"/; }' CMakeLists.txt
+          sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"\n\1"-framework AVFoundation"\n\1"-framework CoreMedia"\n\1"-framework CoreVideo"/; }' CMakeLists.txt
         '';
       };
 

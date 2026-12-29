@@ -671,9 +671,13 @@ elseif(APPLE)
     set_source_files_properties(${RECKLESS_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(${BIN} PRIVATE ${RECKLESS_ICNS})
     # The bundle is Reckless.app (ws-plaude/silent#113).
+    # Info.plist.in is CMake's default template plus NSCameraUsageDescription: macOS kills
+    # an app that opens the camera without it.
     set_target_properties(${BIN} PROPERTIES
         OUTPUT_NAME Reckless
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/src/resources/Info.plist.in
         MACOSX_BUNDLE_BUNDLE_NAME Reckless
+        MACOSX_BUNDLE_GUI_IDENTIFIER dev.reckless.Reckless
         MACOSX_BUNDLE_ICON_FILE reckless.icns)
 else()
     include(GNUInstallDirs)
