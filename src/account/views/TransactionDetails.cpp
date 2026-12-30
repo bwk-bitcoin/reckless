@@ -4,6 +4,7 @@
 #include "account/Labels.h"
 #include "account/RequestId.h"
 #include "account/Same.h"
+#include "account/views/DetailLines.h"
 #include "catalog/Button.h"
 #include "catalog/CopyButton.h"
 #include "catalog/Table.h"
@@ -49,15 +50,6 @@ const int OUTPUT_REF_TAIL = 6;
 
 const int TX_DETAILS_W = 820; // the design's transaction modal width
 
-// The statuses the account reports a transaction in.
-const QString STATUS_UNCONFIRMED = QStringLiteral("unconfirmed");
-const QString STATUS_CONFIRMED_UNVERIFIED = QStringLiteral("confirmed-unverified");
-const QString STATUS_VERIFIED = QStringLiteral("verified");
-const QString STATUS_VERIFY_FAILED = QStringLiteral("verify-failed");
-const QString STATUS_BROADCAST = QStringLiteral("broadcast");
-const QString STATUS_FINALIZED = QStringLiteral("finalized");
-const QString STATUS_UNKNOWN = QStringLiteral("unknown");
-
 auto shortRef(const QString &value, int head, int tail) -> QString {
     if (value.size() <= head + tail + 1) {
         return value;
@@ -93,65 +85,11 @@ auto sameDetails(const backend::TransactionDetails &a, const backend::Transactio
            a.feeRate == b.feeRate && a.warnings == b.warnings;
 }
 
-auto secondary(const QString &text, LabelRole role = LabelRole::Body) -> Label * {
-    auto *label = new Label(text, role);
-    label->setTone(LabelTone::Secondary);
-    return label;
-}
-
-// A summary line: its name on the left, its value on the right.
-auto keyValue(const QString &name, QWidget *value) -> QWidget * {
-    return (new qontrol::Row)
-        ->spacing(resolve(Spacing::M))
-        ->push(secondary(name))
-        ->pushSpacer()
-        ->push(value);
-}
-
 auto strongAmount(uint64_t sats, bool known) -> Label * {
     auto *amount = catalog::amountLabel(sats, known);
     amount->setWeight(QFont::DemiBold);
     amount->setSize(catalog::LabelSize::Lg);
     return amount;
-}
-
-// Sent and not seen in a block yet.
-auto isUnconfirmed(const QString &status) -> bool {
-    return status == STATUS_UNCONFIRMED || status == STATUS_BROADCAST;
-}
-
-auto blockText(uint32_t height, int confirmations) -> QString {
-    if (confirmations < 1) {
-        return TR("tx-status-block").arg(height);
-    }
-    return TR("tx-status-confirmed").arg(QLocale().toString(confirmations)).arg(height);
-}
-
-// The status as the account reports it, nothing inferred from the height alone.
-auto statusText(const QString &status, uint32_t height, int confirmations) -> QString {
-    if (status == STATUS_UNCONFIRMED) {
-        return TR("tx-status-mempool");
-    }
-    if (status == STATUS_BROADCAST) {
-        return TR("tx-status-broadcast");
-    }
-    if (status == STATUS_FINALIZED) {
-        return TR("tx-status-not-broadcast");
-    }
-    if (status == STATUS_UNKNOWN) {
-        return TR("tx-status-not-in-history");
-    }
-    if (status == STATUS_VERIFIED) {
-        return blockText(height, confirmations);
-    }
-    if (status == STATUS_CONFIRMED_UNVERIFIED) {
-        return TR("tx-status-unverified").arg(blockText(height, confirmations));
-    }
-    if (status == STATUS_VERIFY_FAILED) {
-        return TR("tx-status-verify-failed").arg(blockText(height, confirmations));
-    }
-    // A status this view does not know: shown as the account names it.
-    return status;
 }
 
 } // namespace
@@ -568,19 +506,7 @@ void TransactionDetails::updateStatus() {
     if (m_status == nullptr) {
         return;
     }
-    const auto &tx = m_details.transaction;
-    auto height = static_cast<uint32_t>(tx.height.value_or(0));
-    int confirmations = catalog::txConfirmations(height, tip());
-    m_dots->setConfirmations(confirmations);
-    m_dots->setVisible(tx.status == STATUS_VERIFIED && height > 0 && confirmations >= 1);
-    auto tone = LabelTone::Default;
-    if (tx.status == STATUS_VERIFY_FAILED) {
-        tone = LabelTone::Error;
-    } else if (tx.status == STATUS_CONFIRMED_UNVERIFIED) {
-        tone = LabelTone::Warning;
-    }
-    m_status->setTone(tone);
-    m_status->setText(statusText(tx.status, height, confirmations));
+    showStatus(m_details.transaction, tip(), m_dots, m_status);
 }
 
 void TransactionDetails::setIoLabel(const QString &outpoint, const QString &label) {

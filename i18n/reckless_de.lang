@@ -265,6 +265,18 @@ btn-test-ok => "✓ Test" => "✓ Testen"
 btn-try-again => "Try Again" => "Erneut versuchen"
 btn-unlock => "Unlock" => "Entsperren"
 btn-unregister-from-device => "Unregister from Device" => "Vom Gerät abmelden"
+btn-view-transaction => "View transaction" => "Transaktion anzeigen"
+coin-details-title => "Coin" => "Coin"
+coin-lock-after-confirm
+=> "Unlocks %1 after the coin confirms"
+=> "Wird %1 nach der Bestätigung des Coins entsperrt";;
+coin-lock-after-confirm-and-height
+=> "Unlocks %1 after the coin confirms, not before block %2"
+=> "Wird %1 nach der Bestätigung des Coins entsperrt, nicht vor Block %2";;
+coin-lock-blocks => "Unlocks in %1, %2" => "Noch %1 bis zur Entsperrung, %2"
+coin-lock-from-height => "Unlocks from block %1" => "Wird ab Block %1 entsperrt"
+coin-lock-open => "Available now" => "Jetzt verfügbar"
+coin-lock-unknown => "Timelock unknown" => "Zeitsperre unbekannt"
 coins-count => "%1 coins" => "%1 coins"
 coins-date => "Date" => "Datum"
 coins-height => "Height" => "Blockhöhe"

@@ -2112,3 +2112,20 @@ backup-warning-musig-restarted
 
 musig-restore-psbts-left
 => "PSBTs of the backup this account could not take: %1. Import or prepare them again.";;
+
+btn-view-transaction => "View transaction"
+
+coin-details-title => "Coin"
+
+coin-lock-open => "Available now"
+
+coin-lock-blocks => "Unlocks in %1, %2"
+
+coin-lock-after-confirm => "Unlocks %1 after the coin confirms"
+
+coin-lock-after-confirm-and-height
+=> "Unlocks %1 after the coin confirms, not before block %2";;
+
+coin-lock-from-height => "Unlocks from block %1"
+
+coin-lock-unknown => "Timelock unknown"

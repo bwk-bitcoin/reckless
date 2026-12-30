@@ -1,15 +1,17 @@
 #include "account/views/Coins.h"
 
+#include "account/Extensions.h"
 #include "account/Labels.h"
 #include "account/RequestId.h"
 #include "account/Same.h"
-#include "account/views/TransactionDetails.h"
+#include "account/views/CoinDetails.h"
 #include "catalog/BalanceHeader.h"
 #include "catalog/display/TxIndicators.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/panels/home/CoinsTable.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
+#include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
 #include "views/utils.h"
@@ -17,13 +19,28 @@
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
+#include <utility>
 
 namespace account::view {
+
+namespace {
+
+auto lockCount(const QList<PathLock> &paths) -> catalog::CoinLockCount {
+    catalog::CoinLockCount count{.nextUnlock = nextUnlockText(paths)};
+    for (const auto &path : paths) {
+        count.total += path.timelocked ? 1 : 0;
+        count.unlocked += path.timelocked && path.blocks == 0 ? 1 : 0;
+    }
+    return count;
+}
+
+} // namespace
 
 Coins::Coins(const Services &services) : m_services(services) {
     init();
     doConnect();
     view();
+    requestLocks();
 }
 
 void Coins::init() {
@@ -49,6 +66,11 @@ void Coins::doConnect() {
             qontrol::UNIQUE);
     connect(m_services.labels, &backend::IService::error, this, &Coins::onLabelError,
             qontrol::UNIQUE);
+    // A provider without the extension answers error(): the coins show without timelocks.
+    connect(m_services.account, &backend::IService::valueResult, this, &Coins::onValueResult,
+            qontrol::UNIQUE);
+    connect(m_services.account, &backend::IService::valueEvent, this, &Coins::onValueEvent,
+            qontrol::UNIQUE);
 }
 
 void Coins::view() {
@@ -61,9 +83,10 @@ void Coins::view() {
     m_notice->setText(m_label_error);
     m_notice->setVisible(!m_label_error.isEmpty());
 
-    m_table = new catalog::CoinsTable(m_compact);
+    m_table = new catalog::CoinsTable(m_compact, std::ranges::any_of(m_locks, hasTimelock));
     for (const auto &coin : m_coins) {
-        m_table->addCoin(coin, m_dates.value(coin.outpoint.section(':', 0, 0)));
+        m_table->addCoin(coin, m_dates.value(coin.outpoint.section(':', 0, 0)),
+                         lockCount(m_locks.value(coin.outpoint)));
     }
     connect(m_table.data(), &catalog::CoinsTable::rowClicked, this, &Coins::onRowClicked,
             qontrol::UNIQUE);
@@ -138,7 +161,34 @@ void Coins::showLabelResult(const QString &error) {
     }
 }
 
+void Coins::requestLocks() {
+    m_locks_request = nextRequestId();
+    // The built-in providers answer during the call.
+    host::request(m_services.account, &backend::IAccountBackend::value, m_locks_request,
+                  extension::COIN_LOCKS, QJsonValue());
+}
+
+void Coins::applyLocks(const QJsonValue &answer) {
+    auto locks = toCoinLocks(answer);
+    if (locks != m_locks) {
+        m_locks = std::move(locks);
+        refresh();
+    }
+}
+
 // ===== Slots =====
+
+void Coins::onValueResult(backend::RequestId request_id, const QJsonValue &payload) {
+    if (request_id == m_locks_request) {
+        applyLocks(payload);
+    }
+}
+
+void Coins::onValueEvent(const QString &operation, const QJsonValue &payload) {
+    if (operation == extension::COIN_LOCKS) {
+        applyLocks(payload);
+    }
+}
 
 void Coins::onInteractionFinished() {
     if (m_stale) {
@@ -175,7 +225,7 @@ void Coins::onRowClicked(const QString &outpoint) {
     // The clicked row stays while the details are open: refresh() waits on it.
     m_details_open = true;
     QPointer<Coins> self(this);
-    showTransactionDetails(m_services, outpoint.section(':', 0, 0));
+    showCoinDetails(m_services, outpoint);
     if (self != nullptr) {
         m_details_open = false;
         emit interactionFinished();

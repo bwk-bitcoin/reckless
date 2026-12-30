@@ -445,6 +445,12 @@ auto btnOpen() -> Button * {
     return make({.role = ButtonRole::Default, .label = TR("btn-open"), .width = BtnWidth::M});
 }
 
+auto btnViewTransaction() -> Button * {
+    return make({.role = ButtonRole::Default,
+                 .label = TR("btn-view-transaction"),
+                 .width = BtnWidth::Auto});
+}
+
 auto btnOpenSavedPsbt(const QString &txid) -> Button * {
     return make({.role = ButtonRole::Default,
                  .label = txid.left(6) + QStringLiteral("...") + txid.right(6),

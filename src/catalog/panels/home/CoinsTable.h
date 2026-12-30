@@ -3,23 +3,33 @@
 #include "catalog/panels/home/RowClickTable.h"
 #include "interfaces/backend/types.h"
 
+#include <QString>
 #include <QtGlobal>
 
 namespace catalog {
 
-// The Coins panel's table: type, date, outpoint, editable label and value. A row
-// opens the transaction that created the coin, keyed by outpoint.
+// The timelocked spend paths of a coin: how many are unlocked, of how many, and when the
+// next one is.
+struct CoinLockCount {
+    int unlocked = 0;
+    int total = 0;
+    QString nextUnlock;
+};
+
+// The Coins panel's table: type, date, outpoint, timelocks, editable label and value. A row
+// opens the coin's details, keyed by outpoint.
 class CoinsTable : public RowClickTable {
     Q_OBJECT
 
 public:
-    // `compact` dates drop the time.
-    explicit CoinsTable(bool compact, QWidget *parent = nullptr);
+    // `compact` dates drop the time. `locks` shows the column of the coins' timelocks.
+    CoinsTable(bool compact, bool locks, QWidget *parent = nullptr);
     // `timestamp` dates the coin, 0 when not known.
-    void addCoin(const backend::Coin &coin, quint64 timestamp);
+    void addCoin(const backend::Coin &coin, quint64 timestamp, const CoinLockCount &locks);
 
 private:
     bool m_compact = false;
+    bool m_locks = false;
 };
 
 } // namespace catalog

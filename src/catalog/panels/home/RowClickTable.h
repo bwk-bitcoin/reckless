@@ -13,8 +13,8 @@ namespace catalog {
 
 class LabelCell;
 
-// A table of widget rows that open on click, with editable label cells: History and
-// Coins open the row's transaction.
+// A table of widget rows that open on click, with editable label cells: History
+// opens the row's transaction, Coins the row's coin.
 class RowClickTable : public Table {
     Q_OBJECT
 

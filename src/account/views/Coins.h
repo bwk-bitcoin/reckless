@@ -1,10 +1,12 @@
 #pragma once
 
+#include "account/CoinLocks.h"
 #include "account/Services.h"
 #include "interfaces/backend/types.h"
 
 #include <QEvent>
 #include <QHash>
+#include <QJsonValue>
 #include <QList>
 #include <QPointer>
 #include <QSet>
@@ -21,7 +23,8 @@ class Notice;
 
 namespace account::view {
 
-// The unspent coins and the balance, read from IBlockchain whenever it reports a change.
+// The unspent coins, with their timelocks, and the balance, read from the account whenever
+// it reports a change.
 class Coins : public qontrol::Screen {
     Q_OBJECT
 
@@ -37,6 +40,8 @@ public slots:
     void onLabelSaved(backend::RequestId request_id);
     void onLabelError(backend::RequestId request_id, const QString &message);
     void onRowClicked(const QString &outpoint);
+    void onValueResult(backend::RequestId request_id, const QJsonValue &payload);
+    void onValueEvent(const QString &operation, const QJsonValue &payload);
     void onCoinLabelEdited(const QString &outpoint, const QString &label);
 
 protected:
@@ -54,12 +59,17 @@ protected:
     void refresh();
     [[nodiscard]] auto isBusy() const -> bool;
     void showLabelResult(const QString &error);
+    // Asks the account how long the coins' spend paths still have to wait.
+    void requestLocks();
+    void applyLocks(const QJsonValue &answer);
 
 private:
     Services m_services;
     backend::Balance m_balance;
     QList<backend::Coin> m_coins;
     QHash<QString, quint64> m_dates;
+    CoinLocks m_locks;
+    backend::RequestId m_locks_request = 0;
     bool m_compact = false;
     bool m_stale = false;
     bool m_details_open = false;

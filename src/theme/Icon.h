@@ -50,6 +50,7 @@ auto recklessWordmark(bool dark) -> QIcon;
 auto spMark(IconColor color = IconColor::Default) -> QIcon;
 auto key(IconColor color = IconColor::Default) -> QIcon;
 auto lock(IconColor color = IconColor::Default) -> QIcon;
+auto lockOpen(IconColor color = IconColor::Default) -> QIcon;
 auto sdCard(IconColor color = IconColor::Default) -> QIcon;
 auto arrowUp(IconColor color = IconColor::Default) -> QIcon;
 auto arrowDown(IconColor color = IconColor::Default) -> QIcon;

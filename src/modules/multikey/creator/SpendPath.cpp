@@ -1,5 +1,6 @@
 #include "modules/multikey/creator/SpendPath.h"
 
+#include "account/CoinLocks.h"
 #include "i18n/Tr.h"
 
 #include <QHash>
@@ -9,12 +10,6 @@
 namespace musig::modal {
 
 namespace {
-
-constexpr int BLOCKS_PER_HOUR = 6;
-constexpr int HOURS_SHOWN_AS_HOURS = 48;
-constexpr int DAYS_SHOWN_AS_DAYS = 60;
-constexpr int DAYS_PER_MONTH = 30;
-constexpr int HOURS_PER_DAY = 24;
 
 const QString K_NAME_SEPARATOR = QStringLiteral(", ");
 
@@ -47,25 +42,6 @@ auto countWords(int count, LockUnit unit) -> QString {
         return one ? TR("musig-count-month") : TR("musig-count-months").arg(count);
     }
     return {};
-}
-
-// About how long `blocks` last, at ten minutes a block.
-auto blocksSpan(std::uint32_t blocks) -> QString {
-    int hours = static_cast<int>(blocks) / BLOCKS_PER_HOUR;
-    if (hours == 0) {
-        return TR("musig-span-under-hour");
-    }
-    if (hours == 1) {
-        return TR("musig-span-hour");
-    }
-    if (hours < HOURS_SHOWN_AS_HOURS) {
-        return TR("musig-span-hours").arg(hours);
-    }
-    int days = hours / HOURS_PER_DAY;
-    if (days < DAYS_SHOWN_AS_DAYS) {
-        return TR("musig-span-days").arg(days);
-    }
-    return TR("musig-span-months").arg(days / DAYS_PER_MONTH);
 }
 
 auto resolve(const SpendPath &path, Network network, std::optional<std::uint32_t> tip)
@@ -190,7 +166,7 @@ auto lockHint(const SpendPath &path, std::optional<std::uint32_t> tip) -> QStrin
                                : QString();
     }
     if (path.unit == LockUnit::Blocks) {
-        return blocksSpan(static_cast<std::uint32_t>(path.count));
+        return account::blocksSpan(static_cast<quint32>(path.count));
     }
     return TR("musig-count-blocks").arg(unitBlocks(path.count, path.unit));
 }

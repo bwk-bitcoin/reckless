@@ -139,6 +139,8 @@ set(RECKLESS_APP_SOURCES
     src/catalog/display/Display.cpp
     src/catalog/display/Amount.h
     src/catalog/display/Amount.cpp
+    src/catalog/display/LockMark.h
+    src/catalog/display/LockMark.cpp
     src/catalog/display/TxIndicators.h
     src/catalog/display/TxIndicators.cpp
     src/AppController.h
@@ -322,6 +324,8 @@ set(RECKLESS_APP_SOURCES
     src/account/Services.cpp
     src/account/Money.h
     src/account/Money.cpp
+    src/account/CoinLocks.h
+    src/account/CoinLocks.cpp
     src/account/Labels.h
     src/account/Labels.cpp
     src/account/Same.h
@@ -333,6 +337,10 @@ set(RECKLESS_APP_SOURCES
     src/account/ElectrumReconnect.cpp
     src/account/views/Coins.h
     src/account/views/Coins.cpp
+    src/account/views/CoinDetails.h
+    src/account/views/CoinDetails.cpp
+    src/account/views/DetailLines.h
+    src/account/views/DetailLines.cpp
     src/account/views/History.h
     src/account/views/History.cpp
     src/account/views/TransactionDetails.h

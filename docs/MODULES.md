@@ -1576,8 +1576,9 @@ backend: what differs between providers comes from the provider (address kinds a
 titles, endpoints and their presentation), and the amount and fee rules from
 `account/Money.h`.
 
-- History, Coins and the transaction details read `IBlockchain` and refresh on its change
-  signals. The details show at once what the account already fetched of the transaction,
+- History, Coins and the coin and transaction details read `IBlockchain` and refresh on its
+  change signals. A row of Coins opens the coin's details, which open its transaction. The
+  timelocks of both come from `reckless.coinLocks` when the provider answers it. The details show at once what the account already fetched of the transaction,
   loading otherwise, then fetch it again; the version and lock time come from
   `reckless.transactionExtras` when the provider answers it.
 - Receive lists `addressKinds()`, titled by their names: a reusable kind shows its address

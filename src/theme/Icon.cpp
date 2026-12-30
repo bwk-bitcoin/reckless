@@ -19,6 +19,7 @@
 #include "resources/icon/key_round.h"
 #include "resources/icon/layout_dashboard.h"
 #include "resources/icon/lock.h"
+#include "resources/icon/lock_open.h"
 #include "resources/icon/minus.h"
 #include "resources/icon/network.h"
 #include "resources/icon/pencil.h"
@@ -274,6 +275,10 @@ auto key(IconColor color) -> QIcon {
 
 auto lock(IconColor color) -> QIcon {
     return renderIcon(embedded_icon::LOCK, defaultStroke(), color);
+}
+
+auto lockOpen(IconColor color) -> QIcon {
+    return renderIcon(embedded_icon::LOCK_OPEN, defaultStroke(), color);
 }
 
 auto sdCard(IconColor color) -> QIcon {

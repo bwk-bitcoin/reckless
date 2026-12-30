@@ -15,9 +15,13 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
+#include <QLocale>
 #include <QPointer>
 #include <QRect>
 #include <QString>
@@ -36,11 +40,13 @@
 #define protected public
 #include "MainWindow.h"
 #include "account/AccountShell.h"
+#include "account/CoinLocks.h"
 #include "account/Labels.h"
 #include "account/SendSigning.h"
 #include "account/Services.h"
 #include "account/services/ServiceAdapters.h"
 #include "account/services/ServiceContext.h"
+#include "account/views/CoinDetails.h"
 #include "account/views/Coins.h"
 #include "account/views/History.h"
 #include "account/views/Receive.h"
@@ -52,6 +58,7 @@
 #include "catalog/Variants.h"
 #include "catalog/containers/FoldSection.h"
 #include "catalog/display/Label.h"
+#include "catalog/display/LockMark.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/form/EndpointRow.h"
 #include "catalog/form/LabelCell.h"
@@ -80,6 +87,7 @@
 #include "modules/multikey/SigningSection.h"
 #include "modules/sp/AccountController.h"
 #include "modules/sp/SpSigning.h"
+#include "theme/Icon.h"
 #include "views/DashboardLayout.h"
 #undef private
 #undef protected
@@ -165,6 +173,8 @@ public:
     backend::BroadcastResult broadcastResult;
     QList<QByteArray> broadcasts;
     QString accountDescriptor;
+    // What extension::COIN_LOCKS answers.
+    QJsonObject locks;
 
     ViewContext() : ServiceContext(QStringLiteral("views"), nullptr) {
         publishNetwork(backend::Network::Regtest);
@@ -172,6 +182,15 @@ public:
 
     [[nodiscard]] auto descriptor() const -> QString override {
         return accountDescriptor;
+    }
+
+    [[nodiscard]] auto coinLocks() const -> QJsonObject override {
+        return locks;
+    }
+
+    void setLocks(const QJsonObject &answer) {
+        locks = answer;
+        emit coinLocksChanged();
     }
 
     // Complete over the given inputs: a MAX output takes what the fixed ones and the fee
@@ -633,6 +652,169 @@ void labelFailureShown() {
     coins.onCoinLabelEdited(OUTPOINT_A, QStringLiteral("rent"));
     require(!coins.m_notice->isVisibleTo(&coins) && coins.m_label_error.isEmpty(),
             "a save that goes through clears the failure");
+}
+
+// A primary path, then one timelocked path of 10 blocks per entry of `blocks`: what each
+// still waits for on COIN_A, nullopt when not known. COIN_B, unconfirmed, knows none.
+auto locksAnswer(const QList<std::optional<int>> &blocks) -> QJsonObject {
+    QJsonArray paths{QJsonObject{{"name", "Primary"},
+                                 {"signers", QJsonArray{"Alice", "Bob"}},
+                                 {"threshold", 2},
+                                 {"relative", 0},
+                                 {"absolute", 0}}};
+    QJsonArray confirmed{QJsonObject{{"timelocked", false}, {"blocks", 0}}};
+    QJsonArray unconfirmed = confirmed;
+    for (const auto &left : blocks) {
+        paths.append(QJsonObject{{"name", "Recovery"},
+                                 {"signers", QJsonArray{"Alice", "Bob", "Carol"}},
+                                 {"threshold", 2},
+                                 {"relative", 10},
+                                 {"absolute", 0}});
+        QJsonObject lock{{"timelocked", true}};
+        unconfirmed.append(lock);
+        if (left.has_value()) {
+            lock.insert("blocks", *left);
+        }
+        confirmed.append(lock);
+    }
+    return {{"paths", paths},
+            {"coins", QJsonObject{{OUTPOINT_A, confirmed}, {OUTPOINT_B, unconfirmed}}}};
+}
+
+auto shownTexts(const QWidget &widget) -> QStringList {
+    QStringList texts;
+    for (const auto *label : widget.findChildren<QLabel *>()) {
+        texts.append(label->text());
+    }
+    return texts;
+}
+
+// The lock a coin's row shows: its count then "open" or "closed", empty for none.
+auto shownLock(const account::view::Coins &coins, const QString &outpoint) -> QString {
+    for (const auto &row : coins.m_table->m_rows) {
+        if (row.id != outpoint) {
+            continue;
+        }
+        for (const auto &cell : row.widgets) {
+            auto *mark = cell->findChild<catalog::LockMark *>();
+            if (mark == nullptr) {
+                continue;
+            }
+            auto labels = mark->findChildren<QLabel *>();
+            auto image = labels.last()->pixmap().toImage();
+            auto size = labels.last()->pixmap().deviceIndependentSize().toSize();
+            bool open = image == icon::lockOpen(IconColor::Secondary).pixmap(size).toImage();
+            bool closed = image == icon::lock(IconColor::Secondary).pixmap(size).toImage();
+            require(open != closed, "the mark is one lock");
+            return (labels.size() > 1 ? labels.first()->text() : QString()) +
+                   (open ? QStringLiteral("open") : QStringLiteral("closed"));
+        }
+    }
+    return {};
+}
+
+// A coin's row tells how many of its timelocked paths are unlocked, as the account says it.
+void coinLocksShown() {
+    ViewContext context;
+    ViewServices view(&context);
+    context.onFundsChanged();
+    account::view::Coins coins(view.services);
+    auto columns = coins.m_table->m_columns.size();
+    require(shownLock(coins, OUTPOINT_A).isEmpty(), "an account without spend paths has no lock");
+    context.setLocks(locksAnswer({}));
+    require(shownLock(coins, OUTPOINT_A).isEmpty() && coins.m_table->m_columns.size() == columns,
+            "nor has one without a timelocked path, nor the column of the locks");
+
+    struct Case {
+        QList<std::optional<int>> blocks;
+        const char *lock;
+    };
+
+    for (const auto &[blocks, lock] : QList<Case>{{{4}, "closed"},
+                                                  {{0}, "open"},
+                                                  {{std::nullopt}, "closed"},
+                                                  {{4, 14}, "0/2open"},
+                                                  {{0, 14}, "1/2open"},
+                                                  {{0, 0}, "2/2open"},
+                                                  {{0, 14, std::nullopt}, "1/3open"}}) {
+        context.setLocks(locksAnswer(blocks));
+        require(shownLock(coins, OUTPOINT_A) == QLatin1String(lock), lock);
+    }
+    require(coins.m_table->m_columns.size() == columns + 1, "the locks have their column");
+    context.setLocks(locksAnswer({14, 4}));
+    require(account::nextUnlockText(coins.m_locks.value(OUTPOINT_A)) ==
+                QStringLiteral("Unlocks in 4 blocks, less than 1 hour"),
+            "the tooltip tells the next unlock");
+}
+
+// The wording of a path's lock.
+void lockWords() {
+    using account::PathLock;
+    for (const auto &[path, text] : QList<std::pair<PathLock, QString>>{
+             {{.blocks = 0}, "Available now"},
+             {{.timelocked = true, .relative = 10, .blocks = 1},
+              "Unlocks in 1 block, less than 1 hour"},
+             {{.timelocked = true, .relative = 52596, .blocks = 1234},
+              QStringLiteral("Unlocks in %1 blocks, about 8 days").arg(QLocale().toString(1234))},
+             {{.timelocked = true, .relative = 52596},
+              QStringLiteral("Unlocks %1 blocks after the coin confirms")
+                  .arg(QLocale().toString(52596))},
+             {{.timelocked = true, .absolute = 900000}, "Unlocks from block 900000"},
+             {{.timelocked = true, .relative = 10, .absolute = 900000},
+              "Unlocks 10 blocks after the coin confirms, not before block 900000"},
+             {{.timelocked = true}, "Timelock unknown"}}) {
+        require(account::lockText(path) == text, qPrintable(text));
+    }
+}
+
+// A coin's details list its spend paths, follow the account, and open its transaction.
+void coinDetailsShown() {
+    ViewContext context;
+    ViewServices view(&context);
+    context.locks = locksAnswer({4});
+    context.onFundsChanged();
+    account::CoinDetails details(view.services, OUTPOINT_A);
+    auto texts = shownTexts(details);
+    require(texts.contains(QStringLiteral("Primary")) &&
+                texts.contains(QStringLiteral("Alice + Bob")) &&
+                texts.contains(QStringLiteral("Available now")),
+            "the primary path is available");
+    require(texts.contains(QStringLiteral("2 of 3: Alice, Bob, Carol")) &&
+                texts.contains(QStringLiteral("Unlocks in 4 blocks, less than 1 hour")),
+            "the recovery path tells the blocks left");
+
+    context.setLocks(locksAnswer({3}));
+    require(shownTexts(details).contains(QStringLiteral("Unlocks in 3 blocks, less than 1 hour")),
+            "a new block counts down");
+    details.m_label_cell->onEditClicked();
+    QPointer<catalog::LabelCell> cell = details.m_label_cell;
+    context.setLocks(locksAnswer({0}));
+    require(cell != nullptr && cell->isEditing(), "a new block keeps the label being edited");
+    cell->m_input->setText(QStringLiteral("rent"));
+    cell->onEditFinished();
+    waitFor([&details] { return shownTexts(details).count(QStringLiteral("Available now")) == 2; },
+            "the unlocked path shows once the edit is done");
+    require(details.m_label_cell->label() == QStringLiteral("rent"), "with the label saved");
+
+    account::CoinDetails unconfirmed(view.services, OUTPOINT_B);
+    require(shownTexts(unconfirmed)
+                .contains(QStringLiteral("Unlocks 10 blocks after the coin confirms")),
+            "the timelock of an unconfirmed coin has not started");
+
+    DetailsCatcher catcher;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &catcher, &DetailsCatcher::onTimeout,
+                     qontrol::UNIQUE);
+    timer.start(20);
+    details.onViewTransactionClicked();
+    timer.stop();
+    require(catcher.txids == QStringList{TX_A}, "the coin's transaction opens");
+    require(shownTexts(details).contains(QStringLiteral("Primary")),
+            "closing it returns to the coin");
+
+    context.setLocks({});
+    require(!shownTexts(details).contains(QStringLiteral("Primary")),
+            "an account without spend paths shows the coin alone");
 }
 
 // Labels the blockchain service does not report, as one from another provider than the
@@ -1260,6 +1442,9 @@ void accountViewsSmoke() {
     sendSelection();
     independentTemplates();
     labelFailureShown();
+    coinLocksShown();
+    lockWords();
+    coinDetailsShown();
     labelsFromAnotherProvider();
     addressLabelInherited();
     labelEditKept<account::view::Coins>(OUTPOINT_A);

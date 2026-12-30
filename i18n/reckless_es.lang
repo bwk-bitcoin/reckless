@@ -271,6 +271,20 @@ btn-unlock => "Unlock" => "Desbloquear"
 btn-unregister-from-device
 => "Unregister from Device"
 => "Anular registro en el dispositivo";;
+btn-view-transaction => "View transaction" => "Ver transacción"
+coin-details-title => "Coin" => "Moneda"
+coin-lock-after-confirm
+=> "Unlocks %1 after the coin confirms"
+=> "Se desbloquea %1 después de confirmarse la moneda";;
+coin-lock-after-confirm-and-height
+=> "Unlocks %1 after the coin confirms, not before block %2"
+=> "Se desbloquea %1 después de confirmarse la moneda, no antes del bloque %2";;
+coin-lock-blocks => "Unlocks in %1, %2" => "Se desbloquea en %1, %2"
+coin-lock-from-height
+=> "Unlocks from block %1"
+=> "Se desbloquea desde el bloque %1";;
+coin-lock-open => "Available now" => "Disponible ahora"
+coin-lock-unknown => "Timelock unknown" => "Bloqueo temporal desconocido"
 coins-count => "%1 coins" => "%1 monedas"
 coins-date => "Date" => "Fecha"
 coins-height => "Height" => "Altura"
