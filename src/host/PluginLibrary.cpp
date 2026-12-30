@@ -26,9 +26,8 @@
 #include <unistd.h>
 #else
 #include <QFile>
-#include <QPluginLoader>
+#include <QLibrary>
 #include <QTemporaryDir>
-#include <memory>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #else
@@ -61,19 +60,14 @@ auto installPluginBundle(const QString &path) -> PluginInstallResult {
 
 namespace {
 
-#ifdef Q_OS_LINUX
-
 // The entry point Q_PLUGIN_METADATA exports: the plugin's root object, a new one once the
 // last was deleted.
 using PluginInstanceFn = QObject *(*)();
-using LibraryEntry = PluginInstanceFn;
 
-auto createRoot(LibraryEntry entry) -> QObject * {
-    return entry();
-}
+#ifdef Q_OS_LINUX
 
 // Null with `error` set when the library does not map.
-auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> LibraryEntry {
+auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> PluginInstanceFn {
     int fd = memfd_create(name.toUtf8().constData(), MFD_CLOEXEC | MFD_ALLOW_SEALING);
     if (fd < 0) {
         error = QStringLiteral("memfd_create failed");
@@ -114,14 +108,9 @@ auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) ->
 
 #else
 
-using LibraryEntry = QPluginLoader *;
-
-auto createRoot(LibraryEntry entry) -> QObject * {
-    return entry->instance();
-}
-
-// Null with `error` set when the library does not map.
-auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> LibraryEntry {
+// Null with `error` set when the library does not map. Not through QPluginLoader: it loads
+// nothing in a static Qt, the one of the releases.
+auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> PluginInstanceFn {
     QTemporaryDir directory;
     if (!directory.isValid()) {
         error = directory.errorString();
@@ -133,19 +122,24 @@ auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) ->
         return nullptr;
     }
     file.close();
-    auto loader = std::make_unique<QPluginLoader>(file.fileName());
-    if (!loader->load()) {
-        error = loader->errorString();
+    QLibrary library(file.fileName());
+    // Never unmapped, and a symbol the host lacks is an error here, not a crash later.
+    library.setLoadHints(QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
+    if (!library.load()) {
+        error = library.errorString();
         return nullptr;
     }
-    // Never deleted: it holds the mapping.
-    return loader.release();
+    auto entry = reinterpret_cast<PluginInstanceFn>(library.resolve("qt_plugin_instance"));
+    if (entry == nullptr) {
+        error = QStringLiteral("not a Qt plugin: no qt_plugin_instance");
+    }
+    return entry;
 }
 
 #endif
 
 struct MappedLibrary {
-    LibraryEntry entry = nullptr;
+    PluginInstanceFn entry = nullptr;
     QPointer<QObject> root;
 };
 
@@ -225,7 +219,7 @@ auto PluginLibrary::load(const QByteArray &bytes, const QString &name) -> bool {
         return false;
     }
     try {
-        library.root = createRoot(library.entry);
+        library.root = library.entry();
     } catch (...) {
         m_error = host::thrownText();
         return false;

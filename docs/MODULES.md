@@ -288,7 +288,7 @@ truthful or safe, and do not replace the public ABI contract or the second
    the list without a restart. Rescan only updates the discovered list; it never
    loads or unloads code or changes the enabled state of plugins already present.
 2. **Enable** (user action in Settings). The host `dlopen`s the library
-   (`QPluginLoader::load()`) and asks the plugin for its modules
+   (`PluginLibrary::load()`) and asks the plugin for its modules
    (`modules() -> [IModule*]`). For each module the host calls `autoStart()`
    (starting those instances at once) and `list()` (the launcher renders a button per
    entry for the rest); see "Instance lifecycle". This happens **live, in-session,
@@ -545,7 +545,7 @@ the host. A handle passes on only the answers to its own requests (the ids it go
 back, or allocated with `newRequest()`); updates an account pushes with `ReqId == 0`, and
 errors tied to no request, go to every caller allowed to use accounts (or keys).
 
-The host hashes an external plugin's library before `QPluginLoader::load()`, so a plugin
+The host hashes an external plugin's library before `PluginLibrary::load()`, so a plugin
 update has a new hash. Built-in modules may use everything. An external plugin needs
 separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (`IAccount`,
 on every account), **Keys** (`IKeys`) and **Saved Data** (`storage()`). On its first
@@ -785,7 +785,7 @@ Sketches:
 
 ```cpp
 // The plugin: the loaded library. Contains one or more modules. This is the type
-// QPluginLoader resolves (Q_PLUGIN_METADATA); the host asks it for its modules.
+// qt_plugin_instance() answers (Q_PLUGIN_METADATA); the host asks it for its modules.
 class IPlugin {
 public:
     virtual ~IPlugin() = default;

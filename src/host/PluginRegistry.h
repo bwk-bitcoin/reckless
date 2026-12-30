@@ -6,7 +6,6 @@
 #include <QMap>
 #include <QObject>
 #include <QPair>
-#include <QPluginLoader>
 #include <QPointer>
 #include <QSet>
 #include <QString>
