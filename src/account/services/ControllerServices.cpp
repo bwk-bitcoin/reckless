@@ -2,6 +2,7 @@
 
 #include "account/RequestId.h"
 #include "account/services/Conversions.h"
+#include "i18n/Tr.h"
 #include "metatypes.h"
 #include "views/BackendErrors.h"
 #include "views/utils.h"
@@ -63,7 +64,7 @@ ControllerServices::ControllerServices(const QString &account, AccountLifecycle 
 }
 
 auto ControllerServices::unavailable() -> QString {
-    return QStringLiteral("Account is not available");
+    return TR("account-unavailable");
 }
 
 auto ControllerServices::controller() const -> AccountLifecycle * {
@@ -83,7 +84,7 @@ auto ControllerServices::endpointsIdle(backend::RequestId token) -> bool {
     }
     // An endpoint change reads and writes the same config, then records what it saved.
     if (m_controller->endpointOperationsBusy()) {
-        emit failed(token, QStringLiteral("An endpoint operation is in progress"));
+        emit failed(token, TR("endpoint-busy"));
         return false;
     }
     // A save the account could not reopen on would leave the config and the live account
@@ -211,7 +212,7 @@ void ControllerServices::setConnected(backend::RequestId token, QString connecti
                                       bool connected) {
     auto endpoint = endpointOf(connection);
     if (!endpoint.has_value()) {
-        emit failed(token, QStringLiteral("Unknown connection '%1'").arg(connection));
+        emit failed(token, TR("connection-unknown").arg(connection));
         return;
     }
     connectNext(token, {{*endpoint, connected}});
@@ -220,7 +221,7 @@ void ControllerServices::setConnected(backend::RequestId token, QString connecti
 void ControllerServices::refreshTip(backend::RequestId token, QString connection) {
     auto endpoint = endpointOf(connection);
     if (!endpoint.has_value()) {
-        emit failed(token, QStringLiteral("Unknown connection '%1'").arg(connection));
+        emit failed(token, TR("connection-unknown").arg(connection));
         return;
     }
     if (!available()) {
@@ -235,7 +236,7 @@ void ControllerServices::refreshTip(backend::RequestId token, QString connection
 void ControllerServices::testEndpoint(backend::RequestId token, backend::Endpoint endpoint) {
     auto known = endpointOf(endpoint.id);
     if (!known.has_value()) {
-        emit failed(token, QStringLiteral("Unknown endpoint '%1'").arg(endpoint.id));
+        emit failed(token, TR("endpoint-unknown").arg(endpoint.id));
         return;
     }
     if (!endpointsIdle(token)) {
@@ -261,14 +262,14 @@ void ControllerServices::saveSettings(backend::RequestId token, backend::Setting
         return;
     }
     if (settings.network != services::toNetwork(m_controller->network())) {
-        emit failed(token, QStringLiteral("The network of this account cannot change"));
+        emit failed(token, TR("account-network-fixed"));
         return;
     }
     rust::Vec<EndpointSetting> endpoints;
     for (const auto &endpoint : settings.endpoints) {
         auto known = endpointOf(endpoint.id);
         if (!known.has_value()) {
-            emit failed(token, QStringLiteral("Unknown endpoint '%1'").arg(endpoint.id));
+            emit failed(token, TR("endpoint-unknown").arg(endpoint.id));
             return;
         }
         endpoints.push_back({.server = server(*known),
@@ -290,7 +291,7 @@ void ControllerServices::saveSettings(backend::RequestId token, backend::Setting
 void ControllerServices::endpointCapabilities(backend::RequestId token, QString endpoint) {
     auto known = endpointOf(endpoint);
     if (!known.has_value() || *known != Endpoint::Blindbit) {
-        emit failed(token, QStringLiteral("Endpoint '%1' reports no capabilities").arg(endpoint));
+        emit failed(token, TR("endpoint-no-capabilities").arg(endpoint));
         return;
     }
     if (!available()) {

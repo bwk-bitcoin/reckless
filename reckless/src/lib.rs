@@ -20,6 +20,7 @@ pub mod hwi;
 pub mod hwi_config;
 pub mod image;
 pub mod keys;
+pub mod lang_catalog;
 pub mod money;
 pub mod musig;
 pub mod plugin_admission;
@@ -285,10 +286,17 @@ mod ffi {
         pub flag: bool,
         pub items: Vec<String>,
     }
+    /// A plugin's description in one of the languages of its catalogs.
+    #[derive(Debug, Clone)]
+    pub struct PluginDescription {
+        pub locale: String,
+        pub text: String,
+    }
     #[derive(Debug, Clone)]
     pub struct PluginMetadata {
         pub id: String,
         pub fields: Vec<PluginMetadataField>,
+        pub descriptions: Vec<PluginDescription>,
     }
 
     #[derive(Debug, Clone)]
@@ -4044,10 +4052,10 @@ pub use ffi::{
     KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind, LabelSnapshot, LiveDevice,
     LogLevel, MnemonicResult, MusigAttemptSnapshot, MusigCreationRequest, MusigFinalizeResult,
     MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification, NotificationFlag, Output,
-    PluginAccess, PluginAccessHistory, PluginAccessRequest, PluginGrant, PluginGrantedAccess,
-    PluginMetadata, PluginMetadataField, PluginMetadataKind, PluginRemovalEntry,
-    PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult, PolicyDraft,
-    PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
+    PluginAccess, PluginAccessHistory, PluginAccessRequest, PluginDescription, PluginGrant,
+    PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
+    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
+    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
     PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
     PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
     QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,

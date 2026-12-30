@@ -2,6 +2,7 @@
 
 #include "account/Same.h"
 #include "i18n/I18nManager.h"
+#include "i18n/Tr.h"
 
 #include <QMutexLocker>
 #include <QTimer>
@@ -39,14 +40,14 @@ auto ServiceContext::descriptor() const -> QString {
 }
 
 void ServiceContext::backup(backend::RequestId token) {
-    emit failed(token, QStringLiteral("This account has no backup"));
+    emit failed(token, TR("account-no-backup"));
 }
 
 void ServiceContext::inspectBackup(backend::RequestId token,
                                    [[maybe_unused]] const QByteArray &backup,
                                    [[maybe_unused]] const QStringList &xpubs,
                                    [[maybe_unused]] const QByteArray &mnemonic) {
-    emit failed(token, QStringLiteral("This account reads no backup"));
+    emit failed(token, TR("account-reads-no-backup"));
 }
 
 auto ServiceContext::account() const -> QString {

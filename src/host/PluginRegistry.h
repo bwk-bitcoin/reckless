@@ -183,6 +183,8 @@ private:
         // The library's sha256, taken before it was loaded.
         QString plugin_hash;
         QMap<QString, QString> meta;
+        // The description its own catalogs give, by locale.
+        QHash<QString, QString> descriptions;
         // The loaded library of an external plugin, null until loaded.
         PluginLibrary *library = nullptr;
         QObject *plugin_object = nullptr;

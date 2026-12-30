@@ -277,7 +277,7 @@ void AccountLifecycle::stopEndpointOperations() {
     if (operation != EndpointOperation::Idle) {
         EndpointResult result{};
         result.kind = BackendErrorKind::Other;
-        result.error = rust::String("Account is stopping");
+        result.error = rust::String(TR("account-stopping").toStdString());
         emit endpointRequestFinished(m_operation_req, m_operation_endpoint, result);
     }
 }
@@ -315,7 +315,7 @@ void AccountLifecycle::requestEndpointInfo(uint64_t req_id, Endpoint endpoint) {
     if (endpoint != Endpoint::Blindbit || endpointOperationsBusy() ||
         endpointUrl(endpoint).isEmpty()) {
         BackendInfo info{};
-        info.error = rust::String("Endpoint is unavailable or unsupported");
+        info.error = rust::String(TR("endpoint-unavailable").toStdString());
         emit endpointInfoReady(req_id, endpoint, info);
         return;
     }

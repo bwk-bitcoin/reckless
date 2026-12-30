@@ -211,7 +211,8 @@ auto AccountController::handleNotification(Notification notif) -> void {
         break;
     case NotificationFlag::ScanStopped:
         m_scanner_running = false;
-        finishEndpointConnection(Endpoint::Blindbit, false, rust::String("Scanner stopped"),
+        finishEndpointConnection(Endpoint::Blindbit, false,
+                                 rust::String(TR("endpoint-scanner-stopped").toStdString()),
                                  BackendErrorKind::Backend);
         m_estimator->reset();
         emit scannerStateChanged(false);
@@ -268,7 +269,8 @@ auto AccountController::handleNotification(Notification notif) -> void {
         warnSpendRefuted(notif.payload);
         break;
     case NotificationFlag::ElectrumStopped:
-        finishEndpointConnection(Endpoint::Electrum, false, rust::String("Electrum stopped"),
+        finishEndpointConnection(Endpoint::Electrum, false,
+                                 rust::String(TR("endpoint-electrum-stopped").toStdString()),
                                  BackendErrorKind::Electrum);
         m_electrum_connected_count--;
         if (m_electrum_connected_count <= 0) {
@@ -509,7 +511,7 @@ void AccountController::requestEndpointTip(uint64_t req_id, Endpoint endpoint) {
     if (!m_account.has_value() || endpointOperationsBusy() || !isEndpointRunning(endpoint)) {
         ElectrumTipResult result;
         result.is_ok = false;
-        result.error = rust::String("Endpoint is disconnected");
+        result.error = rust::String(TR("endpoint-disconnected").toStdString());
         emit endpointTipReady(req_id, endpoint, result);
         return;
     }
@@ -527,11 +529,11 @@ void AccountController::changeEndpoint(uint64_t req_id, Endpoint endpoint, bool 
         EndpointResult result{};
         result.kind = BackendErrorKind::Other;
         result.is_ok = false;
-        result.error = rust::String("Account or endpoint is not available");
+        result.error = rust::String(TR("endpoint-unavailable").toStdString());
         if (endpointsStopping()) {
-            result.error = rust::String("Account is stopping");
+            result.error = rust::String(TR("account-stopping").toStdString());
         } else if (endpointOperationsBusy()) {
-            result.error = rust::String("Endpoint operation is in progress");
+            result.error = rust::String(TR("endpoint-busy").toStdString());
         }
         emit endpointRequestFinished(req_id, endpoint, result);
         return;

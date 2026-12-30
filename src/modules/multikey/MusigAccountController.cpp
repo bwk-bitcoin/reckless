@@ -35,9 +35,6 @@
 
 namespace {
 
-const char *const NOT_LOADED = "Account not initialized";
-const char *const NO_PSBT = "No transaction in flight";
-
 auto toQString(const rust::String &value) -> QString {
     return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
 }
@@ -323,11 +320,11 @@ auto MusigAccountController::isEndpointRunning(Endpoint endpoint) const -> bool 
 
 auto MusigAccountController::endpointChangeRefusal() const -> QString {
     if (!m_sign_reqs.empty() || m_resetting || m_finalizing || m_broadcast_pending) {
-        return QStringLiteral("Account is unavailable or signing is in progress");
+        return TR("account-signing-busy");
     }
     // The backend choice and the endpoints are saved in the same config file.
     if (m_backend_saving) {
-        return QStringLiteral("The blockchain backend is being saved");
+        return TR("musig-backend-saving");
     }
     return {};
 }
@@ -489,11 +486,11 @@ auto MusigAccountController::roundStatus() const -> MusigRoundStatus {
     status.is_ok = false;
     status.round = MusigRound::NotMusig;
     if (!m_account.has_value()) {
-        status.error = rust::String(NOT_LOADED);
+        status.error = rust::String(TR("account-not-initialized").toStdString());
         return status;
     }
     if (m_psbt_v2_hex.isEmpty()) {
-        status.error = rust::String(NO_PSBT);
+        status.error = rust::String(TR("musig-no-transaction").toStdString());
         return status;
     }
     std::string psbt = m_psbt_v2_hex.toStdString();
@@ -539,7 +536,7 @@ auto MusigAccountController::spendLeaves(const QStringList &outpoints) -> MusigS
     if (!m_account.has_value()) {
         MusigSpendLeaves leaves;
         leaves.is_ok = false;
-        leaves.error = rust::String(NOT_LOADED);
+        leaves.error = rust::String(TR("account-not-initialized").toStdString());
         return leaves;
     }
     rust::Vec<rust::String> list;
@@ -675,7 +672,8 @@ void MusigAccountController::handleNotification(Notification notif) {
         break;
     case NotificationFlag::ElectrumStopped:
         m_electrum_state = ElectrumState::Disconnected;
-        finishEndpointConnection(Endpoint::Electrum, false, rust::String("Electrum stopped"),
+        finishEndpointConnection(Endpoint::Electrum, false,
+                                 rust::String(TR("endpoint-electrum-stopped").toStdString()),
                                  BackendErrorKind::Electrum);
         m_reconnect->lost();
         emit electrumDisconnected();
@@ -1310,7 +1308,7 @@ void MusigAccountController::requestEndpointTip(uint64_t req_id, Endpoint endpoi
         !isEndpointRunning(endpoint)) {
         ElectrumTipResult result;
         result.is_ok = false;
-        result.error = rust::String("Endpoint is disconnected or unsupported");
+        result.error = rust::String(TR("endpoint-disconnected").toStdString());
         emit endpointTipReady(req_id, endpoint, result);
         return;
     }
@@ -1329,11 +1327,11 @@ void MusigAccountController::changeEndpoint(uint64_t req_id, Endpoint endpoint, 
         EndpointResult result{};
         result.kind = BackendErrorKind::Other;
         result.is_ok = false;
-        result.error = rust::String("Account is unavailable or signing is in progress");
+        result.error = rust::String(TR("account-signing-busy").toStdString());
         if (endpointsStopping()) {
-            result.error = rust::String("Account is stopping");
+            result.error = rust::String(TR("account-stopping").toStdString());
         } else if (endpointOperationsBusy()) {
-            result.error = rust::String("Endpoint operation is in progress");
+            result.error = rust::String(TR("endpoint-busy").toStdString());
         }
         emit endpointRequestFinished(req_id, endpoint, result);
         return;
@@ -1598,7 +1596,7 @@ void MusigAccountController::retrySavedPsbts() {
 void MusigAccountController::importSavedPsbt(const QByteArray &text) {
     if (!m_account.has_value()) {
         SavedPsbtImport result{};
-        result.error = rust::String(NOT_LOADED);
+        result.error = rust::String(TR("account-not-initialized").toStdString());
         emit psbtImported(result);
         return;
     }

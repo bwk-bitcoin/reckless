@@ -27,9 +27,10 @@ use crate::{
     app_state::{self, RemovalPhase},
     config::datadir,
     ffi::{
-        PluginCatalog, PluginInstallResult, PluginLibraryResult, PluginMetadata,
+        PluginCatalog, PluginDescription, PluginInstallResult, PluginLibraryResult, PluginMetadata,
         PluginMetadataField, PluginMetadataKind,
     },
+    lang_catalog,
     plugin_admission::{self, Compatibility},
     plugin_bundle::archive::Archive,
     state_crypt::{self, SEALED_EXTENSION},
@@ -58,6 +59,9 @@ const MAX_ENTRIES: usize = 2 + MAX_TRANSLATIONS;
 const MAX_DECODED_BYTES: u64 = MAX_LIBRARY_BYTES as u64 + 16 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = MAX_DECODED_BYTES;
 const MAX_TEXT_BYTES: usize = 4096;
+
+/// The entry of a plugin's own catalogs translating the manifest's description.
+const DESCRIPTION_ID: &str = "plugin-description";
 
 /// One installed plugin, as sealed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -387,48 +391,79 @@ fn read_bundle(path: &Path) -> Result<Bundle, String> {
 /// Every installed plugin's sidecar, as JSON text. A bundle that does not open is
 /// skipped.
 pub fn list() -> Vec<String> {
-    let mut sidecars: Vec<_> = sidecars()
+    let mut sidecars: Vec<_> = installed()
         .into_iter()
-        .map(|sidecar| serde_json::Value::Object(sidecar).to_string())
+        .map(|bundle| serde_json::Value::Object(bundle.sidecar).to_string())
         .collect();
     sidecars.sort();
     sidecars
 }
 
-fn sidecars() -> Vec<serde_json::Map<String, serde_json::Value>> {
+/// Every installed bundle that opens and matches its id, without its library.
+fn installed() -> Vec<Bundle> {
     let dir = datadir().join(PLUGINS_DIR);
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
-    let mut sidecars = Vec::new();
+    let mut bundles = Vec::new();
     for path in entries.flatten().map(|entry| entry.path()) {
         if path.extension().and_then(|e| e.to_str()) != Some(SEALED_EXTENSION) {
             continue;
         }
         match read_bundle(&path) {
-            Ok(bundle) => {
+            Ok(mut bundle) => {
+                bundle.library.clear();
+                bundle.library.shrink_to_fit();
                 // A bundle under another id's name is not that plugin.
                 let id = sidecar_id(&bundle.sidecar).unwrap_or_default();
                 if bundle_path(&id).ok().as_deref() != Some(path.as_path()) {
                     log::error!("plugin bundle {} does not match its id", path.display());
                     continue;
                 }
-                sidecars.push(bundle.sidecar);
+                bundles.push(bundle);
             }
             Err(e) => log::error!("plugin bundle: {e}"),
         }
     }
-    sidecars
+    bundles
+}
+
+/// The descriptions the plugin's own catalogs give, plain text only.
+fn descriptions(catalogs: &BTreeMap<String, String>) -> Vec<PluginDescription> {
+    let mut descriptions = Vec::new();
+    for (name, text) in catalogs {
+        let locale = name
+            .strip_prefix(CATALOG_PREFIX)
+            .and_then(|name| name.strip_suffix(CATALOG_SUFFIX));
+        let Some(locale) = locale else {
+            continue;
+        };
+        let description = lang_catalog::parse(text).and_then(|mut messages| {
+            match messages.remove(DESCRIPTION_ID) {
+                Some(text) => lang_catalog::check_plain(&text).map(|()| Some(text)),
+                None => Ok(None),
+            }
+        });
+        match description {
+            Ok(Some(text)) => descriptions.push(PluginDescription {
+                locale: locale.to_string(),
+                text,
+            }),
+            Ok(None) => {}
+            Err(e) => log::error!("plugin description in {name}: {e}"),
+        }
+    }
+    descriptions
 }
 
 pub fn plugin_metadata() -> Vec<PluginMetadata> {
     let mut result = Vec::new();
-    for sidecar in sidecars() {
-        let Some(id) = sidecar_id(&sidecar) else {
+    for bundle in installed() {
+        let Some(id) = sidecar_id(&bundle.sidecar) else {
             continue;
         };
         let mut fields = Vec::new();
-        for (key, value) in sidecar {
+        for (key, value) in bundle.sidecar {
             if key == "id" {
                 continue;
             }
@@ -463,7 +498,11 @@ pub fn plugin_metadata() -> Vec<PluginMetadata> {
             }
             fields.push(field);
         }
-        result.push(PluginMetadata { id, fields });
+        result.push(PluginMetadata {
+            id,
+            fields,
+            descriptions: descriptions(&bundle.catalogs),
+        });
     }
     result.sort_by(|a, b| a.id.cmp(&b.id));
     result

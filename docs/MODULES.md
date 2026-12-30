@@ -2182,6 +2182,9 @@ Modules reuse Reckless's existing `.lang` translation system (see
   plugin's `TR("send-title")` becomes `"<id>.send-title"` internally and cannot
   collide with host or sibling-plugin keys. Authors write **unprefixed** keys and
   `.lang` files exactly as in mainline.
+- **Description.** The plugin list shows the manifest's `description`. A catalog can
+  translate it with the entry `plugin-description`: one line of plain text, no `<`, `>`
+  or `&`. A language without it shows the manifest's text.
 - **Macro.** The SDK provides a plugin-side `TR(...)` that injects the id prefix;
   call sites read identically to host code.
 

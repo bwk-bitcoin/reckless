@@ -2,6 +2,7 @@
 
 #include "account/RequestId.h"
 #include "host/PluginGuard.h"
+#include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 
 #include <QDebug>
@@ -51,8 +52,6 @@ auto chainView(const backend::IBlockchain &chain, quint32 gap_limit) -> ChainVie
     return view;
 }
 
-const QString CHAIN_CHANGED = QStringLiteral("The blockchain backend changed");
-
 } // namespace
 
 MusigServices::MusigServices(const QString &account, MusigAccountController *controller)
@@ -100,12 +99,12 @@ void MusigServices::attachChain(backend::IBlockchain *chain, quint32 gap_limit) 
     auto reveals = std::move(m_reveals);
     m_reveals.clear();
     for (const auto &reveal : reveals) {
-        emit failed(reveal.token, CHAIN_CHANGED);
+        emit failed(reveal.token, TR("musig-backend-changed"));
     }
     auto changeReveals = std::move(m_change_reveals);
     m_change_reveals.clear();
     for (const auto &done : changeReveals) {
-        done(CHAIN_CHANGED);
+        done(TR("musig-backend-changed"));
     }
     m_chain = chain;
     m_gap_limit = gap_limit;
@@ -146,7 +145,7 @@ void MusigServices::feedChain() {
 void MusigServices::revealChange(quint32 descriptor, quint32 keychain, quint32 index,
                                  const std::function<void(const QString &error)> &done) {
     if (m_chain == nullptr) {
-        done(QStringLiteral("The account syncs from no blockchain backend plugin"));
+        done(TR("musig-no-backend-plugin"));
         return;
     }
     auto request = account::nextRequestId();

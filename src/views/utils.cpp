@@ -1,9 +1,9 @@
 #include "utils.h"
 #include "catalog/containers/Card.h"
 #include "catalog/display/Label.h"
+#include "i18n/Tr.h"
 #include "views/BackendErrors.h"
 #include "views/DashboardLayout.h"
-#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLocale>
 #include <QVBoxLayout>
@@ -53,30 +53,29 @@ auto shortenOutpoint(const QString &outpoint) -> QString {
 
 auto coinsCount(uint64_t count) -> QString {
     auto coinsStr = QLocale().toString(static_cast<qulonglong>(count));
-    return QCoreApplication::translate("view::utils", "%1 coins").arg(coinsStr);
+    return TR("coins-count").arg(coinsStr);
 }
 
 auto mapBackendErrorSummary(BackendErrorKind kind) -> QString {
     switch (kind) {
     case BackendErrorKind::InputConflict:
-        return QCoreApplication::translate("view::utils", "Transaction input conflict detected.");
+        return TR("backend-error-input-conflict");
     case BackendErrorKind::AddressReuse:
-        return QCoreApplication::translate("view::utils", "Address reuse detected.");
+        return TR("backend-error-address-reuse");
     case BackendErrorKind::Network:
-        return QCoreApplication::translate("view::utils",
-                                           "Network connection failed. Check endpoint settings.");
+        return TR("backend-error-network");
     case BackendErrorKind::Electrum:
-        return QCoreApplication::translate("view::utils", "Electrum connection failed.");
+        return TR("backend-error-electrum");
     case BackendErrorKind::Backend:
-        return QCoreApplication::translate("view::utils", "Backend request failed.");
+        return TR("backend-error-backend");
     case BackendErrorKind::Signing:
-        return QCoreApplication::translate("view::utils", "Failed to sign transaction.");
+        return TR("backend-error-signing");
     case BackendErrorKind::Broadcast:
-        return QCoreApplication::translate("view::utils", "Failed to broadcast transaction.");
+        return TR("backend-error-broadcast");
     case BackendErrorKind::Refuted:
-        return QCoreApplication::translate("view::utils", "The server gave false data.");
+        return TR("backend-error-refuted");
     default:
-        return QCoreApplication::translate("view::utils", "Operation failed.");
+        return TR("backend-error-other");
     }
 }
 
@@ -85,5 +84,5 @@ auto operationFailedSummary() -> QString {
 }
 
 auto formatBackendErrorDetails(const QString &raw_error) -> QString {
-    return QCoreApplication::translate("view::utils", "Details: %1").arg(raw_error.trimmed());
+    return TR("backend-error-details").arg(raw_error.trimmed());
 }

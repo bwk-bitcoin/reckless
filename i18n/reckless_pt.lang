@@ -2,6 +2,47 @@
 # Format: id => "English" => "Translation"
 # Use \n for line breaks
 
+account-busy => "Account is busy or closed" => "A conta está ocupada ou fechada"
+account-closed => "The account is closed" => "A conta está fechada"
+account-deletion-invalid
+=> "Invalid or pending account deletion"
+=> "Exclusão de conta inválida ou pendente";;
+account-deletion-pending
+=> "Account deletion is already pending"
+=> "A exclusão da conta já está pendente";;
+account-deletion-unknown
+=> "Unknown module/account identity"
+=> "Identidade de módulo ou conta desconhecida";;
+account-network-fixed
+=> "The network of this account cannot change"
+=> "A rede desta conta não pode mudar";;
+account-network-unsupported
+=> "No account is made on that network"
+=> "Nenhuma conta pode ser criada nessa rede";;
+account-no-backup => "This account has no backup" => "Esta conta não tem backup"
+account-no-operation
+=> "This account provides no '%1' operation"
+=> "Esta conta não oferece a operação “%1”";;
+account-none-open
+=> "No account is open here for '%1'"
+=> "Nenhuma conta está aberta aqui para “%1”";;
+account-not-initialized => "Account not initialized" => "Conta não inicializada"
+account-reads-no-backup
+=> "This account reads no backup"
+=> "Esta conta não lê nenhum backup";;
+account-rescan-unsupported
+=> "Rescanning is not supported by this account"
+=> "Esta conta não permite reescanear";;
+account-restore-over-open
+=> "An open account is not restored over: restore the backup from the account list"
+=> "Uma conta aberta não é substituída por uma restauração: restaure o backup pela lista de contas";;
+account-reveal-unsupported
+=> "Revealing is not supported by this account"
+=> "Esta conta não permite revelar endereços";;
+account-signing-busy
+=> "Account is unavailable or signing is in progress"
+=> "A conta está indisponível ou há uma assinatura em andamento";;
+account-stopping => "Account is stopping" => "A conta está sendo encerrada"
 account-type-choice-title => "Account Type · %1" => "Tipo de conta · %1"
 account-type-create => "Create" => "Criar"
 account-type-create-sub
@@ -12,8 +53,36 @@ account-type-restore-sub
 => "Bring back an account from its backup file."
 => "Recupere uma conta do arquivo de backup dela.";;
 account-type-title => "Account Type" => "Tipo de conta"
+account-unavailable => "Account is not available" => "A conta não está disponível"
+account-unsupported
+=> "Not supported by this account"
+=> "Não compatível com esta conta";;
 amount-cycle => "Show as BTC / %1 / hidden" => "Mostrar em BTC / %1 / oculto"
 amount-cycle-no-fiat => "Show as BTC / hidden" => "Mostrar em BTC / oculto"
+backend-error-address-reuse
+=> "Address reuse detected."
+=> "Reutilização de endereço detectada.";;
+backend-error-backend => "Backend request failed." => "Falha no pedido ao servidor."
+backend-error-broadcast
+=> "Failed to broadcast transaction."
+=> "Falha ao transmitir a transação.";;
+backend-error-details => "Details: %1" => "Detalhes: %1"
+backend-error-electrum
+=> "Electrum connection failed."
+=> "Falha na conexão com o Electrum.";;
+backend-error-input-conflict
+=> "Transaction input conflict detected."
+=> "Conflito de entradas da transação detectado.";;
+backend-error-network
+=> "Network connection failed. Check endpoint settings."
+=> "Falha na conexão de rede. Verifique as configurações do servidor.";;
+backend-error-other => "Operation failed." => "A operação falhou."
+backend-error-refuted
+=> "The server gave false data."
+=> "O servidor deu dados falsos.";;
+backend-error-signing
+=> "Failed to sign transaction."
+=> "Falha ao assinar a transação.";;
 backup-encrypting => "Encrypting the backup" => "Criptografando o backup"
 backup-encrypting-sub => "This takes a moment." => "Isso leva um momento."
 backup-excluded
@@ -40,6 +109,9 @@ backup-includes-tip
 backup-kind-segwit => "Segwit" => "Segwit"
 backup-kind-taproot => "Taproot" => "Taproot"
 backup-malformed => "This backup is damaged: %1" => "Este backup está danificado: %1"
+backup-other-kind
+=> "This backup is of another kind of account"
+=> "Este backup é de outro tipo de conta";;
 backup-requires-key
 => "The account's signing key, in Keys: the backup holds no secret"
 => "A chave de assinatura da conta, em Chaves: o backup não contém nenhum segredo";;
@@ -174,6 +246,7 @@ btn-unlock => "Unlock" => "Desbloquear"
 btn-unregister-from-device
 => "Unregister from Device"
 => "Cancelar registro no dispositivo";;
+coins-count => "%1 coins" => "%1 moedas"
 coins-date => "Date" => "Data"
 coins-height => "Height" => "Altura"
 coins-label => "Label" => "Rótulo"
@@ -200,6 +273,7 @@ common-testing => "Testing…" => "Testando…"
 common-yes => "Yes" => "Sim"
 confirm-send-broadcasting => "Broadcasting…" => "Transmitindo…"
 confirm-send-failed => "Broadcast Failed\n\n%1" => "Falha na transmissão\n\n%1"
+connection-unknown => "Unknown connection '%1'" => "Conexão “%1” desconhecida"
 create-account-backend-network
 => "The server runs on %1, not %2."
 => "O servidor funciona em %1, não em %2.";;
@@ -255,6 +329,21 @@ electrum-gave-up-message
 => "A conexão com %1 caiu %2 vezes no último minuto, então o Reckless parou de se reconectar. Verifique o servidor e conecte novamente pela barra de status ou pelas Configurações.";;
 electrum-gave-up-title => "Electrum Disconnected" => "Electrum desconectado"
 electrum-the-server => "the server" => "o servidor"
+endpoint-busy
+=> "An endpoint operation is in progress"
+=> "Uma operação do servidor está em andamento";;
+endpoint-disconnected
+=> "Endpoint is disconnected or unsupported"
+=> "O servidor está desconectado ou não é compatível";;
+endpoint-electrum-stopped => "Electrum stopped" => "Electrum parado"
+endpoint-no-capabilities
+=> "Endpoint '%1' reports no capabilities"
+=> "O servidor “%1” não informa nenhuma capacidade";;
+endpoint-scanner-stopped => "Scanner stopped" => "Scanner parado"
+endpoint-unavailable
+=> "Endpoint is unavailable or unsupported"
+=> "O servidor está indisponível ou não é compatível";;
+endpoint-unknown => "Unknown endpoint '%1'" => "Servidor “%1” desconhecido"
 fee-default => "Default" => "Padrão"
 fee-fast => "Fast" => "Rápida"
 fee-low => "Low" => "Baixa"
@@ -971,6 +1060,9 @@ musig-account-type => "Multikey Wallet" => "Carteira multichave"
 musig-backend-busy
 => "The blockchain backend cannot change while the account signs, broadcasts or changes its server."
 => "O backend da blockchain não pode mudar enquanto a conta assina, transmite ou troca de servidor.";;
+musig-backend-changed
+=> "The blockchain backend changed"
+=> "O backend da blockchain mudou";;
 musig-backend-electrum => "Electrum (built-in)" => "Electrum (integrado)"
 musig-backend-missing
 => "The blockchain backend %1 is not installed. Install it, or choose another backend."
@@ -981,6 +1073,9 @@ musig-backend-no-electrum
 musig-backend-save-failed
 => "Could not save the blockchain backend"
 => "Não foi possível salvar o backend da blockchain";;
+musig-backend-saving
+=> "The blockchain backend is being saved"
+=> "O backend da blockchain está sendo salvo";;
 musig-count-block => "1 block" => "1 bloco"
 musig-count-blocks => "%1 blocks" => "%1 blocos"
 musig-count-day => "1 day" => "1 dia"
@@ -1108,6 +1203,12 @@ musig-menu-psbt => "PSBT" => "PSBT"
 musig-menu-receive => "Receive" => "Receber"
 musig-menu-send => "Send" => "Enviar"
 musig-menu-settings => "Settings" => "Configurações"
+musig-no-backend-plugin
+=> "The account syncs from no blockchain backend plugin"
+=> "A conta não sincroniza por nenhum plugin de backend da blockchain";;
+musig-no-transaction
+=> "No transaction in flight"
+=> "Nenhuma transação em andamento";;
 musig-path-all => "All %1" => "Todas (%1)"
 musig-path-fingerprint => "Fingerprint" => "Impressão digital"
 musig-path-key => "Key" => "Chave"
@@ -1729,6 +1830,9 @@ settings-placeholder-blindbit
 settings-placeholder-electrum
 => "host:port (e.g. 127.0.0.1:50001)"
 => "host:porta (ex. 127.0.0.1:50001)";;
+settings-plugin-activation-failed
+=> "Plugin activation failed"
+=> "Falha na ativação do plugin";;
 settings-plugin-add-failed
 => "Could not add the plugin"
 => "Não foi possível adicionar o plugin";;
@@ -1741,37 +1845,67 @@ settings-plugin-bookkeeping-pending
 settings-plugin-bundle-pending
 => "Private data was removed. Installed bundle cleanup is pending. Use Remove to retry."
 => "Os dados privados foram removidos. A limpeza do pacote instalado está pendente. Use Remover para tentar novamente.";;
+settings-plugin-deletion-pending
+=> "Wait for pending account deletion before retrying"
+=> "Aguarde a exclusão pendente da conta antes de tentar novamente";;
 settings-plugin-disabled
 => "%1 was disabled. Its saved data was kept."
 => "%1 foi desativado. Seus dados salvos foram mantidos.";;
 settings-plugin-drop
 => "Drop a plugin ZIP bundle on this window to add it. Any filename or extension is accepted; loose libraries, JSON files and folders are not. Built-in modules are not listed here."
 => "Solte um pacote ZIP de plugin nesta janela para adicioná-lo. Qualquer nome de arquivo ou extensão é aceito; bibliotecas soltas, arquivos JSON e pastas não. Os módulos integrados não são listados aqui.";;
+settings-plugin-external-only
+=> "Only external plugins can be removed or disabled"
+=> "Somente plugins externos podem ser removidos ou desativados";;
+settings-plugin-id-mismatch
+=> "plugin library claims the id '%1'"
+=> "a biblioteca do plugin declara o id “%1”";;
 settings-plugin-manager => "Plugin Manager" => "Gerenciador de plugins"
+settings-plugin-modules-pending
+=> "Waiting for remaining module shutdowns before retry."
+=> "Aguardando o encerramento dos módulos restantes antes de tentar novamente.";;
 settings-plugin-not-reckless
 => "This library is not a Reckless plugin."
 => "Esta biblioteca não é um plugin do Reckless.";;
 settings-plugin-removal-interrupted
 => "Removal was interrupted. Private data may already be cleared. Use Remove to finish cleanup."
 => "A remoção foi interrompida. Os dados privados talvez já tenham sido apagados. Use Remover para concluir a limpeza.";;
+settings-plugin-removal-pending
+=> "Removal is pending; retry Remove to finish cleanup"
+=> "Remoção pendente; use Remover novamente para concluir a limpeza";;
+settings-plugin-removal-unknown
+=> "Unknown removal phase; plugin remains unavailable"
+=> "Fase de remoção desconhecida; o plugin continua indisponível";;
 settings-plugin-removed
 => "%1 was removed with its saved state and accounts."
 => "%1 foi removido com seu estado salvo e suas contas.";;
 settings-plugin-removing
 => "Removing %1. Waiting for shutdown and private-data cleanup."
 => "Removendo %1. Aguardando o encerramento e a limpeza dos dados privados.";;
+settings-plugin-shutdown-failed
+=> "Shutdown failed; plugin remains disabled and loaded: %1"
+=> "Falha no encerramento; o plugin continua desativado e carregado: %1";;
 settings-plugin-state-read-failed
 => "Could not read pending plugin removals"
 => "Não foi possível ler as remoções de plugins pendentes";;
 settings-plugin-state-read-failed-text
 => "Plugin controls are unavailable until application state can be read. Unlock or restore access, then try again. Known removal records have been kept. %1"
 => "Os controles dos plugins ficam indisponíveis até que o estado do aplicativo possa ser lido. Desbloqueie ou restaure o acesso e tente novamente. Os registros de remoção conhecidos foram mantidos. %1";;
+settings-plugin-state-waiting
+=> "Reading plugin state is still waiting for storage. Known records were kept. Retry after storage becomes available."
+=> "A leitura do estado dos plugins ainda aguarda o armazenamento. Os registros conhecidos foram mantidos. Tente novamente quando o armazenamento estiver disponível.";;
 settings-plugin-stop-failed
 => "Plugin shutdown or removal failed"
 => "Falha no encerramento ou na remoção do plugin";;
 settings-plugin-stop-interrupted
 => "Removal stopped before private cleanup. Use Remove to finish shutdown and deletion."
 => "A remoção parou antes da limpeza dos dados privados. Use Remover para concluir o encerramento e a exclusão.";;
+settings-plugin-stop-not-saved
+=> "Could not persist disabled/removal state; library and data retained. Plugin is unavailable in this session; retry. Restart state is not guaranteed: %1"
+=> "Não foi possível salvar o estado de desativação ou remoção; a biblioteca e os dados foram mantidos. O plugin está indisponível nesta sessão; tente novamente. O estado após reiniciar não é garantido: %1";;
+settings-plugin-stop-pending
+=> "Plugin shutdown is already pending"
+=> "O encerramento do plugin já está pendente";;
 settings-plugin-stopping
 => "Unavailable during shutdown or removal. After an error, use Remove to retry cleanup."
 => "Indisponível durante o encerramento ou a remoção. Após um erro, use Remover para repetir a limpeza.";;
@@ -1908,7 +2042,9 @@ time-ago-years => "%1 years ago" => "há %1 anos"
 time-ago-years-one => "1 year ago" => "há 1 ano"
 tx-confirmations => "%1 confirmations" => "%1 confirmações"
 tx-confirmations-one => "1 confirmation" => "1 confirmação"
+tx-details-account-change => "Account change" => "Variação da conta"
 tx-details-change => "Change" => "Troco"
+tx-details-debited => "Debited" => "Debitado"
 tx-details-failed
 => "Could not load the transaction"
 => "Não foi possível carregar a transação";;
@@ -1917,6 +2053,9 @@ tx-details-fees => "Fees" => "Taxas"
 tx-details-inputs => "Inputs" => "Entradas"
 tx-details-loading => "Loading transaction…" => "Carregando a transação…"
 tx-details-moved => "Moved" => "Movido"
+tx-details-not-fetched
+=> "The transaction is not fetched yet"
+=> "A transação ainda não foi obtida";;
 tx-details-output-total => "Output total" => "Total das saídas"
 tx-details-outputs => "Outputs" => "Saídas"
 tx-details-received => "Received" => "Recebido"
@@ -1925,6 +2064,7 @@ tx-details-size => "Size" => "Tamanho"
 tx-details-status => "Status" => "Status"
 tx-details-title => "Transaction" => "Transação"
 tx-details-total => "Total" => "Total"
+tx-details-total-fees => "Transaction fees" => "Taxas de transação"
 tx-details-txid => "Transaction ID" => "ID da transação"
 tx-details-version => "Version" => "Versão"
 tx-details-version-lock => "%1 · lock %2" => "%1 · bloqueio %2"

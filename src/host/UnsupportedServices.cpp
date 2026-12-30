@@ -1,5 +1,6 @@
 #include "host/UnsupportedServices.h"
 
+#include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -16,7 +17,7 @@ namespace host {
 namespace {
 
 auto unsupportedMessage() -> QString {
-    return QStringLiteral("Not supported by this account");
+    return TR("account-unsupported");
 }
 
 // Answers both extension requests with error(), for every unsupported service.

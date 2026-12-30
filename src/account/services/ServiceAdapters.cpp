@@ -4,6 +4,7 @@
 #include "account/RequestId.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
+#include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -27,7 +28,7 @@ namespace account {
 namespace {
 
 auto closed() -> QString {
-    return QStringLiteral("The account is closed");
+    return TR("account-closed");
 }
 
 // What every adapter shares: the context, the requests waiting for it, and the
@@ -86,7 +87,7 @@ protected:
     }
 
     static auto unknownOperation(const QString &operation) -> QString {
-        return QStringLiteral("This account provides no '%1' operation").arg(operation);
+        return TR("account-no-operation").arg(operation);
     }
 
 private:
@@ -195,8 +196,7 @@ public:
                  [[maybe_unused]] QStringList xpubs, [[maybe_unused]] QByteArray mnemonic,
                  [[maybe_unused]] QString name,
                  [[maybe_unused]] backend::Network network) override {
-        emit error(request_id, QStringLiteral("An open account is not restored over: restore "
-                                              "the backup from the account list"));
+        emit error(request_id, TR("account-restore-over-open"));
     }
 
 public slots:
@@ -321,7 +321,7 @@ public:
                  QByteArray mnemonic, QString name, backend::Network network) override {
         auto rustNetwork = services::toRustNetwork(network);
         if (!rustNetwork.has_value()) {
-            emit error(request_id, QStringLiteral("No account is made on that network"));
+            emit error(request_id, TR("account-network-unsupported"));
             return;
         }
         auto restored = std::make_shared<BackupRestore>();
@@ -353,8 +353,7 @@ public slots:
         }
         // Read as any backup, then held to this module's kind.
         if (services::toQString(contents.plugin_id) != m_plugin_id) {
-            emit error(inspection.request,
-                       QStringLiteral("This backup is of another kind of account"));
+            emit error(inspection.request, TR("backup-other-kind"));
             return;
         }
         emit backupInspected(inspection.request, services::toBackupInfo(contents));
@@ -381,7 +380,7 @@ protected:
     }
 
     static auto noAccount(const QString &operation) -> QString {
-        return QStringLiteral("No account is open here for '%1'").arg(operation);
+        return TR("account-none-open").arg(operation);
     }
 
 private:
@@ -479,7 +478,7 @@ public:
 
     void rescan(backend::RequestId request_id,
                 [[maybe_unused]] std::optional<quint64> from_height) override {
-        emit error(request_id, QStringLiteral("Rescanning is not supported by this account"));
+        emit error(request_id, TR("account-rescan-unsupported"));
     }
 
     void setConnected(backend::RequestId request_id, QString connection_id,
@@ -517,7 +516,7 @@ public:
 
     void reveal(backend::RequestId request_id, [[maybe_unused]] quint32 descriptor,
                 [[maybe_unused]] quint32 keychain, [[maybe_unused]] quint32 index) override {
-        emit error(request_id, QStringLiteral("Revealing is not supported by this account"));
+        emit error(request_id, TR("account-reveal-unsupported"));
     }
 
     // extension::TRANSACTION_EXTRAS, answered at once from the fetched details.
@@ -529,7 +528,7 @@ public:
         auto extras =
             context() == nullptr ? std::nullopt : context()->transactionExtras(payload.toString());
         if (!extras.has_value()) {
-            emit error(request_id, QStringLiteral("The transaction is not fetched yet"));
+            emit error(request_id, TR("tx-details-not-fetched"));
             return;
         }
         emit valueResult(request_id, *extras);

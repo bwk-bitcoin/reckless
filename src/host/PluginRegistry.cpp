@@ -169,9 +169,7 @@ void PluginRegistry::onPluginStateReadDeadline() {
         return;
     }
     ++m_state_revision;
-    m_removal_read_error = QStringLiteral(
-        "Reading plugin state is still waiting for storage. Known records were kept. "
-        "Retry after storage becomes available.");
+    m_removal_read_error = TR("settings-plugin-state-waiting");
     emit pluginStateChanged();
 }
 
@@ -317,6 +315,11 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
         record.name = meta.value(QStringLiteral("name")).trimmed();
         record.version = meta.value(QStringLiteral("version")).trimmed();
         record.meta = meta;
+        record.descriptions.clear();
+        for (const auto &description : bundle.descriptions) {
+            record.descriptions.insert(QString::fromStdString(std::string(description.locale)),
+                                       QString::fromStdString(std::string(description.text)));
+        }
         record.discovered = true;
 
         if (record.plugin == nullptr) {
@@ -565,13 +568,11 @@ void PluginRegistry::deleteInstance(IModule *module, const QString &instance_id)
     }
     if (!caller(module).has_value() || !owns || isCreatorInstanceId(instance_id) ||
         instance_id.isEmpty()) {
-        emit accountDeletionFinished(module, instance_id,
-                                     QStringLiteral("Unknown module/account identity"));
+        emit accountDeletionFinished(module, instance_id, TR("account-deletion-unknown"));
         return;
     }
     if (m_pending_deletions.value(module).values().contains(instance_id)) {
-        emit accountDeletionFinished(module, instance_id,
-                                     QStringLiteral("Account deletion is already pending"));
+        emit accountDeletionFinished(module, instance_id, TR("account-deletion-pending"));
         return;
     }
     if (++m_delete_req_id == 0) {
@@ -721,7 +722,7 @@ void PluginRegistry::finishPluginEnable(const PluginStateJob &job) {
             m_records[id].enabled = false;
             error = m_records.value(id).load_error;
             if (error.isEmpty()) {
-                error = QStringLiteral("Plugin activation failed");
+                error = TR("settings-plugin-activation-failed");
                 m_records[id].load_error = error;
             }
         }
@@ -771,6 +772,13 @@ auto PluginRegistry::pluginDescription(const QString &plugin_id) const -> QStrin
     auto recordIt = m_records.find(plugin_id);
     if (recordIt == m_records.end()) {
         return {};
+    }
+    // Its own catalogs in the app's language, else the manifest.
+    const auto locale = i18n::I18nManager::get()->selectedLocale();
+    for (const auto &candidate : {locale, locale.section('_', 0, 0)}) {
+        if (auto text = recordIt->descriptions.value(candidate); !text.isEmpty()) {
+            return text;
+        }
     }
     // The sidecar describes an external plugin; a builtin describes itself.
     QString description = recordIt->meta.value(QStringLiteral("description")).trimmed();
@@ -1064,7 +1072,7 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
     // before module activation, so it never acts as that plugin through the host.
     if (QString claimedId = pluginId(plugin); claimedId != plugin_id) {
         qWarning() << "Plugin claims another id:" << plugin_id << claimedId;
-        record.load_error = QStringLiteral("plugin library claims the id '%1'").arg(claimedId);
+        record.load_error = TR("settings-plugin-id-mismatch").arg(claimedId);
         delete record.library;
         record.library = nullptr;
         return false;
@@ -1144,8 +1152,7 @@ auto PluginRegistry::pluginStopError(const QString &plugin_id) const -> QString 
         }
         return stop->pending.isEmpty()
                    ? stop->error
-                   : stop->error +
-                         QStringLiteral("\nWaiting for remaining module shutdowns before retry.");
+                   : stop->error + QLatin1Char('\n') + TR("settings-plugin-modules-pending");
     }
     auto phase = m_records.value(plugin_id).removal_phase;
     if (!phase.has_value()) {
@@ -1161,7 +1168,7 @@ auto PluginRegistry::pluginStopError(const QString &plugin_id) const -> QString 
     case PluginRemovalPhase::Bookkeeping:
         return TR("settings-plugin-bookkeeping-pending");
     }
-    return QStringLiteral("Unknown removal phase; plugin remains unavailable");
+    return TR("settings-plugin-removal-unknown");
 }
 
 void PluginRegistry::removePlugin(const QString &plugin_id) {
@@ -1180,26 +1187,21 @@ void PluginRegistry::startPluginStop(const QString &plugin_id, bool remove) {
     QPointer<PluginRegistry> alive(this);
     auto record = m_records.constFind(plugin_id);
     if (record == m_records.constEnd() || !record->external || record->builtin) {
-        emit pluginStopFinished(plugin_id, false,
-                                QStringLiteral("Only external plugins can be removed or disabled"));
+        emit pluginStopFinished(plugin_id, false, TR("settings-plugin-external-only"));
         return;
     }
     if (record->removal_phase.has_value() && !remove) {
-        emit pluginStopFinished(
-            plugin_id, false, QStringLiteral("Removal is pending; retry Remove to finish cleanup"));
+        emit pluginStopFinished(plugin_id, false, TR("settings-plugin-removal-pending"));
         return;
     }
     if (pluginStopPending(plugin_id)) {
-        emit pluginStopFinished(plugin_id, false,
-                                QStringLiteral("Plugin shutdown is already pending"));
+        emit pluginStopFinished(plugin_id, false, TR("settings-plugin-stop-pending"));
         return;
     }
     auto modules = record->modules;
     for (auto *module : modules) {
         if (m_pending_deletions.contains(module)) {
-            emit pluginStopFinished(
-                plugin_id, false,
-                QStringLiteral("Wait for pending account deletion before retrying"));
+            emit pluginStopFinished(plugin_id, false, TR("settings-plugin-deletion-pending"));
             return;
         }
     }
@@ -1247,11 +1249,7 @@ void PluginRegistry::onPluginStopPrepared(const QString &plugin_id, const QStrin
     stop.checkpoint = error.isEmpty() ? StopCheckpoint::Saved : StopCheckpoint::Failed;
     if (!error.isEmpty()) {
         m_records[plugin_id].enabled = false;
-        auto failure =
-            QStringLiteral(
-                "Could not persist disabled/removal state; library and data retained. Plugin is "
-                "unavailable in this session; retry. Restart state is not guaranteed: %1")
-                .arg(error);
+        auto failure = TR("settings-plugin-stop-not-saved").arg(error);
         stop.error = stop.error.isEmpty() ? failure : failure + QLatin1Char('\n') + stop.error;
         failure = stop.error;
         emit enabledPluginsChanged();
@@ -1317,11 +1315,8 @@ void PluginRegistry::onModuleShutdownFinished(ReqId req_id, const QString &error
             continue;
         }
         if (!error.isEmpty()) {
-            it->error =
-                it->error.isEmpty()
-                    ? QStringLiteral("Shutdown failed; plugin remains disabled and loaded: %1")
-                          .arg(error)
-                    : it->error + QLatin1Char('\n') + error;
+            it->error = it->error.isEmpty() ? TR("settings-plugin-shutdown-failed").arg(error)
+                                            : it->error + QLatin1Char('\n') + error;
             it->phase = StopPhase::Failed;
             emit pluginStopFinished(it.key(), false, it->error);
         } else if (it->phase == StopPhase::Failed) {
@@ -1447,8 +1442,7 @@ void PluginRegistry::advancePluginStops() {
         }
         if (!stop.error.isEmpty()) {
             stop.phase = StopPhase::Failed;
-            stop.error = QStringLiteral("Shutdown failed; plugin remains disabled and loaded: %1")
-                             .arg(stop.error);
+            stop.error = TR("settings-plugin-shutdown-failed").arg(stop.error);
             emit pluginStopFinished(id, false, stop.error);
             continue;
         }

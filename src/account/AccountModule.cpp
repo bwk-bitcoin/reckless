@@ -2,6 +2,7 @@
 
 #include "account/services/ServiceAdapters.h"
 #include "account/services/ServiceContext.h"
+#include "i18n/Tr.h"
 #include "interfaces/host.h"
 #include "modules/shared/AccountLifecycle.h"
 
@@ -127,7 +128,7 @@ void AccountModule::releaseService(backend::IService *service) {
 
 void AccountModule::deleteAccount(ReqId req_id, const QString &id) {
     if (req_id == 0 || id.isEmpty() || m_pending.contains(id)) {
-        emit accountDeleted(req_id, id, QStringLiteral("Invalid or pending account deletion"));
+        emit accountDeleted(req_id, id, TR("account-deletion-invalid"));
         return;
     }
     m_pending.insert(id, {.req_id = req_id});

@@ -2,6 +2,7 @@
 
 #include "account/services/ControllerServices.h"
 #include "account/services/Conversions.h"
+#include "i18n/Tr.h"
 
 #include <QByteArray>
 #include <QDebug>
@@ -184,7 +185,7 @@ protected:
     }
 
     static auto busy() -> QString {
-        return QStringLiteral("Account is busy or closed");
+        return TR("account-busy");
     }
 
     // The snapshot is taken and converted on a worker the controller waits for before it

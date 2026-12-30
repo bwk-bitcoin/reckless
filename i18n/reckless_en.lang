@@ -1981,3 +1981,69 @@ flow-sd-round-sign
 
 settings-plugin-threw
 => "The plugin failed: %1";;
+backend-error-input-conflict => "Transaction input conflict detected."
+backend-error-address-reuse => "Address reuse detected."
+backend-error-electrum => "Electrum connection failed."
+backend-error-backend => "Backend request failed."
+backend-error-signing => "Failed to sign transaction."
+backend-error-broadcast => "Failed to broadcast transaction."
+backend-error-refuted => "The server gave false data."
+backend-error-other => "Operation failed."
+backend-error-details => "Details: %1"
+coins-count => "%1 coins"
+backend-error-network => "Network connection failed. Check endpoint settings."
+tx-details-debited => "Debited"
+tx-details-account-change => "Account change"
+tx-details-total-fees => "Transaction fees"
+account-closed => "The account is closed"
+account-no-operation => "This account provides no '%1' operation"
+account-restore-over-open
+=> "An open account is not restored over: restore the backup from the account list";;
+account-network-unsupported => "No account is made on that network"
+backup-other-kind => "This backup is of another kind of account"
+account-none-open => "No account is open here for '%1'"
+account-rescan-unsupported => "Rescanning is not supported by this account"
+account-reveal-unsupported => "Revealing is not supported by this account"
+tx-details-not-fetched => "The transaction is not fetched yet"
+account-no-backup => "This account has no backup"
+account-reads-no-backup => "This account reads no backup"
+account-busy => "Account is busy or closed"
+account-unavailable => "Account is not available"
+endpoint-busy => "An endpoint operation is in progress"
+connection-unknown => "Unknown connection '%1'"
+endpoint-unknown => "Unknown endpoint '%1'"
+account-network-fixed => "The network of this account cannot change"
+endpoint-no-capabilities => "Endpoint '%1' reports no capabilities"
+account-unsupported => "Not supported by this account"
+account-deletion-invalid => "Invalid or pending account deletion"
+account-not-initialized => "Account not initialized"
+musig-no-transaction => "No transaction in flight"
+account-signing-busy => "Account is unavailable or signing is in progress"
+musig-backend-saving => "The blockchain backend is being saved"
+endpoint-electrum-stopped => "Electrum stopped"
+endpoint-disconnected => "Endpoint is disconnected or unsupported"
+account-stopping => "Account is stopping"
+endpoint-unavailable => "Endpoint is unavailable or unsupported"
+endpoint-scanner-stopped => "Scanner stopped"
+musig-backend-changed => "The blockchain backend changed"
+musig-no-backend-plugin => "The account syncs from no blockchain backend plugin"
+settings-plugin-state-waiting
+=> "Reading plugin state is still waiting for storage. Known records were kept. Retry after storage becomes available.";;
+account-deletion-unknown => "Unknown module/account identity"
+account-deletion-pending => "Account deletion is already pending"
+settings-plugin-activation-failed => "Plugin activation failed"
+settings-plugin-id-mismatch => "plugin library claims the id '%1'"
+settings-plugin-modules-pending
+=> "Waiting for remaining module shutdowns before retry.";;
+settings-plugin-removal-unknown
+=> "Unknown removal phase; plugin remains unavailable";;
+settings-plugin-external-only => "Only external plugins can be removed or disabled"
+settings-plugin-removal-pending
+=> "Removal is pending; retry Remove to finish cleanup";;
+settings-plugin-stop-pending => "Plugin shutdown is already pending"
+settings-plugin-deletion-pending
+=> "Wait for pending account deletion before retrying";;
+settings-plugin-shutdown-failed
+=> "Shutdown failed; plugin remains disabled and loaded: %1";;
+settings-plugin-stop-not-saved
+=> "Could not persist disabled/removal state; library and data retained. Plugin is unavailable in this session; retry. Restart state is not guaranteed: %1";;

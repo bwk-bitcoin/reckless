@@ -485,13 +485,13 @@ auto TransactionDetails::summary() const -> QWidget * {
     switch (direction) {
     case catalog::TxDirection::Outgoing:
     case catalog::TxDirection::Self:
-        totalLabel = tr("Debited");
+        totalLabel = TR("tx-details-debited");
         break;
     case catalog::TxDirection::Incoming:
         totalLabel = TR("tx-details-received");
         break;
     case catalog::TxDirection::Unknown:
-        totalLabel = tr("Account change");
+        totalLabel = TR("tx-details-account-change");
         break;
     }
 
@@ -507,7 +507,7 @@ auto TransactionDetails::summary() const -> QWidget * {
     auto *bottom =
         (new qontrol::Row)
             ->spacing(resolve(Spacing::L))
-            ->push(keyValue(tr("Transaction fees"), fee), 1)
+            ->push(keyValue(TR("tx-details-total-fees"), fee), 1)
             ->push(keyValue(totalLabel, strongAmount(tx.amount.value_or(0), tx.amount.has_value())),
                    1);
     return column->push(new catalog::Separator)->push(bottom);
