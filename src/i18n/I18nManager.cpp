@@ -258,7 +258,7 @@ void I18nManager::init(QApplication *app) {
     m_translator = new CatalogTranslator();
     m_builtin_languages = builtinLanguages();
 
-    QString startupLocale = QString::fromStdString(std::string(app_language()));
+    QString startupLocale = QString::fromStdString(std::string(app_language_before_unlock()));
     if (startupLocale.isEmpty()) {
         startupLocale = ENGLISH;
     }

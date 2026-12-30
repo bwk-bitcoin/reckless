@@ -15,6 +15,7 @@ use crate::{
         BackendServer, Network, PluginAccess, PluginAccessHistory, PluginAccessRequest,
         PluginGrant, QrDisplayLevels, RustFeePreferences,
     },
+    lang_catalog::valid_locale,
     state_crypt,
 };
 
@@ -22,6 +23,8 @@ const DEFAULT_THEME: &str = "light";
 const DARK_THEME: &str = "dark";
 /// Empty, as a state file found in clear stops the app: there when the theme is dark.
 const DARK_MARKER: &str = "dark.theme";
+/// The extension of the empty file named after the language picked, `fr.language`.
+const LANGUAGE_MARKER: &str = "language";
 /// The QR display steppers' middle level, as the C++ side's `qr::DEFAULT_LEVEL`.
 const DEFAULT_QR_LEVEL: u8 = 3;
 
@@ -523,6 +526,44 @@ pub fn app_language() -> String {
     AppState::load().language
 }
 
+/// The language of the screens shown before the state is unlocked, empty when none was
+/// picked.
+pub fn app_language_before_unlock() -> String {
+    language_markers()
+        .into_iter()
+        .find_map(|(locale, _)| valid_locale(&locale).then_some(locale))
+        .unwrap_or_default()
+}
+
+/// Keeps the language out of the encrypted state, as the name of an empty file.
+pub fn app_remember_language(locale: String) {
+    let kept = || -> io::Result<()> {
+        for (_, path) in language_markers().into_iter().filter(|(l, _)| *l != locale) {
+            fs::remove_file(path)?;
+        }
+        if valid_locale(&locale) {
+            fs::File::create(datadir().join(format!("{locale}.{LANGUAGE_MARKER}")))?;
+        }
+        Ok(())
+    };
+    if let Err(error) = kept() {
+        log::error!("failed to keep the language {locale:?} for the unlock: {error}");
+    }
+}
+
+/// The files [`app_remember_language`] left and the locale each one names.
+fn language_markers() -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(datadir()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == LANGUAGE_MARKER))
+        .filter_map(|path| Some((path.file_stem()?.to_str()?.to_string(), path)))
+        .collect()
+}
+
 pub fn app_price_source() -> String {
     AppState::load().price_source
 }
@@ -564,6 +605,7 @@ pub fn app_set_price_selection(source: String, currency: String) {
 }
 
 pub fn app_set_language(locale: String) {
+    app_remember_language(locale.clone());
     update_settings(|state| {
         state.language = locale;
     });
@@ -2521,6 +2563,28 @@ mod tests {
             state_crypt::unlock_for_tests();
             app_set_active_theme("light".into());
             assert!(!app_dark_before_unlock(), "light again");
+        });
+    }
+
+    #[test]
+    fn the_language_is_known_before_the_unlock() {
+        with_isolated_datadir(|base| {
+            state_crypt::unlock_for_tests();
+            app_remember_language(String::new());
+            assert_eq!(app_language_before_unlock(), "", "none picked");
+            app_set_language("de".into());
+            app_set_language("fr".into());
+            state_crypt::lock();
+            assert_eq!(app_language_before_unlock(), "fr", "read while locked");
+            assert!(!base.join("de.language").exists(), "only the last one");
+            assert_eq!(
+                state_crypt::clear_state_file(),
+                None,
+                "its file is no state found in clear"
+            );
+            app_remember_language("../fr".into());
+            assert_eq!(app_language_before_unlock(), "", "no locale, nothing kept");
+            state_crypt::unlock_for_tests();
         });
     }
 

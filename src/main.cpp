@@ -102,11 +102,13 @@ auto main(int argc, char *argv[]) -> int {
         Theme::get()->setMode(ThemeMode::Dark);
     }
 
-    // The state is encrypted: nothing reads it before it is unlocked. The language
-    // picked is in it, so the unlock screens are in the default one.
+    // The state is encrypted: nothing reads it before it is unlocked. The unlock screens are
+    // in the language kept beside it, in English when a plugin gives that one.
     if (!state::unlockAtStartup()) {
         return 0;
     }
+    // Kept again: a state saved before the language was kept beside it has none there.
+    app_remember_language(app_language());
     if (QString locale = QString::fromStdString(std::string(app_language())); !locale.isEmpty()) {
         (void)i18n::I18nManager::get()->applyLocale(locale, false);
     }
