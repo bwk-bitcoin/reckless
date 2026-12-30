@@ -63,7 +63,7 @@ use crate::{
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
-    spend_paths::{lift_paths, locks, script_path, LiftedPath},
+    spend_paths::{lift_paths, locks, paths_of_tx, script_path, LiftedPath},
     spending::{account_type, Funding},
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
@@ -1423,8 +1423,9 @@ impl MusigAccount {
     }
 
     /// Saves the PSBT `text` holds, ready to sign: it must spend the account's coins on
-    /// one of its spend paths, its change carrying the derivation of its index. A PSBT of
-    /// a transaction already saved is merged into that saved PSBT instead.
+    /// one of its spend paths, which it is then restricted to, its change carrying the
+    /// derivation of its index. A PSBT of a transaction already saved is merged into that
+    /// saved PSBT instead.
     pub fn import_psbt(&self, text: &[u8]) -> SavedPsbtImport {
         self.imported_psbt(text).unwrap_or_else(|error| {
             log::error!("import_psbt: {error}");
@@ -1438,7 +1439,7 @@ impl MusigAccount {
     fn imported_psbt(&self, text: &[u8]) -> Result<SavedPsbtImport, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let v2 = decode_psbt_text(text)?;
-        let psbt_v2_hex = hex::encode(v2.serialize().map_err(|e| format!("{e:?}"))?);
+        let mut psbt_v2_hex = hex::encode(v2.serialize().map_err(|e| format!("{e:?}"))?);
         let psbt = v2
             .into_bitcoin_psbt()
             .map_err(|e| format!("Invalid PSBT: {e:?}"))?;
@@ -1465,15 +1466,11 @@ impl MusigAccount {
         let chain = chain.as_ref();
         let leaves = spend_leaves(&inner.account, chain, &outpoints)
             .map_err(|e| format!("The PSBT does not spend this account's coins: {e}"))?;
-        // Restricting a PSBT to the path it is restricted to leaves it as it is.
-        let spend = leaves
-            .into_iter()
-            .find(|leaf| {
-                let mut restricted = psbt.clone();
-                restrict_spend_path(&inner.account, chain, &mut restricted, leaf).is_ok()
-                    && restricted == psbt
-            })
+        let (spend, restricted) = path_of_psbt(&inner.account, chain, &psbt, leaves)
             .ok_or("The PSBT is not restricted to one spend path of this account")?;
+        if restricted != psbt {
+            psbt_v2_hex = prepared_psbt(&restricted)?.bytes_v2_hex();
+        }
         let network: bitcoin::Network = inner.config.network.into();
         let scanner = inner.account.scanner();
         let change = change_scripts(scanner, chain);
@@ -2475,6 +2472,45 @@ fn same_path(a: &MusigSpendLeaf, b: &MusigSpendLeaf) -> bool {
                 && a.threshold == b.threshold
                 && a.relative == b.relative
                 && a.absolute == b.absolute))
+}
+
+/// The one of `leaves` that `psbt`, built elsewhere, spends, and `psbt` restricted to it with
+/// its transaction as it is: the one it is restricted to already, else the one whose timelock
+/// its transaction carries, or the one without timelock. Of several, the one already signed.
+fn path_of_psbt(
+    account: &BwkAccount,
+    chain: Option<&ChainView>,
+    psbt: &bitcoin::Psbt,
+    leaves: Vec<MusigSpendLeaf>,
+) -> Option<(MusigSpendLeaf, bitcoin::Psbt)> {
+    let restricted: Vec<_> = leaves
+        .into_iter()
+        .filter_map(|leaf| {
+            let mut restricted = psbt.clone();
+            restrict_spend_path(account, chain, &mut restricted, &leaf).ok()?;
+            (restricted.unsigned_tx == psbt.unsigned_tx).then_some((leaf, restricted))
+        })
+        .collect();
+    // A wsh() input is the same whatever path it spends.
+    if let Some(found) = restricted
+        .iter()
+        .find(|(leaf, restricted)| !is_policy_leaf(leaf) && restricted == psbt)
+    {
+        return Some(found.clone());
+    }
+    let mut fitting = paths_of_tx(&psbt.unsigned_tx, restricted, |(leaf, _)| {
+        (leaf.relative, leaf.absolute)
+    });
+    if fitting.len() > 1 {
+        fitting.retain(|(leaf, restricted)| {
+            leaf.fingerprints.iter().any(|fingerprint| {
+                Fingerprint::from_str(fingerprint)
+                    .is_ok_and(|signer| ordinary_signature_complete(restricted, signer))
+            })
+        });
+    }
+    let found = fitting.pop()?;
+    fitting.is_empty().then_some(found)
 }
 
 /// Keeps only the path of `leaf` in every input of `psbt` spending a coin of `chain` while the
@@ -3756,6 +3792,97 @@ mod tests {
             assert_eq!(origins(true), kept, "only the keys of the path");
             assert_eq!(origins(false).len(), 5, "another device gets every key");
         }
+    }
+
+    /// The PSBT of `unsigned` as another wallet hands it out: restricted to no path, its input
+    /// carrying `sequence`.
+    fn foreign_psbt(unsigned: &[u8], sequence: bitcoin::Sequence) -> Psbt {
+        let mut psbt = PsbtV2::deserialize(unsigned)
+            .expect("PSBTv2")
+            .into_bitcoin_psbt()
+            .expect("PSBT");
+        psbt.unsigned_tx.input[0].sequence = sequence;
+        psbt
+    }
+
+    #[test]
+    fn a_psbt_of_another_wallet_is_restricted_to_the_path_of_its_transaction() {
+        for (descriptor, sequence, path) in [
+            (
+                liana_wsh(),
+                bitcoin::Sequence::ENABLE_RBF_NO_LOCKTIME,
+                (2, 2, 0),
+            ),
+            (liana_wsh(), bitcoin::Sequence::from_height(10), (2, 3, 10)),
+            (
+                liana_tr(),
+                bitcoin::Sequence::ENABLE_RBF_NO_LOCKTIME,
+                (1, 1, 0),
+            ),
+            (liana_tr(), bitcoin::Sequence::from_height(10), (2, 3, 10)),
+            (liana_tr(), bitcoin::Sequence::from_height(20), (1, 1, 20)),
+        ] {
+            let (_directory, account, coin) = policy_account(&descriptor, CHAIN_TIP);
+            let unsigned = account.finalize_transaction(payment(vec![coin]));
+            assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+            let foreign = foreign_psbt(&unsigned.psbt, sequence);
+            let imported = account.import_psbt(&foreign.serialize());
+            assert!(imported.is_ok, "imported: {}", imported.error);
+            let saved = account.saved_psbts(false);
+            let record = &saved.entries[0].record;
+            assert_eq!(
+                (
+                    record.spend.threshold,
+                    record.spend.fingerprints.len(),
+                    record.spend.relative
+                ),
+                path,
+                "the path its sequence {sequence} names"
+            );
+            let kept =
+                crate::musig::decode_psbt(&record.original_psbt_v2_hex).expect("the saved PSBT");
+            assert_eq!(
+                kept.unsigned_tx, foreign.unsigned_tx,
+                "its transaction is the imported one"
+            );
+        }
+    }
+
+    #[test]
+    fn a_psbt_that_fits_two_paths_is_imported_once_one_is_signed() {
+        // Key 91 or key 92, both now.
+        let (_directory, account, coin) = policy_account(
+            &format!(
+                "tr({},{{pk({}),and_v(v:pk({}),older(20))}})",
+                chain_key(CHAIN_SEED, 0),
+                chain_key(92, 0),
+                chain_key(94, 0)
+            ),
+            CHAIN_TIP,
+        );
+        let unsigned = account.finalize_transaction(payment(vec![coin]));
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let refused = account.import_psbt(&unsigned.psbt);
+        assert!(
+            !refused.is_ok && refused.error.contains("one spend path"),
+            "nothing tells which key signs: {}",
+            refused.error
+        );
+        let mut psbt = PsbtV2::deserialize(&unsigned.psbt).expect("PSBTv2");
+        let descriptor = Descriptor::from_str(&account.descriptor()).expect("descriptor");
+        HotSigner::new_from_xpriv(bitcoin::Network::Regtest, chain_master(92))
+            .sign_v2(&mut psbt, descriptor.as_miniscript().expect("policy"))
+            .expect("hot signature");
+        let imported = account.import_psbt(&psbt.serialize().expect("signed PSBT"));
+        assert!(imported.is_ok, "imported: {}", imported.error);
+        assert_eq!(
+            account.saved_psbts(false).entries[0]
+                .record
+                .spend
+                .fingerprints,
+            [chain_master(92).fingerprint(&Secp256k1::new()).to_string()],
+            "the path of the key that signed"
+        );
     }
 
     /// A change index the backend reports used, past the scanner's look-ahead of 20.
