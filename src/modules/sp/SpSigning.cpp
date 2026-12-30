@@ -14,6 +14,7 @@
 #include "catalog/display/Badge.h"
 #include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/transaction.h"
@@ -197,7 +198,7 @@ void SpSigning::restoreImported() {
         return;
     }
     QList<backend::Coin> inputs;
-    for (const auto &coin : m_services.blockchain->coins()) {
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
         if (m_tx->inputs.contains(coin.outpoint)) {
             inputs.append(coin);
         }
@@ -268,8 +269,8 @@ void SpSigning::onBroadcastClicked() {
     m_status_label->setVisible(true);
     m_broadcast_req = account::nextRequestId();
     // Registered before the request: the answer may come during the call.
-    m_services.blockchain->broadcast(m_broadcast_req,
-                                     QByteArray::fromHex(m_signed_tx_hex.toLatin1()));
+    host::request(m_services.blockchain, &backend::IBlockchain::broadcast, m_broadcast_req,
+                  QByteArray::fromHex(m_signed_tx_hex.toLatin1()));
 }
 
 void SpSigning::onCancelClicked() {

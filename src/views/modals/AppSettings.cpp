@@ -27,6 +27,7 @@
 #include "catalog/inputs/Toggle.h"
 #include "host/Host.h"
 #include "host/PluginAccess.h"
+#include "host/PluginGuard.h"
 #include "host/PluginMetadata.h"
 #include "host/PluginRegistry.h"
 #include "i18n/I18nManager.h"
@@ -520,7 +521,7 @@ auto AppSettings::sectionModuleName(Host::SectionId section) const -> QString {
     if (module == nullptr) {
         return {};
     }
-    return module->meta().value(QStringLiteral("name")).trimmed();
+    return host::ask(module, &IModule::meta).value(QStringLiteral("name")).trimmed();
 }
 
 void AppSettings::refreshThemeProviders() {
@@ -542,8 +543,9 @@ void AppSettings::refreshThemeProviders() {
         if (instance == nullptr) {
             continue;
         }
-        auto *provider = instance->theme();
-        if (provider == nullptr || !provider->implemented() ||
+        auto *provider = host::guarded(hostImpl->instanceOwner(instance->id()),
+                                       [instance] { return instance->theme(); });
+        if (provider == nullptr || !host::ask(provider, &IThemeProvider::implemented) ||
             m_theme_providers.contains(provider)) {
             continue;
         }
@@ -567,7 +569,7 @@ void AppSettings::requestThemeList() {
     m_updating_theme_picker = false;
 
     for (auto *provider : m_theme_providers) {
-        ReqId reqId = provider->themes();
+        ReqId reqId = host::ask(provider, qOverload<>(&IThemeProvider::themes));
         if (reqId != 0) {
             m_pending_theme_list.insert(reqId, provider);
         }
@@ -603,7 +605,8 @@ void AppSettings::applyPersistedTheme() {
 
     auto *provider = m_provider_for_theme_name.value(activeTheme, nullptr);
     if (provider != nullptr) {
-        ReqId reqId = provider->palette(activeTheme);
+        ReqId reqId =
+            host::ask(provider, qOverload<const QString &>(&IThemeProvider::palette), activeTheme);
         if (reqId != 0) {
             m_pending_palette.insert(reqId, provider);
         }
@@ -748,7 +751,8 @@ void AppSettings::onThemeSelectionChanged(int index) {
     }
 
     app_set_active_theme(rust::String(themeName.toStdString()));
-    ReqId reqId = provider->palette(themeName);
+    ReqId reqId =
+        host::ask(provider, qOverload<const QString &>(&IThemeProvider::palette), themeName);
     if (reqId != 0) {
         m_pending_palette.insert(reqId, provider);
     }
@@ -1002,7 +1006,7 @@ void AppSettings::onPluginsChanged() {
             if (plugin == nullptr) {
                 continue;
             }
-            auto meta = plugin->meta();
+            auto meta = host::pluginMeta(plugin);
             QString id = meta.value(QStringLiteral("id")).trimmed();
             // Built-in modules are not user-managed: only external plugins are listed.
             if (id.isEmpty() || m_plugin_registry->isPluginBuiltin(id) ||

@@ -3,6 +3,7 @@
 #include "Host.h"
 #include "account/Spending.h"
 #include "account/TransactionJob.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 
 #include <QScopeGuard>
@@ -744,7 +745,7 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request) -> 
     ++m_in_call;
     {
         CallerScope scope(m_target.data(), HostImpl::caller(m_module));
-        reqId = request(m_target);
+        reqId = guarded(m_target, [this, &request] { return request(m_target); });
     }
     if (guard == nullptr || m_target == nullptr) {
         return 0;
@@ -882,32 +883,35 @@ QString InstanceHandle::id() const {
     return m_target->id();
 }
 
+auto InstanceHandle::owner() const -> IModule * {
+    return m_host->instanceOwner(m_target->id());
+}
+
 void InstanceHandle::stop() {
-    m_target->stop();
+    guarded(owner(), [this] { m_target->stop(); });
 }
 
 IAccount *InstanceHandle::account() {
-    auto *account = m_target->account();
+    auto *account = guarded(owner(), [this] { return m_target->account(); });
     if (account == nullptr) {
         return nullptr;
     }
     if (m_account == nullptr) {
-        m_account = std::make_unique<AccountHandle>(m_host, m_module,
-                                                    m_host->instanceOwner(m_target->id()), account);
+        m_account = std::make_unique<AccountHandle>(m_host, m_module, owner(), account);
     }
     return m_account.get();
 }
 
 IFeed *InstanceHandle::feed() {
-    return m_target->feed();
+    return guarded(owner(), [this] { return m_target->feed(); });
 }
 
 ISigner *InstanceHandle::signer() {
-    return m_target->signer();
+    return guarded(owner(), [this] { return m_target->signer(); });
 }
 
 IThemeProvider *InstanceHandle::theme() {
-    return m_target->theme();
+    return guarded(owner(), [this] { return m_target->theme(); });
 }
 
 } // namespace host

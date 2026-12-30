@@ -3,6 +3,7 @@
 #include "KeysModule.h"
 
 #include "catalog/Variants.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
@@ -11,8 +12,10 @@ namespace keys {
 
 auto readyDevice(const QString &fingerprint) -> std::optional<plugin::SignerEntry> {
     for (const auto &entry : Host::get()->signers()) {
-        if (entry.signer != nullptr && entry.signer->state() == plugin::SignerState::Ready &&
-            QString::compare(entry.signer->fingerprint(), fingerprint, Qt::CaseInsensitive) == 0) {
+        if (entry.signer != nullptr &&
+            host::ask(entry.signer, &ISigner::state) == plugin::SignerState::Ready &&
+            QString::compare(host::ask(entry.signer, &ISigner::fingerprint), fingerprint,
+                             Qt::CaseInsensitive) == 0) {
             return entry;
         }
     }

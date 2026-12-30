@@ -2,6 +2,7 @@
 
 #include "LedgerNonces.h"
 
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
@@ -59,7 +60,7 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
     }
     if (!m_device.isNull()) {
         if (m_module.isNull() || m_module->rust() == nullptr ||
-            m_device->state() != plugin::SignerState::Ready) {
+            host::ask(m_device.data(), &ISigner::state) != plugin::SignerState::Ready) {
             fail(UsbError::Failed, TR("keys-module-not-ready"));
             return;
         }
@@ -71,8 +72,9 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
             return;
         }
     }
-    bool ledger = m_device.isNull() ||
-                  m_device->brand().startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive);
+    bool ledger =
+        m_device.isNull() || host::ask(m_device.data(), &ISigner::brand)
+                                 .startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive);
     if (ledger) {
         // A disconnected Ledger answers from the sessions it gave before.
         m_caches_nonces =
@@ -83,7 +85,8 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
     }
     // A Coldcard needs a MuSig2 session open for a wallet with a musig() internal key,
     // even on a single-key leaf: the payload then lists that key's participants.
-    bool coldcard = m_device->brand().startsWith(QStringLiteral("coldcard"), Qt::CaseInsensitive);
+    bool coldcard = host::ask(m_device.data(), &ISigner::brand)
+                        .startsWith(QStringLiteral("coldcard"), Qt::CaseInsensitive);
     auto psbt = m_psbt_v2_hex.toStdString();
     auto wallet = descriptor.toStdString();
     auto payload = ::usb_sign_payload(rust::Str(psbt), rust::Str(wallet), coldcard);
@@ -146,7 +149,8 @@ void DeviceSign::fetchNonces() {
         fail(UsbError::Failed, TR("keys-module-not-ready"));
         return;
     }
-    if (m_device.isNull() || m_device->state() != plugin::SignerState::Ready) {
+    if (m_device.isNull() ||
+        host::ask(m_device.data(), &ISigner::state) != plugin::SignerState::Ready) {
         fail(UsbError::Disconnected, TR("keys-nonces-connect"));
         return;
     }
@@ -171,7 +175,8 @@ void DeviceSign::sendPayload(const QString &payload) {
     }
     connect(m_device, &ISigner::signed_, this, &DeviceSign::onDeviceSigned, qontrol::UNIQUE);
     connect(m_device, &ISigner::error, this, &DeviceSign::onDeviceError, qontrol::UNIQUE);
-    m_req = m_device->signWithDescriptor(payload, m_descriptor);
+    m_req =
+        host::signerRequest(m_device.data(), &ISigner::signWithDescriptor, payload, m_descriptor);
 }
 
 void DeviceSign::onDeviceSigned(ReqId req_id, const QString &psbt_base64) {
@@ -204,7 +209,7 @@ void DeviceSign::onMerged() {
         return;
     }
     if (m_replenish && !m_module.isNull() && !m_device.isNull() &&
-        m_device->state() == plugin::SignerState::Ready) {
+        host::ask(m_device.data(), &ISigner::state) == plugin::SignerState::Ready) {
         // The replacement outlives this request; its failure cannot lose the signature.
         auto *replacement = new LedgerNonces(m_module, m_device, m_instance_id, m_fingerprint,
                                              m_descriptor, 1, m_module);

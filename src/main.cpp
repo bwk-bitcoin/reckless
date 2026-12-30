@@ -1,6 +1,7 @@
 #include "AppController.h"
 #include "MainWindow.h"
 #include "catalog/feedback/MessageModal.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/I18nManager.h"
 #include "i18n/Tr.h"
@@ -40,7 +41,7 @@ auto main(int argc, char *argv[]) -> int {
         qputenv("PLASMA_INTEGRATION_USE_PORTAL", "1");
     }
 #endif
-    QApplication app(argc, argv);
+    host::Application app(argc, argv);
 
     // Embed default font
     QFontDatabase::addApplicationFontFromData(QByteArray(

@@ -62,6 +62,7 @@
 #include "access_async_smoke.h"
 #include "example_storage_smoke.h"
 #include "fee_persistence_smoke.h"
+#include "host/PluginGuard.h"
 #include "quit_shutdown_smoke.h"
 #include "registry_async_errors.h"
 
@@ -204,6 +205,7 @@ void deletionSmoke();
 void keysContractSmoke(const QString &screenshots);
 void pluginBundleSmoke(const QString &bundle);
 void pluginRemovalSmoke();
+void pluginThrowSmoke();
 void pluginRemovalUiSmoke(const QString &shots);
 void pluginRemovalReadFailureSmoke(const QString &shots);
 void pluginAccessSettingsFailureSmoke(const QString &shots);
@@ -221,7 +223,7 @@ void windowIconSmoke();
 } // namespace smoke
 
 auto main(int argc, char *argv[]) -> int {
-    QApplication app(argc, argv);
+    host::Application app(argc, argv);
     qRegisterMetaType<plugin::SignError>();
     qRegisterMetaType<std::optional<ReqId>>();
     i18n::I18nManager::get()->init(&app);
@@ -430,6 +432,11 @@ auto main(int argc, char *argv[]) -> int {
     if (arguments.contains(QStringLiteral("--plugin-removal"))) {
         smoke::pluginRemovalSmoke();
         std::fprintf(stdout, "Plugin removal smoke: OK\n");
+        return gOk ? 0 : 1;
+    }
+    if (arguments.contains(QStringLiteral("--plugin-throw"))) {
+        smoke::pluginThrowSmoke();
+        std::fprintf(stdout, "Plugin throw smoke: OK\n");
         return gOk ? 0 : 1;
     }
     if (arguments.contains(QStringLiteral("--plugin-removal-ui"))) {

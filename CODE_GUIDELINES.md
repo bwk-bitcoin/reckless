@@ -510,6 +510,10 @@ values instead:
 - Struct returns: check `is_ok` field (`if (!result.is_ok) { ... }`)
 - Opaque types: check `is_ok()` method (`if (!account->is_ok()) { ... }`)
 
+One exception: `src/host/PluginGuard.h`, at the boundary with external plugins, whose code
+does not follow these rules. Call a plugin's object from the host through `host::ask`,
+`host::request`, `host::signerRequest`, `host::guarded` or `host::attempt`, never directly.
+
 Display errors via `qontrol::Modal` or log with `qWarning()` / `qCritical()`.
 
 ## C++: Rust FFI Integration

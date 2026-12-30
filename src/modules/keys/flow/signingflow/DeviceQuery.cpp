@@ -1,5 +1,6 @@
 #include "DeviceQuery.h"
 
+#include "host/PluginGuard.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
 
@@ -32,7 +33,7 @@ void DeviceQuery::fetchXpub(const QString &path) {
     }
     connect(m_device, &ISigner::xpub, this, &DeviceQuery::onDeviceXpub, qontrol::UNIQUE);
     connect(m_device, &ISigner::error, this, &DeviceQuery::onDeviceError, qontrol::UNIQUE);
-    m_req = m_device->getXpub(path);
+    m_req = host::signerRequest(m_device.data(), &ISigner::getXpub, path);
 }
 
 void DeviceQuery::showAddress(const QString &descriptor, const QString &path,
@@ -45,7 +46,8 @@ void DeviceQuery::showAddress(const QString &descriptor, const QString &path,
     connect(m_device, &ISigner::addressDisplayed, this, &DeviceQuery::onDeviceAddressDisplayed,
             qontrol::UNIQUE);
     connect(m_device, &ISigner::error, this, &DeviceQuery::onDeviceError, qontrol::UNIQUE);
-    m_req = m_device->displayAddress(descriptor, path, address);
+    m_req =
+        host::signerRequest(m_device.data(), &ISigner::displayAddress, descriptor, path, address);
 }
 
 void DeviceQuery::onDeviceXpub(ReqId req_id, const QString &xpub) {

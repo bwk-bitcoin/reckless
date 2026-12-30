@@ -1977,3 +1977,6 @@ flow-sd-round-nonces
 
 flow-sd-round-sign
 => "MuSig2 round 2 of 2: the device signs.";;
+
+settings-plugin-threw
+=> "The plugin failed: %1";;

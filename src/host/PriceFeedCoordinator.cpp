@@ -1,5 +1,6 @@
 #include "PriceFeedCoordinator.h"
 
+#include "host/PluginGuard.h"
 #include "interfaces/feed.h"
 #include <QDebug>
 #include <Qontrol>
@@ -49,7 +50,7 @@ PriceFeedCoordinator::PriceFeedCoordinator(QObject *parent) : QObject(parent) {
 }
 
 void PriceFeedCoordinator::addSource(const QString &id, const QString &name, IFeed *feed) {
-    if (feed == nullptr || !feed->implemented() || m_sources.contains(id)) {
+    if (feed == nullptr || !host::ask(feed, &IFeed::implemented) || m_sources.contains(id)) {
         return;
     }
     auto registrationId = ++m_next_registration_id;
@@ -70,9 +71,9 @@ void PriceFeedCoordinator::addSource(const QString &id, const QString &name, IFe
             &PriceFeedCoordinator::onDefaultFee, qontrol::UNIQUE);
     connect(connection, &PriceFeedConnection::smartFeesReady, this,
             &PriceFeedCoordinator::onSmartFees, qontrol::UNIQUE);
-    feed->currencies();
+    host::ask(feed, qOverload<>(&IFeed::currencies));
     if (m_sources.contains(id) && m_sources.value(id).registration_id == registrationId) {
-        feed->feeCapabilities();
+        host::ask(feed, qOverload<>(&IFeed::feeCapabilities));
     }
 }
 
@@ -179,7 +180,7 @@ void PriceFeedCoordinator::onCurrencies(quint64 registration_id, const QStringLi
         return entry.registration_id == registration_id;
     });
     if (registered && !offered.empty() && feed != nullptr) {
-        feed->requestRates(offered);
+        host::ask(feed.data(), &IFeed::requestRates, offered);
     }
 }
 
@@ -300,10 +301,10 @@ void PriceFeedCoordinator::onFeeCapabilities(quint64 registration_id, bool has_d
         });
     };
     if (registered() && feed != nullptr && has_default) {
-        feed->requestDefaultFeeRate();
+        host::ask(feed.data(), &IFeed::requestDefaultFeeRate);
     }
     if (registered() && feed != nullptr && has_smart) {
-        feed->requestSmartFeeRates();
+        host::ask(feed.data(), &IFeed::requestSmartFeeRates);
     }
 }
 

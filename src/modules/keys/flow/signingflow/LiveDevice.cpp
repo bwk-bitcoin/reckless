@@ -1,5 +1,6 @@
 #include "LiveDevice.h"
 
+#include "host/PluginGuard.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
 
@@ -11,7 +12,8 @@ auto sameFingerprint(const QString &left, const QString &right) -> bool {
 
 auto liveDevice(const QString &fingerprint) -> std::optional<plugin::SignerEntry> {
     for (const auto &entry : Host::get()->signers()) {
-        if (entry.signer != nullptr && sameFingerprint(entry.signer->fingerprint(), fingerprint)) {
+        if (entry.signer != nullptr &&
+            sameFingerprint(host::ask(entry.signer, &ISigner::fingerprint), fingerprint)) {
             return entry;
         }
     }

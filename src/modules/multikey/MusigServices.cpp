@@ -1,6 +1,7 @@
 #include "modules/multikey/MusigServices.h"
 
 #include "account/RequestId.h"
+#include "host/PluginGuard.h"
 #include "interfaces/backend/blockchain.h"
 
 #include <QDebug>
@@ -88,7 +89,8 @@ void MusigServices::newAddress(backend::RequestId token, QString kind) {
     auto request = account::nextRequestId();
     // Registered before the request: the answer may come during the call.
     m_reveals.insert(request, {.token = token, .index = next.index});
-    m_chain->reveal(request, next.descriptor, next.keychain, next.index);
+    host::request(m_chain.data(), &backend::IBlockchain::reveal, request, next.descriptor,
+                  next.keychain, next.index);
 }
 
 void MusigServices::attachChain(backend::IBlockchain *chain, quint32 gap_limit) {
@@ -131,7 +133,12 @@ void MusigServices::feedChain() {
         wallet->clear_chain_view();
         return;
     }
-    if (!wallet->set_chain_view(chainView(*m_chain, m_gap_limit))) {
+    ChainView view{};
+    // One that threw reports nothing: the account keeps the last view it was fed.
+    if (host::attempt(m_chain, [&] { view = chainView(*m_chain, m_gap_limit); }).has_value()) {
+        return;
+    }
+    if (!wallet->set_chain_view(std::move(view))) {
         qWarning() << "MusigServices: the account refused what its blockchain backend reports";
     }
 }
@@ -145,7 +152,8 @@ void MusigServices::revealChange(quint32 descriptor, quint32 keychain, quint32 i
     auto request = account::nextRequestId();
     // Registered before the request: the answer may come during the call.
     m_change_reveals.insert(request, done);
-    m_chain->reveal(request, descriptor, keychain, index);
+    host::request(m_chain.data(), &backend::IBlockchain::reveal, request, descriptor, keychain,
+                  index);
 }
 
 void MusigServices::takeReceive(backend::RequestId token, quint32 index) {

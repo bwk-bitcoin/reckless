@@ -5,6 +5,7 @@
 #include "DeviceName.h"
 #include "KeysInstance.h"
 #include "KeysView.h"
+#include "host/PluginGuard.h"
 #include "modules/hwi/HwiModule.h"
 #include "modules/hwi/HwiSigner.h"
 #include "modules/keys/flow/HotSign.h"
@@ -697,7 +698,8 @@ auto KeysModule::xpubRoute(const KeyInfo &info) -> KeyRouteKind {
 
 auto KeysModule::findLiveDeviceSigner(const QString &fingerprint) -> ISigner * {
     for (const auto &live : Host::get()->signers()) {
-        if (live.signer != nullptr && live.signer->fingerprint() == fingerprint) {
+        if (live.signer != nullptr &&
+            host::ask(live.signer, &ISigner::fingerprint) == fingerprint) {
             return live.signer;
         }
     }
@@ -1262,9 +1264,12 @@ auto KeysModule::registrationDevice(const QString &fingerprint) const
 }
 
 void KeysModule::sendDeviceRegistration(const DeviceRegistration &registration) {
-    ReqId deviceReq = registration.checking
-                          ? registration.signer->isDescriptorRegistered(registration.descriptor)
-                          : registration.signer->registerDescriptor(registration.descriptor);
+    ReqId deviceReq =
+        registration.checking
+            ? host::signerRequest(registration.signer.data(), &ISigner::isDescriptorRegistered,
+                                  registration.descriptor)
+            : host::signerRequest(registration.signer.data(), &ISigner::registerDescriptor,
+                                  registration.descriptor);
     m_device_registrations.insert(deviceReq, registration);
 }
 
@@ -1790,7 +1795,7 @@ auto KeysModule::insertKey(const QString &fingerprint, const QString &alias,
 
 auto KeysModule::addDeviceKey(const plugin::SignerEntry &entry, const QString &alias,
                               const QList<PathXpub> &xpubs) -> KeyOpResult {
-    QString fingerprint = entry.signer->fingerprint();
+    QString fingerprint = host::ask(entry.signer, &ISigner::fingerprint);
     auto result = insertKey(fingerprint, alias, {KeyRouteKind::Usb}, xpubs);
     if (!result.is_ok) {
         return result;
@@ -1892,7 +1897,7 @@ auto KeysModule::deviceXpubPaths(quint32 capabilities) -> QStringList {
 }
 
 auto KeysModule::deviceCapabilities(const plugin::SignerEntry &entry) -> quint32 {
-    auto capabilities = entry.signer->capabilities();
+    auto capabilities = host::ask(entry.signer, &ISigner::capabilities);
     // The bits are Rust's, bipqr's layout (ws-plaude/silent#139).
     const auto known = ::capability_bits();
     quint32 bits = 0;
@@ -1919,17 +1924,17 @@ auto KeysModule::deviceCapabilities(const plugin::SignerEntry &entry) -> quint32
 auto KeysModule::toLiveDevice(const plugin::SignerEntry &entry) -> LiveDevice {
     LiveDevice device;
     device.device_id = rust::String(entry.instanceId.toStdString());
-    device.fingerprint = rust::String(entry.signer->fingerprint().toStdString());
+    device.fingerprint = rust::String(host::ask(entry.signer, &ISigner::fingerprint).toStdString());
     // The device service reports the device kind as its brand.
-    device.kind = rust::String(entry.signer->brand().toStdString());
-    device.brand = rust::String(entry.signer->brand().toStdString());
-    device.model = rust::String(entry.signer->model().toStdString());
-    device.serial = rust::String(entry.signer->serial().toStdString());
+    device.kind = rust::String(host::ask(entry.signer, &ISigner::brand).toStdString());
+    device.brand = rust::String(host::ask(entry.signer, &ISigner::brand).toStdString());
+    device.model = rust::String(host::ask(entry.signer, &ISigner::model).toStdString());
+    device.serial = rust::String(host::ask(entry.signer, &ISigner::serial).toStdString());
     // USB reports no firmware version.
     device.capabilities = deviceCapabilities(entry);
     if (entry.module != nullptr) {
-        device.module =
-            rust::String(entry.module->meta().value(QStringLiteral("id")).toStdString());
+        device.module = rust::String(
+            host::ask(entry.module, &IModule::meta).value(QStringLiteral("id")).toStdString());
     }
     return device;
 }

@@ -129,6 +129,8 @@ private slots:
     void onPluginStateJobFinished();
     void onPluginStateReadDeadline();
     void onModuleShutdownFinished(ReqId req_id, const QString &error);
+    // `library` is the sha256 of the one that threw `error`.
+    void onPluginThrew(const QString &library, const QString &error);
     void onQuitShutdownFinished(ReqId req_id, const QString &error);
     void onQuitTick();
     void advancePluginStops();
@@ -145,6 +147,7 @@ protected:
     void beginPluginStop(const QString &plugin_id, bool remove);
     void startPluginStop(const QString &plugin_id, bool remove);
     void requestModuleShutdown(const QString &plugin_id);
+    static void shutdownModule(IModule *module, ReqId req_id);
     [[nodiscard]] auto drainPluginCallers(const QString &plugin_id) -> bool;
     // Nothing shutdownAtQuit() waits for is left.
     [[nodiscard]] auto quitSettled() const -> bool;

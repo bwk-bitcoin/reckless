@@ -1,5 +1,6 @@
 #include "PluginRegistry.h"
 #include "Host.h"
+#include "PluginGuard.h"
 #include "PluginLibrary.h"
 #include "i18n/I18nManager.h"
 #include "i18n/Tr.h"
@@ -577,7 +578,12 @@ void PluginRegistry::deleteInstance(IModule *module, const QString &instance_id)
         ++m_delete_req_id;
     }
     m_pending_deletions[module].insert(m_delete_req_id, instance_id);
-    module->deleteAccount(m_delete_req_id, instance_id);
+    QPointer<IModule> alive(module);
+    auto reqId = m_delete_req_id;
+    auto thrown = host::attempt(module, [&] { module->deleteAccount(reqId, instance_id); });
+    if (thrown.has_value() && alive != nullptr) {
+        emit module->accountDeleted(reqId, instance_id, *thrown);
+    }
 }
 
 void PluginRegistry::onAccountDeleted(ReqId req_id, const QString &id, const QString &error) {
@@ -753,7 +759,7 @@ auto PluginRegistry::pluginName(const QString &plugin_id) const -> QString {
         return recordIt->name;
     }
     if (recordIt->plugin != nullptr) {
-        QString name = recordIt->plugin->meta().value(QStringLiteral("name")).trimmed();
+        QString name = host::pluginMeta(recordIt->plugin).value(QStringLiteral("name")).trimmed();
         if (!name.isEmpty()) {
             return name;
         }
@@ -769,7 +775,8 @@ auto PluginRegistry::pluginDescription(const QString &plugin_id) const -> QStrin
     // The sidecar describes an external plugin; a builtin describes itself.
     QString description = recordIt->meta.value(QStringLiteral("description")).trimmed();
     if (description.isEmpty() && recordIt->plugin != nullptr) {
-        description = recordIt->plugin->meta().value(QStringLiteral("description")).trimmed();
+        description =
+            host::pluginMeta(recordIt->plugin).value(QStringLiteral("description")).trimmed();
     }
     return description;
 }
@@ -797,8 +804,9 @@ auto PluginRegistry::pluginAccountNames(const QString &plugin_id) const -> QStri
         if (instance == nullptr || m_instance_owner_by_id.value(instance->id()) != plugin_id) {
             continue;
         }
-        auto *account = instance->account();
-        if (account == nullptr || !account->implemented()) {
+        auto *account = host::guarded(host->instanceOwner(instance->id()),
+                                      [instance] { return instance->account(); });
+        if (account == nullptr || !host::ask(account, &IAccount::implemented)) {
             continue;
         }
         names.append(instanceName(recordIt->modules, instance->id()));
@@ -912,7 +920,7 @@ QString PluginRegistry::pluginId(IPlugin *plugin) const {
     if (plugin == nullptr) {
         return QString();
     }
-    auto meta = plugin->meta();
+    auto meta = host::pluginMeta(plugin);
     QString id = meta.value(QStringLiteral("id")).trimmed();
     if (!id.isEmpty()) {
         return id;
@@ -925,7 +933,7 @@ QString PluginRegistry::pluginI18nDir(IPlugin *plugin) const {
         return {};
     }
 
-    auto meta = plugin->meta();
+    auto meta = host::pluginMeta(plugin);
     QString explicitDir = meta.value(QStringLiteral("i18n_dir")).trimmed();
     if (!explicitDir.isEmpty()) {
         return explicitDir;
@@ -1062,10 +1070,20 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
         return false;
     }
 
+    QList<IModule *> provided;
+    if (auto thrown = host::attempt(root, [&] { provided = plugin->modules(); });
+        thrown.has_value()) {
+        qWarning() << "Plugin gave no modules:" << plugin_id << *thrown;
+        record.load_error = *thrown;
+        delete record.library;
+        record.library = nullptr;
+        return false;
+    }
+
     record.load_error.clear();
     record.plugin_object = root;
     record.plugin = plugin;
-    record.modules = plugin->modules();
+    record.modules = provided;
     std::ranges::remove(record.modules, nullptr);
 
     if (!m_plugin_order.contains(plugin_id)) {
@@ -1263,12 +1281,32 @@ void PluginRegistry::requestModuleShutdown(const QString &plugin_id) {
         if (host != nullptr) {
             host->enterFrame(module);
         }
-        module->setSignerPolling(false);
-        module->shutdown(request);
+        shutdownModule(module, request);
         if (host != nullptr) {
             host->leaveFrame(module);
         }
     }
+}
+
+void PluginRegistry::shutdownModule(IModule *module, ReqId req_id) {
+    QPointer<IModule> alive(module);
+    host::ask(module, &IModule::setSignerPolling, false);
+    auto thrown = host::attempt(module, [&] { module->shutdown(req_id); });
+    if (thrown.has_value() && alive != nullptr) {
+        emit module->shutdownFinished(req_id, *thrown);
+    }
+}
+
+void PluginRegistry::onPluginThrew(const QString &library, const QString &error) {
+    auto record = std::ranges::find_if(m_records, [&library](const PluginRecord &entry) {
+        return entry.library != nullptr && entry.plugin_hash == library;
+    });
+    // The first error stands: a view redrawn for it may well meet the next one.
+    if (record == m_records.end() || !record->load_error.isEmpty()) {
+        return;
+    }
+    record->load_error = TR("settings-plugin-threw").arg(error);
+    emit enabledPluginsChanged();
 }
 
 void PluginRegistry::onModuleShutdownFinished(ReqId req_id, const QString &error) {
@@ -1317,8 +1355,7 @@ void PluginRegistry::shutdownAtQuit(int bound_ms) {
         if (host != nullptr) {
             host->enterFrame(it.key());
         }
-        it.key()->setSignerPolling(false);
-        it.key()->shutdown(it.value());
+        shutdownModule(it.key(), it.value());
         if (host != nullptr) {
             host->leaveFrame(it.key());
         }
@@ -1522,7 +1559,7 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
         qWarning() << "Module activation has no plugin record:" << plugin_id;
         return;
     }
-    auto meta = module->meta();
+    auto meta = host::ask(module, &IModule::meta);
     m_module_owner.insert(
         module, {.plugin_id = plugin_id,
                  .module_id = QString::fromUtf8(meta.value(QStringLiteral("id")).toUtf8()),
@@ -1531,7 +1568,7 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
                  .watches_descriptors = meta.value(QString::fromLatin1(backend::WATCH_META)) ==
                                         QLatin1String(backend::WATCH_DESCRIPTORS)});
     if (m_signer_polling) {
-        module->setSignerPolling(true);
+        host::ask(module, &IModule::setSignerPolling, true);
     }
     connect(module, &IModule::instances, this, &PluginRegistry::onModuleInstances, qontrol::UNIQUE);
     connect(module, QOverload<ReqId, QStringList>::of(&IModule::autoStart), this,
@@ -1541,7 +1578,7 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
             // Leave plugin code's stack before completion can delete the plugin's objects.
             static_cast<Qt::ConnectionType>(qontrol::UNIQUE | Qt::QueuedConnection));
 
-    ReqId autoReqId = module->autoStart();
+    ReqId autoReqId = host::ask(module, qOverload<>(&IModule::autoStart));
     if (alive == nullptr) {
         return;
     }
@@ -1570,7 +1607,7 @@ void PluginRegistry::requestModuleInstances(IModule *module) {
             host->leaveFrame(module);
         }
     });
-    ReqId listReqId = module->list();
+    ReqId listReqId = host::ask(module, &IModule::list);
     if (alive == nullptr) {
         return;
     }
@@ -1637,8 +1674,7 @@ bool PluginRegistry::startOwnedInstance(IModule *module, const QString &instance
             host->leaveFrame(module);
         }
     });
-    module->startInstance(trimmedInstanceId);
-    return true;
+    return !host::attempt(module, [&] { module->startInstance(trimmedInstanceId); }).has_value();
 }
 
 void PluginRegistry::stopPluginInstances(const QString &plugin_id) {
@@ -1724,7 +1760,7 @@ void PluginRegistry::onSignerPollingChanged(bool enabled) {
     // that owns a device service must start it before it has any device to show.
     for (auto it = m_module_owner.constBegin(); it != m_module_owner.constEnd(); ++it) {
         if (it.key() != nullptr && caller(it.key()).has_value()) {
-            it.key()->setSignerPolling(enabled);
+            host::ask(it.key(), &IModule::setSignerPolling, enabled);
         }
     }
 }

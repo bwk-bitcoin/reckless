@@ -2,6 +2,7 @@
 
 #include "account/RequestId.h"
 #include "catalog/StatusBarItem.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "modules/multikey/MusigAccountController.h"
@@ -119,7 +120,7 @@ void MusigStatusBar::onBackendStateChanged() {
         m_electrum_item->setLabel(TR("status-backend-missing").arg(name));
         return;
     }
-    auto state = m_backend->state();
+    auto state = host::ask(m_backend.data(), &backend::IBlockchain::state);
     if (state.connections.isEmpty()) {
         m_electrum_item->setLabel(TR("status-backend").arg(name));
         m_electrum_item->setToolTip(state.error);

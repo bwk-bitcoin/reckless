@@ -4,6 +4,7 @@
 #include "KeysModule.h"
 #include "KeysView.h"
 
+#include "host/PluginGuard.h"
 #include "modals/AddKey.h"
 #include "modals/KeyDetail.h"
 #include "modals/RegisterDevice.h"
@@ -275,14 +276,14 @@ void KeysTab::rebuildDevices() {
 
 auto KeysTab::deviceRow(const plugin::SignerEntry &entry) const -> catalog::SelectRow * {
     auto *signer = entry.signer;
-    QString fingerprint = signer->fingerprint();
+    QString fingerprint = host::ask(signer, &ISigner::fingerprint);
     QString name = deviceName(*signer);
     if (name.isEmpty()) {
-        name = signer->id();
+        name = host::ask(signer, &ISigner::id);
     }
     QString alias = keyAlias(fingerprint);
     bool known = !alias.isEmpty();
-    bool ready = signer->state() == plugin::SignerState::Ready;
+    bool ready = host::ask(signer, &ISigner::state) == plugin::SignerState::Ready;
     bool registering = m_creations.contains(entry.instanceId);
     // Two devices of one seed would make the same key: one at a time per fingerprint.
     bool canRegister = ready && !fingerprint.isEmpty() && !known && !creating(fingerprint);
@@ -291,7 +292,7 @@ auto KeysTab::deviceRow(const plugin::SignerEntry &entry) const -> catalog::Sele
     if (registering) {
         sub = TR("keys-device-registering");
     } else if (!ready) {
-        sub = signer->stateDetail();
+        sub = host::ask(signer, &ISigner::stateDetail);
     } else if (known) {
         sub = TR("keys-device-registered-as").arg(alias);
     } else {
@@ -312,7 +313,7 @@ auto KeysTab::deviceRow(const plugin::SignerEntry &entry) const -> catalog::Sele
     row->setTitle(name);
     row->setMeta(fingerprint);
     row->setSub(sub);
-    row->setStatus(listEnd(stateBadge(signer->state()), glyph));
+    row->setStatus(listEnd(stateBadge(host::ask(signer, &ISigner::state)), glyph));
     row->setStatusWidth(metric::LIST_STATUS_WIDTH);
     row->setChevron(false);
     row->setEnabled(!known);
@@ -400,13 +401,13 @@ void KeysTab::onDeviceClicked() {
     for (const auto &info : m_module->tabKeys()) {
         aliases.append(KeysModule::toQt(info.alias));
     }
-    if (creating(entry->signer->fingerprint())) {
+    if (creating(host::ask(entry->signer, &ISigner::fingerprint))) {
         return;
     }
     m_register_instance = entry->instanceId;
-    auto *modal =
-        new modal::RegisterDevice(deviceName(*entry->signer), entry->signer->fingerprint(),
-                                  networkLabel(KeysModule::network()), aliases);
+    auto *modal = new modal::RegisterDevice(deviceName(*entry->signer),
+                                            host::ask(entry->signer, &ISigner::fingerprint),
+                                            networkLabel(KeysModule::network()), aliases);
     connect(modal, &modal::RegisterDevice::registerConfirmed, this, &KeysTab::onRegisterConfirmed,
             qontrol::UNIQUE);
     AppController::execModal(modal);
@@ -419,7 +420,8 @@ void KeysTab::onRegisterConfirmed(const QString &alias) {
         showRegisterError(QString(), TR("keys-register-disconnected"));
         return;
     }
-    if (m_creations.contains(entry->instanceId) || creating(entry->signer->fingerprint())) {
+    if (m_creations.contains(entry->instanceId) ||
+        creating(host::ask(entry->signer, &ISigner::fingerprint))) {
         return;
     }
     KeyCreation creation{
@@ -438,7 +440,8 @@ void KeysTab::onRegisterConfirmed(const QString &alias) {
 }
 
 void KeysTab::requestRegisterXpub(KeyCreation &creation) {
-    creation.req = creation.signer->getXpub(creation.paths.at(creation.xpubs.size()));
+    creation.req = host::signerRequest(creation.signer.data(), &ISigner::getXpub,
+                                       creation.paths.at(creation.xpubs.size()));
 }
 
 auto KeysTab::creationFor(const QObject *signer, ReqId req_id) const -> QString {
@@ -452,8 +455,8 @@ auto KeysTab::creationFor(const QObject *signer, ReqId req_id) const -> QString 
 
 auto KeysTab::creating(const QString &fingerprint) const -> bool {
     return std::ranges::any_of(m_creations, [&fingerprint](const KeyCreation &creation) {
-        return !creation.signer.isNull() &&
-               creation.signer->fingerprint().compare(fingerprint, Qt::CaseInsensitive) == 0;
+        return !creation.signer.isNull() && host::ask(creation.signer.data(), &ISigner::fingerprint)
+                                                    .compare(fingerprint, Qt::CaseInsensitive) == 0;
     });
 }
 

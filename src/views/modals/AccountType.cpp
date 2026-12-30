@@ -3,6 +3,7 @@
 #include "AppController.h"
 #include "catalog/SelectRow.h"
 #include "catalog/containers/ModalActions.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/module.h"
 #include "theme/Icon.h"
@@ -18,7 +19,7 @@ const char *const K_TYPE = "typeIndex";
 
 // The icon a type's module names in meta(), a puzzle piece for any other.
 auto typeIcon(const IModule *module) -> IconFn {
-    auto name = module->meta().value(QStringLiteral("icon"));
+    auto name = host::ask(module, &IModule::meta).value(QStringLiteral("icon"));
     if (name == QStringLiteral("reckless")) {
         return icon::spMark;
     }
@@ -170,7 +171,7 @@ void AccountType::startEntry(const QString &id) {
     if (registry != nullptr) {
         registry->startLauncherInstance(module, id);
     } else {
-        module->startInstance(id);
+        host::ask(module, &IModule::startInstance, id);
     }
 }
 

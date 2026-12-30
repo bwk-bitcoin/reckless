@@ -20,6 +20,7 @@
 #include "catalog/inputs/Input.h"
 #include "catalog/inputs/Toggle.h"
 #include "catalog/panels/send/TxFlow.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/transaction.h"
@@ -388,7 +389,7 @@ void Send::init() {
     m_add_output_btn = catalog::btnAddPayment();
     m_clear_outputs_btn = catalog::btnClear();
     m_signing->setParent(this);
-    m_last_balance = m_services.blockchain->balance();
+    m_last_balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
 
     // Fee toggle: OFF = sats (absolute), ON = sats/vb (rate)
     m_fee_toggle = new Toggle;
@@ -953,7 +954,7 @@ void Send::updateCoinRows() {
 
 auto Send::availableCoins() const -> QList<backend::Coin> {
     QList<backend::Coin> coins;
-    for (const auto &coin : m_services.blockchain->coins()) {
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
         if (!coin.spent) {
             coins.append(coin);
         }
@@ -1126,7 +1127,7 @@ void Send::onCoinsChanged() {
         return;
     }
     // Published with the coins, so it counts them already.
-    auto balance = m_services.blockchain->balance();
+    auto balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
     qDebug() << "Send::onCoinsChanged() confirmed:" << balance.confirmedCount
              << "unconfirmed:" << balance.unconfirmedCount;
     // Only rebuild if coins actually changed

@@ -1,6 +1,7 @@
 #include "AppController.h"
 #include "MainWindow.h"
 #include "host/Host.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "interfaces/instance.h"
 #include "interfaces/module.h"
@@ -359,8 +360,9 @@ auto AppController::requestPersistedThemePalette() -> void {
         if (instance == nullptr) {
             continue;
         }
-        auto *provider = instance->theme();
-        if (provider == nullptr || !provider->implemented()) {
+        auto *provider = host::guarded(hostImpl->instanceOwner(instance->id()),
+                                       [instance] { return instance->theme(); });
+        if (provider == nullptr || !host::ask(provider, &IThemeProvider::implemented)) {
             continue;
         }
         if (!m_startup_theme_providers.contains(provider)) {
@@ -370,7 +372,7 @@ auto AppController::requestPersistedThemePalette() -> void {
             connect(provider, qOverload<ReqId, theme::Palette>(&IThemeProvider::palette), this,
                     &AppController::onStartupThemePalette, qontrol::UNIQUE);
         }
-        ReqId reqId = provider->themes();
+        ReqId reqId = host::ask(provider, qOverload<>(&IThemeProvider::themes));
         if (reqId != 0) {
             m_startup_pending_theme_list.insert(reqId, provider);
         }
@@ -395,7 +397,8 @@ auto AppController::onStartupThemeNames(ReqId req_id, const QStringList &themes)
         return;
     }
 
-    ReqId paletteReqId = provider->palette(m_startup_active_theme);
+    ReqId paletteReqId = host::ask(provider, qOverload<const QString &>(&IThemeProvider::palette),
+                                   m_startup_active_theme);
     if (paletteReqId != 0) {
         m_startup_pending_palette.insert(paletteReqId, provider);
     }

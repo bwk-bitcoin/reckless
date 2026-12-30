@@ -8,6 +8,7 @@
 #include "catalog/display/TxIndicators.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/panels/home/CoinsTable.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -26,7 +27,7 @@ Coins::Coins(const Services &services) : m_services(services) {
 }
 
 void Coins::init() {
-    m_balance = m_services.blockchain->balance();
+    m_balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
     m_coins = readCoins();
     m_dates = readDates();
 }
@@ -94,7 +95,7 @@ void Coins::resizeEvent(QResizeEvent *event) {
 
 auto Coins::readCoins() const -> QList<backend::Coin> {
     QList<backend::Coin> coins;
-    for (const auto &coin : m_services.blockchain->coins()) {
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
         if (!coin.spent) {
             coins.append(coin);
         }
@@ -107,7 +108,7 @@ auto Coins::readCoins() const -> QList<backend::Coin> {
 
 auto Coins::readDates() const -> QHash<QString, quint64> {
     QHash<QString, quint64> dates;
-    for (const auto &tx : m_services.blockchain->history()) {
+    for (const auto &tx : host::ask(m_services.blockchain, &backend::IBlockchain::history)) {
         if (tx.timestamp.has_value()) {
             dates.insert(tx.txid, *tx.timestamp);
         }
@@ -146,7 +147,7 @@ void Coins::onInteractionFinished() {
 }
 
 void Coins::onFundsChanged() {
-    auto balance = m_services.blockchain->balance();
+    auto balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
     auto coins = readCoins();
     auto dates = readDates();
     if (same(coins, m_coins) && same(balance, m_balance) && dates == m_dates && !m_stale) {

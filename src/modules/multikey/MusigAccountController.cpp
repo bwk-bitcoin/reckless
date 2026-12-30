@@ -8,6 +8,7 @@
 #include "account/services/ServiceContext.h"
 #include "account/views/Send.h"
 #include "catalog/feedback/MessageModal.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
@@ -519,7 +520,8 @@ auto MusigAccountController::requestSigningPlan() -> uint64_t {
     }
     rust::Vec<LiveDevice> devices;
     for (const auto &entry : Host::get()->signers()) {
-        if (entry.signer != nullptr && entry.signer->state() == plugin::SignerState::Ready) {
+        if (entry.signer != nullptr &&
+            host::ask(entry.signer, &ISigner::state) == plugin::SignerState::Ready) {
             devices.push_back(keys::KeysModule::toLiveDevice(entry));
         }
     }

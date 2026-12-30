@@ -13,6 +13,7 @@
 #include "catalog/display/RouteIcons.h"
 #include "catalog/display/WizardSteps.h"
 #include "catalog/feedback/Notice.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/host.h"
@@ -494,7 +495,7 @@ auto SignModal::strangerRows(const QHash<QString, KeyEntry> &entries) const
         if (device.signer == nullptr) {
             continue;
         }
-        auto fingerprint = device.signer->fingerprint();
+        auto fingerprint = host::ask(device.signer, &ISigner::fingerprint);
         if (fingerprint.isEmpty() || wallet.contains(fingerprint, Qt::CaseInsensitive)) {
             continue;
         }
@@ -675,7 +676,8 @@ void SignModal::onBroadcastClicked() {
     m_broadcast_btn->setEnabled(false);
     m_broadcast_req = account::nextRequestId();
     // Registered before the request: the answer may come during the call.
-    m_blockchain->broadcast(m_broadcast_req, transaction);
+    host::request(m_blockchain.data(), &backend::IBlockchain::broadcast, m_broadcast_req,
+                  transaction);
 }
 
 void SignModal::onRoundChanged(const MusigRoundStatus &status) {

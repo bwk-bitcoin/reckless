@@ -20,6 +20,7 @@
 #include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/ComboBox.h"
 #include "catalog/inputs/Input.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/host.h"
@@ -372,8 +373,8 @@ void RestoreAccount::refreshDevices() {
         row->setTitle(m_device_name(*entry.signer));
         row->setChevron(false);
         row->setClickable(false);
-        if (entry.signer->state() != plugin::SignerState::Ready) {
-            auto detail = entry.signer->stateDetail();
+        if (host::ask(entry.signer, &ISigner::state) != plugin::SignerState::Ready) {
+            auto detail = host::ask(entry.signer, &ISigner::stateDetail);
             row->setSub(detail.isEmpty() ? TR("restore-device-unlock") : detail);
             locked.append(row);
             continue;
@@ -427,7 +428,7 @@ void RestoreAccount::tryDevice(const QString &instance_id, ISigner *signer) {
     auto &device = m_devices[instance_id];
     device.signer = signer;
     device.name = m_device_name(*signer);
-    device.fingerprint = signer->fingerprint();
+    device.fingerprint = host::ask(signer, &ISigner::fingerprint);
     fetchNext(device);
 }
 
@@ -436,7 +437,8 @@ void RestoreAccount::fetchNext(DeviceTry &device) {
         return;
     }
     if (device.path < m_xpub_paths.size()) {
-        device.xpub_req = device.signer->getXpub(m_xpub_paths.at(device.path));
+        device.xpub_req = host::signerRequest(device.signer.data(), &ISigner::getXpub,
+                                              m_xpub_paths.at(device.path));
         return;
     }
     device.xpub_req = 0;

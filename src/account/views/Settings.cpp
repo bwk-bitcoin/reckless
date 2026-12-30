@@ -15,6 +15,7 @@
 #include "catalog/form/FieldNote.h"
 #include "catalog/inputs/Input.h"
 #include "catalog/inputs/Toggle.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
@@ -64,8 +65,10 @@ Settings::~Settings() {
 void Settings::init() {
     // The built-in providers answer during the call: their rows take shape from it.
     m_presentation_req = nextRequestId();
-    m_services.settings->value(m_presentation_req, extension::ENDPOINT_PRESENTATION, QJsonValue());
-    for (const auto &endpoint : m_services.settings->settings().endpoints) {
+    host::request(m_services.settings, &backend::IBackendSettings::value, m_presentation_req,
+                  extension::ENDPOINT_PRESENTATION, QJsonValue());
+    for (const auto &endpoint :
+         host::ask(m_services.settings, &backend::IBackendSettings::settings).endpoints) {
         ServerRow serverRow;
         serverRow.endpoint = endpoint;
         serverRow.presentation = presentationOf(endpoint);
@@ -141,7 +144,8 @@ void Settings::doConnect() {
     connect(m_backup, &QPushButton::clicked, this, &Settings::onBackupClicked, qontrol::UNIQUE);
     // A provider without the extension answers error(): its operations are never busy here.
     m_busy_req = nextRequestId();
-    m_services.settings->value(m_busy_req, extension::ENDPOINTS_BUSY, QJsonValue());
+    host::request(m_services.settings, &backend::IBackendSettings::value, m_busy_req,
+                  extension::ENDPOINTS_BUSY, QJsonValue());
 }
 
 void Settings::connectServices() const {
@@ -167,7 +171,8 @@ void Settings::connectServices() const {
 }
 
 void Settings::view() {
-    auto *network = catalog::pillNetwork(networkName(m_services.settings->settings().network));
+    auto *network = catalog::pillNetwork(
+        networkName(host::ask(m_services.settings, &backend::IBackendSettings::settings).network));
     auto *col = (new qontrol::Column)->spacing(resolve(Spacing::L));
     for (const auto &serverRow : m_rows) {
         auto *server = viewRow(serverRow);
@@ -231,7 +236,8 @@ auto Settings::descriptor() const -> QString {
 void Settings::retranslateUi() {
     m_backup_text->setText(backupSummary());
     m_presentation_req = nextRequestId();
-    m_services.settings->value(m_presentation_req, extension::ENDPOINT_PRESENTATION, QJsonValue());
+    host::request(m_services.settings, &backend::IBackendSettings::value, m_presentation_req,
+                  extension::ENDPOINT_PRESENTATION, QJsonValue());
     showPresentation();
 }
 
@@ -321,7 +327,8 @@ auto Settings::presentationOf(const backend::Endpoint &endpoint) const -> Presen
 }
 
 auto Settings::connection(const QString &id) const -> std::optional<backend::Connection> {
-    for (const auto &connection : m_services.blockchain->state().connections) {
+    for (const auto &connection :
+         host::ask(m_services.blockchain, &backend::IBlockchain::state).connections) {
         if (connection.id == id) {
             return connection;
         }
@@ -427,7 +434,8 @@ void Settings::requestHeight(ServerRow &row) {
         return;
     }
     row.tip_req = nextRequestId();
-    m_services.blockchain->refreshTip(row.tip_req, row.endpoint.id);
+    host::request(m_services.blockchain, &backend::IBlockchain::refreshTip, row.tip_req,
+                  row.endpoint.id);
 }
 
 void Settings::requestCapabilities() {
@@ -444,7 +452,8 @@ void Settings::requestCapabilities() {
         return;
     }
     m_info_req = nextRequestId();
-    m_services.settings->value(m_info_req, extension::ENDPOINT_CAPABILITIES, found->endpoint.id);
+    host::request(m_services.settings, &backend::IBackendSettings::value, m_info_req,
+                  extension::ENDPOINT_CAPABILITIES, found->endpoint.id);
 }
 
 void Settings::startAction(ServerRow &row, Step step) {
@@ -468,7 +477,8 @@ void Settings::finishTest(ServerRow &row, const QString &error) {
     row.action_req = 0;
     row.step = Step::None;
     showError(row, QString());
-    for (const auto &endpoint : m_services.settings->settings().endpoints) {
+    for (const auto &endpoint :
+         host::ask(m_services.settings, &backend::IBackendSettings::settings).endpoints) {
         if (endpoint.id == row.endpoint.id) {
             loadSaved(row, endpoint);
         }
@@ -500,7 +510,8 @@ void Settings::onTestClicked() {
         return;
     }
     startAction(*serverRow, Step::Testing);
-    m_services.settings->testEndpoint(serverRow->action_req, serverRow->tested);
+    host::request(m_services.settings, &backend::IBackendSettings::testEndpoint,
+                  serverRow->action_req, serverRow->tested);
 }
 
 void Settings::onConnectClicked() {
@@ -509,7 +520,8 @@ void Settings::onConnectClicked() {
         return;
     }
     startAction(*serverRow, Step::Connecting);
-    m_services.blockchain->setConnected(serverRow->action_req, serverRow->endpoint.id, true);
+    host::request(m_services.blockchain, &backend::IBlockchain::setConnected, serverRow->action_req,
+                  serverRow->endpoint.id, true);
 }
 
 void Settings::onDisconnectClicked() {
@@ -518,7 +530,8 @@ void Settings::onDisconnectClicked() {
         return;
     }
     startAction(*serverRow, Step::Disconnecting);
-    m_services.blockchain->setConnected(serverRow->action_req, serverRow->endpoint.id, false);
+    host::request(m_services.blockchain, &backend::IBlockchain::setConnected, serverRow->action_req,
+                  serverRow->endpoint.id, false);
 }
 
 void Settings::onUrlEdited() {
@@ -579,7 +592,7 @@ void Settings::onEndpointsChanged() {
 // Heights and capabilities are asked again only when a server's saved address, its
 // connection or the busy state changed: not on every scan or tip update.
 void Settings::refreshEndpoints(bool busy_changed) {
-    auto endpoints = m_services.settings->settings().endpoints;
+    auto endpoints = host::ask(m_services.settings, &backend::IBackendSettings::settings).endpoints;
     bool capabilitiesChanged = busy_changed;
     for (auto &serverRow : m_rows) {
         auto savedUrl = serverRow.saved_url;
@@ -636,9 +649,10 @@ void Settings::onEndpointTested(backend::RequestId request_id) {
     // Passed: saved untested, as the tested server is what Test saves.
     serverRow->action_req = nextRequestId();
     serverRow->step = Step::Saving;
-    auto settings = m_services.settings->settings();
+    auto settings = host::ask(m_services.settings, &backend::IBackendSettings::settings);
     settings.endpoints = {serverRow->tested};
-    m_services.settings->save(serverRow->action_req, settings);
+    host::request(m_services.settings, &backend::IBackendSettings::save, serverRow->action_req,
+                  settings);
 }
 
 void Settings::onSettingsSaved(backend::RequestId request_id) {
@@ -650,7 +664,8 @@ void Settings::onSettingsSaved(backend::RequestId request_id) {
     serverRow->saved = true;
     serverRow->action_req = nextRequestId();
     serverRow->step = Step::Disconnecting;
-    m_services.blockchain->setConnected(serverRow->action_req, serverRow->endpoint.id, false);
+    host::request(m_services.blockchain, &backend::IBlockchain::setConnected, serverRow->action_req,
+                  serverRow->endpoint.id, false);
 }
 
 void Settings::onBlockchainCompleted(backend::RequestId request_id) {

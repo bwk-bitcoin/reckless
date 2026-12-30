@@ -8,6 +8,7 @@
 #include "catalog/display/TxIndicators.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/panels/home/HistoryTable.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -26,9 +27,9 @@ History::History(const Services &services) : m_services(services) {
 }
 
 void History::init() {
-    m_balance = m_services.blockchain->balance();
+    m_balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
     m_history = readHistory();
-    auto state = m_services.blockchain->state();
+    auto state = host::ask(m_services.blockchain, &backend::IBlockchain::state);
     m_tip = stateTip(state);
     m_connected = connectedIds(state);
 }
@@ -104,8 +105,9 @@ void History::showEvent(QShowEvent *event) {
 }
 
 auto History::readHistory() const -> QList<backend::Transaction> {
-    auto history = m_services.blockchain->history();
-    applyLabels(*m_services.labels, m_services.blockchain->coins(), history);
+    auto history = host::ask(m_services.blockchain, &backend::IBlockchain::history);
+    applyLabels(*m_services.labels, host::ask(m_services.blockchain, &backend::IBlockchain::coins),
+                history);
     std::ranges::stable_partition(
         history, [](const backend::Transaction &tx) { return !tx.height.has_value(); });
     return history;
@@ -128,10 +130,12 @@ void History::requestTip() {
     if (!isVisible() || m_tip_request != 0) {
         return;
     }
-    for (const auto &connection : m_services.blockchain->state().connections) {
+    for (const auto &connection :
+         host::ask(m_services.blockchain, &backend::IBlockchain::state).connections) {
         if (connection.connected) {
             m_tip_request = nextRequestId();
-            m_services.blockchain->refreshTip(m_tip_request, connection.id);
+            host::request(m_services.blockchain, &backend::IBlockchain::refreshTip, m_tip_request,
+                          connection.id);
             return;
         }
     }
@@ -176,7 +180,7 @@ void History::onInteractionFinished() {
 
 void History::onFundsChanged() {
     requestTip();
-    auto balance = m_services.blockchain->balance();
+    auto balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
     auto history = readHistory();
     if (same(history, m_history) && same(balance, m_balance) && !m_stale) {
         return;
@@ -188,7 +192,7 @@ void History::onFundsChanged() {
 
 // A connection that comes up is asked its tip.
 void History::onStateChanged() {
-    auto state = m_services.blockchain->state();
+    auto state = host::ask(m_services.blockchain, &backend::IBlockchain::state);
     auto connected = connectedIds(state);
     bool connecting = !(connected - m_connected).isEmpty();
     m_connected = connected;
@@ -201,7 +205,7 @@ void History::onStateChanged() {
 void History::onTipRefreshed(backend::RequestId request_id) {
     if (request_id == m_tip_request) {
         m_tip_request = 0;
-        updateTip(stateTip(m_services.blockchain->state()));
+        updateTip(stateTip(host::ask(m_services.blockchain, &backend::IBlockchain::state)));
     }
 }
 

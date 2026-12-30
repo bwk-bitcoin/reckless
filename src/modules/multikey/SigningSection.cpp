@@ -11,6 +11,7 @@
 #include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
 #include "catalog/inputs/ComboBox.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/transaction.h"
@@ -323,7 +324,7 @@ void SigningSection::openSignModal() {
 
 auto SigningSection::unspentOutpoints() const -> QStringList {
     QStringList outpoints;
-    for (const auto &coin : m_services.blockchain->coins()) {
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
         if (!coin.spent) {
             outpoints.append(coin.outpoint);
         }

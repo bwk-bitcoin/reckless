@@ -20,6 +20,7 @@
 #include "catalog/feedback/Notice.h"
 #include "catalog/form/LabelCell.h"
 #include "catalog/panels/send/TxFlow.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -218,7 +219,7 @@ void TransactionDetails::view() {
     setFixedWidth(TX_DETAILS_W);
     setWizardHeight(true);
     // What the account knows already shows at once; the fetch refreshes it.
-    auto known = m_blockchain->transactionDetails(m_txid);
+    auto known = host::ask(m_blockchain.data(), &backend::IBlockchain::transactionDetails, m_txid);
     if (!known.has_value()) {
         showLoading();
         return;
@@ -534,17 +535,20 @@ void TransactionDetails::requestExtras() {
     }
     m_extras_request = nextRequestId();
     // The built-in providers answer during the call.
-    m_blockchain->value(m_extras_request, extension::TRANSACTION_EXTRAS, QJsonValue(m_txid));
+    host::request(m_blockchain.data(), &backend::IBlockchain::value, m_extras_request,
+                  extension::TRANSACTION_EXTRAS, QJsonValue(m_txid));
 }
 
 void TransactionDetails::requestTip() {
     if (m_blockchain == nullptr || m_tip_request != 0) {
         return;
     }
-    for (const auto &connection : m_blockchain->state().connections) {
+    for (const auto &connection :
+         host::ask(m_blockchain.data(), &backend::IBlockchain::state).connections) {
         if (connection.connected) {
             m_tip_request = nextRequestId();
-            m_blockchain->refreshTip(m_tip_request, connection.id);
+            host::request(m_blockchain.data(), &backend::IBlockchain::refreshTip, m_tip_request,
+                          connection.id);
             return;
         }
     }
@@ -555,7 +559,9 @@ auto TransactionDetails::tip() const -> uint32_t {
     if (m_extras.chainTip.has_value()) {
         return static_cast<uint32_t>(*m_extras.chainTip);
     }
-    return m_blockchain == nullptr ? 0 : stateTip(m_blockchain->state());
+    return m_blockchain == nullptr
+               ? 0
+               : stateTip(host::ask(m_blockchain.data(), &backend::IBlockchain::state));
 }
 
 void TransactionDetails::updateStatus() {
@@ -600,7 +606,8 @@ void TransactionDetails::onBackendUpdated() {
     m_refresh_pending = false;
     m_details_request = nextRequestId();
     // Registered before the request: the answer may come during the call.
-    m_blockchain->fetchTransactionDetails(m_details_request, m_txid);
+    host::request(m_blockchain.data(), &backend::IBlockchain::fetchTransactionDetails,
+                  m_details_request, m_txid);
 }
 
 void TransactionDetails::onInteractionFinished() {

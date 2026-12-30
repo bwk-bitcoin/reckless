@@ -1,8 +1,13 @@
 #include "PluginLibrary.h"
+#include "PluginGuard.h"
 #include "PluginMetadata.h"
 #include "interfaces/module.h"
 
 #include <QCryptographicHash>
+#include <QHash>
+#include <QMetaObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QObject>
 #include <QString>
 #include <QStringLiteral>
@@ -24,6 +29,11 @@
 #include <QPluginLoader>
 #include <QTemporaryDir>
 #include <memory>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #endif
 
 auto hostArchRequirements() -> quint8 {
@@ -145,6 +155,43 @@ auto mappedLibraries() -> std::map<QByteArray, MappedLibrary> & {
     return libraries;
 }
 
+// The image `address` is mapped from, null when none is.
+auto imageOf(const void *address) -> const void * {
+#ifdef Q_OS_WIN
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(address), &module);
+    return module;
+#else
+    Dl_info info{};
+    return dladdr(address, &info) != 0 ? info.dli_fbase : nullptr;
+#endif
+}
+
+// Which library each class met so far comes from. Nothing here goes stale: no library is
+// ever unmapped.
+struct ClassOwners {
+    QMutex mutex;
+    QHash<const void *, QString> libraries;
+    QHash<const QMetaObject *, QString> classes;
+};
+
+auto classOwners() -> ClassOwners & {
+    static ClassOwners owners;
+    return owners;
+}
+
+void addLibrary(const QObject &root, const QString &hash) {
+    auto &owners = classOwners();
+    QMutexLocker lock(&owners.mutex);
+    if (const auto *image = imageOf(root.metaObject()); image != nullptr) {
+        owners.libraries.insert(image, hash);
+    }
+    // The classes its constructor used were met before the library was known.
+    owners.classes.clear();
+}
+
 } // namespace
 
 PluginLibrary::~PluginLibrary() {
@@ -164,7 +211,8 @@ auto PluginLibrary::load(const QByteArray &bytes, const QString &name) -> bool {
     if (!m_error.isEmpty()) {
         return false;
     }
-    auto &library = mappedLibraries()[QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)];
+    auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    auto &library = mappedLibraries()[hash];
     // It would answer this same root object, another plugin's.
     if (library.root != nullptr) {
         m_error = QStringLiteral("the library is already loaded");
@@ -176,13 +224,38 @@ auto PluginLibrary::load(const QByteArray &bytes, const QString &name) -> bool {
     if (library.entry == nullptr) {
         return false;
     }
-    library.root = createRoot(library.entry);
+    try {
+        library.root = createRoot(library.entry);
+    } catch (...) {
+        m_error = host::thrownText();
+        return false;
+    }
     if (library.root == nullptr) {
         m_error = QStringLiteral("the plugin created no instance");
         return false;
     }
     m_instance = library.root;
+    addLibrary(*library.root, QString::fromLatin1(hash.toHex()));
     return true;
+}
+
+auto PluginLibrary::owner(const QObject *object) -> QString {
+    auto &owners = classOwners();
+    QMutexLocker lock(&owners.mutex);
+    if (owners.libraries.isEmpty()) {
+        return {};
+    }
+    for (const auto *current = object; current != nullptr; current = current->parent()) {
+        const auto *type = current->metaObject();
+        auto known = owners.classes.constFind(type);
+        if (known == owners.classes.constEnd()) {
+            known = owners.classes.insert(type, owners.libraries.value(imageOf(type)));
+        }
+        if (!known->isEmpty()) {
+            return *known;
+        }
+    }
+    return {};
 }
 
 void PluginLibrary::deleteInstance() {

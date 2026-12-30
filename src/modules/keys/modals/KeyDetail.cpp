@@ -4,6 +4,7 @@
 #include "FetchXpub.h"
 #include "RevealMnemonic.h"
 #include "Unseal.h"
+#include "host/PluginGuard.h"
 #include "keydetail/KeyRecord.h"
 #include "keydetail/RemoveFlow.h"
 
@@ -607,9 +608,12 @@ void KeyDetail::sendNextRegistration() {
         return;
     }
     m_register_descriptor = m_register_queue.takeFirst();
-    m_register_req = m_registrations.value(m_register_descriptor) == Registration::Registering
-                         ? m_register_signer->registerDescriptor(m_register_descriptor)
-                         : m_register_signer->isDescriptorRegistered(m_register_descriptor);
+    m_register_req =
+        m_registrations.value(m_register_descriptor) == Registration::Registering
+            ? host::signerRequest(m_register_signer.data(), &ISigner::registerDescriptor,
+                                  m_register_descriptor)
+            : host::signerRequest(m_register_signer.data(), &ISigner::isDescriptorRegistered,
+                                  m_register_descriptor);
 }
 
 void KeyDetail::finishRegistrationRequest(Registration state) {

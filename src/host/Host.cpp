@@ -6,6 +6,7 @@
 #include "catalog/containers/Modal.h"
 #include "catalog/feedback/MessageModal.h"
 #include "host/PluginAccess.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "host/PriceFeedCoordinator.h"
 #include "host/ServiceAssembly.h"
@@ -310,8 +311,9 @@ QList<plugin::SignerEntry> HostImpl::signers() const {
     assertGuiThread();
     QList<plugin::SignerEntry> signers;
     for (auto it = m_instances.constBegin(); it != m_instances.constEnd(); ++it) {
-        auto *signer = it.value()->signer();
-        if (signer == nullptr || !signer->implemented()) {
+        auto *signer = host::guarded(m_instance_owner.value(it.key(), nullptr),
+                                     [&it] { return it.value()->signer(); });
+        if (signer == nullptr || !host::ask(signer, &ISigner::implemented)) {
             continue;
         }
         signers.append(plugin::SignerEntry{
@@ -850,7 +852,16 @@ auto HostImpl::supplyService(host::ServiceAssembly &assembly, backend::ServiceKi
     }
     enterFrame(module);
     auto frame = qScopeGuard([this, module] { leaveFrame(module); });
-    auto *service = provider->service(assembly.account(), assembly.network(), kind, watch);
+    backend::IService *service = nullptr;
+    if (auto thrown = host::attempt(module,
+                                    [&] {
+                                        service = provider->service(
+                                            assembly.account(), assembly.network(), kind, watch);
+                                    });
+        thrown.has_value()) {
+        return QStringLiteral("Module %1 failed to supply the %2 service: %3")
+            .arg(known->moduleId, name, *thrown);
+    }
     if (service == nullptr && std::holds_alternative<host::IfSupplied>(source)) {
         supplyUnsupported(assembly, kind);
         return {};
@@ -867,7 +878,10 @@ auto HostImpl::supplyService(host::ServiceAssembly &assembly, backend::ServiceKi
     }
     if (kind == backend::ServiceKind::Account) {
         auto *account = assembly.accountBackend();
-        if (account->id() != assembly.account() || account->network() != assembly.network()) {
+        auto same = host::guarded(account, [account, &assembly] {
+            return account->id() == assembly.account() && account->network() == assembly.network();
+        });
+        if (!same) {
             return QStringLiteral("Module %1 supplies the account service of another account "
                                   "or network")
                 .arg(known->moduleId);
@@ -1134,7 +1148,7 @@ void HostImpl::removeInstance(const QString &id) {
     }
     auto *instance = m_instances.value(id);
     auto priceConnection = m_prices->removeSource(m_price_source_ids.take(id));
-    instance->stop();
+    (void)host::attempt(m_instance_owner.value(id), [instance] { instance->stop(); });
     priceConnection.reset();
     closeOwnedUi(instance);
     dropInstanceHandles(instance);
@@ -1309,14 +1323,15 @@ void HostImpl::registerPriceSource(const QString &instance_id, const QString &pl
     if (instance == nullptr || owner == nullptr || plugin_id.isEmpty()) {
         return;
     }
+    auto meta = host::ask(owner, &IModule::meta);
     auto sourceId = QString::fromUtf8(
-        QJsonDocument(QJsonArray{plugin_id, owner->meta().value(QStringLiteral("id")), instance_id})
+        QJsonDocument(QJsonArray{plugin_id, meta.value(QStringLiteral("id")), instance_id})
             .toJson(QJsonDocument::Compact));
     m_price_source_ids.insert(instance_id, sourceId);
+    auto *feed = host::guarded(owner, [instance] { return instance->feed(); });
     m_prices->addSource(
-        sourceId,
-        QStringLiteral("%1 (%2)").arg(owner->meta().value(QStringLiteral("name")), instance_id),
-        instance->feed());
+        sourceId, QStringLiteral("%1 (%2)").arg(meta.value(QStringLiteral("name")), instance_id),
+        feed);
 }
 
 auto HostImpl::selectedPrice() const -> SelectedPrice {

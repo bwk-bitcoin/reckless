@@ -9,6 +9,7 @@
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/form/ValidationMark.h"
 #include "catalog/inputs/Input.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/signer.h"
 #include "modules/keys/KeysModule.h"
@@ -87,8 +88,8 @@ void FetchNonces::onNextClicked() {
         return;
     }
     auto device = flow::liveDevice(m_fingerprint);
-    if (!device.has_value() ||
-        !device->signer->brand().startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive)) {
+    if (!device.has_value() || !host::ask(device->signer, &ISigner::brand)
+                                    .startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive)) {
         onFetched(TR("keys-nonces-connect"));
         return;
     }

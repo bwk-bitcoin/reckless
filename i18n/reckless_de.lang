@@ -1518,6 +1518,9 @@ settings-plugin-stop-interrupted
 settings-plugin-stopping
 => "Unavailable during shutdown or removal. After an error, use Remove to retry cleanup."
 => "Unavailable during shutdown or removal. After an error, use Remove to retry cleanup.";;
+settings-plugin-threw
+=> "The plugin failed: %1"
+=> "Das Plugin ist fehlgeschlagen: %1";;
 settings-plugin-updated
 => "%1 updated: it loads the new version once turned off and on again."
 => "NONE";;

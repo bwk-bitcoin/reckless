@@ -83,6 +83,8 @@ set(RECKLESS_APP_SOURCES
     src/host/PriceFeedCoordinator.h
     src/host/PluginAccess.h
     src/host/PluginAccess.cpp
+    src/host/PluginGuard.h
+    src/host/PluginGuard.cpp
     src/host/PluginLibrary.h
     src/host/PluginLibrary.cpp
     src/host/PluginRegistry.h
@@ -746,6 +748,12 @@ if(RECKLESS_BUILD_HOST_SMOKE)
             ${CMAKE_SOURCE_DIR}/lib/qontrol/src)
         target_compile_definitions(removal_fixture PRIVATE
             $<TARGET_PROPERTY:Qt6::Widgets,INTERFACE_COMPILE_DEFINITIONS>)
+        qt_add_library(throwing_fixture MODULE tests/host/ThrowingPlugin.cpp)
+        target_link_libraries(throwing_fixture PRIVATE reckless_interfaces)
+        target_include_directories(throwing_fixture PRIVATE
+            $<TARGET_PROPERTY:Qt6::Core,INTERFACE_INCLUDE_DIRECTORIES>)
+        target_compile_definitions(throwing_fixture PRIVATE
+            $<TARGET_PROPERTY:Qt6::Core,INTERFACE_COMPILE_DEFINITIONS>)
         add_dependencies(storage_fixture RunBeforeBuild)
         target_link_libraries(storage_fixture PRIVATE reckless_interfaces)
         target_include_directories(storage_fixture PRIVATE
@@ -883,6 +891,10 @@ if(RECKLESS_BUILD_HOST_SMOKE)
         add_dependencies(${SMOKE} removal_fixture)
         target_compile_definitions(${SMOKE} PRIVATE
             RECKLESS_REMOVAL_FIXTURE="$<TARGET_FILE:removal_fixture>")
+        target_sources(${SMOKE} PRIVATE tests/host/plugin_throw_smoke.cpp)
+        add_dependencies(${SMOKE} throwing_fixture)
+        target_compile_definitions(${SMOKE} PRIVATE
+            RECKLESS_THROWING_FIXTURE="$<TARGET_FILE:throwing_fixture>")
         add_dependencies(${SMOKE} storage_fixture)
         target_compile_definitions(${SMOKE} PRIVATE
             RECKLESS_STORAGE_FIXTURE="$<TARGET_FILE:storage_fixture>")

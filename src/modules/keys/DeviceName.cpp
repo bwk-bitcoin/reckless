@@ -1,5 +1,6 @@
 #include "DeviceName.h"
 
+#include "host/PluginGuard.h"
 #include "interfaces/signer.h"
 
 #include <QHash>
@@ -30,7 +31,7 @@ auto deviceName(const QString &kind, const QString &model) -> QString {
 }
 
 auto deviceName(const ISigner &signer) -> QString {
-    return deviceName(signer.brand(), signer.model());
+    return deviceName(host::ask(&signer, &ISigner::brand), host::ask(&signer, &ISigner::model));
 }
 
 } // namespace keys

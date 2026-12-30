@@ -1,5 +1,6 @@
 #include "FetchXpub.h"
 
+#include "host/PluginGuard.h"
 #include "modules/keys/DeviceName.h"
 #include "modules/keys/KeysModule.h"
 #include "modules/keys/KeysView.h"
@@ -244,7 +245,7 @@ void FetchXpub::fetch() {
     m_path = path();
     connect(device->signer, &ISigner::xpub, this, &FetchXpub::onDeviceXpub, qontrol::UNIQUE);
     connect(device->signer, &ISigner::error, this, &FetchXpub::onDeviceError, qontrol::UNIQUE);
-    m_req = device->signer->getXpub(m_path);
+    m_req = host::signerRequest(device->signer, &ISigner::getXpub, m_path);
     m_fetching_step->setSubtitle(TR("keys-fetching-sub").arg(deviceName(*device->signer)));
     showFetching();
 }

@@ -250,6 +250,10 @@ public:
     ISigner *signer() override;
     IThemeProvider *theme() override;
 
+protected:
+    // The module that registered the instance.
+    [[nodiscard]] auto owner() const -> IModule *;
+
 private:
     HostImpl *m_host = nullptr;
     IModule *m_module = nullptr;

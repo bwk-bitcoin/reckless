@@ -11,6 +11,7 @@
 #include "catalog/containers/ViewSlots.h"
 #include "catalog/feedback/ModalStatus.h"
 #include "catalog/panels/receive/ChunkedAddress.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
@@ -80,8 +81,8 @@ void UsbRouteFlow::start() {
         connect(m_device, &ISigner::addressDisplayed, this, &UsbRouteFlow::onDeviceAddressDisplayed,
                 qontrol::UNIQUE);
         connect(m_device, &ISigner::error, this, &UsbRouteFlow::onDeviceError, qontrol::UNIQUE);
-        m_device_req =
-            m_device->displayAddress(request().descriptor, request().path, request().address);
+        m_device_req = host::signerRequest(m_device.data(), &ISigner::displayAddress,
+                                           request().descriptor, request().path, request().address);
         address = request().address;
         break;
     case Context::Fetch:
@@ -97,7 +98,7 @@ void UsbRouteFlow::start() {
     case Context::FetchXpub:
         connect(m_device, &ISigner::xpub, this, &UsbRouteFlow::onDeviceXpub, qontrol::UNIQUE);
         connect(m_device, &ISigner::error, this, &UsbRouteFlow::onDeviceError, qontrol::UNIQUE);
-        m_device_req = m_device->getXpub(request().path);
+        m_device_req = host::signerRequest(m_device.data(), &ISigner::getXpub, request().path);
         break;
     }
     m_usb_status->setSpinner();

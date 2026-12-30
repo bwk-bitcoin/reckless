@@ -1,6 +1,7 @@
 #include "host/ServiceAssembly.h"
 
 #include "host/Host.h"
+#include "host/PluginGuard.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
@@ -39,7 +40,7 @@ ServiceAssembly::~ServiceAssembly() {
         if (m_host != nullptr) {
             m_host->enterFrame(supplied.provider);
         }
-        provider->releaseService(supplied.service);
+        (void)attempt(supplied.provider, [&] { provider->releaseService(supplied.service); });
         if (m_host != nullptr) {
             m_host->leaveFrame(supplied.provider);
             // Deleted later, most likely: the plugin's code runs until it is.

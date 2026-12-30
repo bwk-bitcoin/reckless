@@ -6,6 +6,7 @@
 #include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
 #include "host/Host.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "interfaces/module.h"
@@ -78,7 +79,7 @@ void MenuTab::onItemClicked() {
     if (module == nullptr || id.isEmpty()) {
         return;
     }
-    if (module->instanceClosing(id)) {
+    if (host::ask(module, &IModule::instanceClosing, id)) {
         AppController::execModal(new catalog::MessageModal(
             TR("launcher-account-closing-title"), TR("launcher-account-closing-message").arg(id)));
         return;
@@ -91,7 +92,7 @@ void MenuTab::onItemClicked() {
     if (registry != nullptr) {
         registry->startLauncherInstance(module, id);
     } else {
-        module->startInstance(id);
+        host::ask(module, &IModule::startInstance, id);
     }
 }
 
@@ -258,7 +259,7 @@ void MenuTab::rebuildRows() {
         // A closing wallet stays clickable, to tell why it does not open yet.
         auto open = AppController::get()->isAccountOpen(entry.id);
         row->setEnabled(!open);
-        if (open || entry.module->instanceClosing(entry.id)) {
+        if (open || host::ask(entry.module, &IModule::instanceClosing, entry.id)) {
             auto *dim = new QGraphicsOpacityEffect(row);
             dim->setOpacity(0.5); // design dims already-open wallets
             row->setGraphicsEffect(dim);

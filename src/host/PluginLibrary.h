@@ -35,6 +35,9 @@ public:
     // Deletes the root object; the library stays mapped.
     void deleteInstance();
     [[nodiscard]] auto errorString() const -> QString;
+    // The sha256, in hex, of the library `object` or its nearest parent that is a plugin's
+    // comes from; empty for the host's own. Any thread, on that thread's objects.
+    [[nodiscard]] static auto owner(const QObject *object) -> QString;
 
 private:
     QString m_error;

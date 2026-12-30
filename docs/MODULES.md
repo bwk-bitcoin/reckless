@@ -731,6 +731,32 @@ marks an unsolicited push not tied to a specific request. If a capability's
 `implemented()` is `false`, calling its methods is a no-op and **no result signal is
 ever emitted**. Results are delivered to the GUI thread via queued signals.
 
+### Exceptions
+
+An exception a plugin lets out ends the whole process, unless something catches it first.
+The host catches what it can and shows it as the plugin's error, in its row in Settings:
+
+- every call the host makes into a plugin: its root object, modules, instances, account
+  services, feeds, signers and theme providers. A shutdown that throws counts as refused,
+  a deletion that throws as failed, a service or signer request that throws is answered
+  with `error()`, and a getter that throws reads as empty;
+- every event delivered to one of the plugin's objects, or to a host object below one of
+  them: a click in its widget, its timer, a queued call, in the GUI thread or in a
+  `QThread` that runs an event loop.
+
+What only the plugin can catch, because it never passes through the host's code:
+
+- **a thread of its own**: wrap the whole body given to `QThread::create`, `std::thread`,
+  `QtConcurrent` or a thread pool in `try` / `catch (...)`, and report the failure with
+  the capability's `error()`;
+- a slot it connects straight to a host signal (`HostEvents`), which runs inside the host's
+  own event: catch there too;
+- **a Rust panic**: `cxx` turns one that reaches C++ into an abort. Use
+  `std::panic::catch_unwind` inside the Rust function.
+
+Nothing catches a crash, an `abort()`, a failed assertion, or an exception leaving a
+destructor or a `noexcept` function: a plugin runs in Reckless's process, and these end it.
+
 ## Capability Interfaces
 
 These are the **data** capabilities only; **UI is pushed to the host** (see The

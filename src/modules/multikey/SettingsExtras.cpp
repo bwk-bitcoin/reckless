@@ -10,6 +10,7 @@
 #include "catalog/display/Label.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/inputs/ComboBox.h"
+#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
@@ -416,7 +417,7 @@ void SettingsExtras::onRescanClicked() {
     m_rescan_req = account::nextRequestId();
     m_rescan_btn->setEnabled(false);
     m_rescan_status->setVisible(false);
-    m_backend->rescan(m_rescan_req, m_rescan_height);
+    host::request(m_backend.data(), &backend::IBlockchain::rescan, m_rescan_req, m_rescan_height);
 }
 
 void SettingsExtras::onRescanCompleted(backend::RequestId request_id) {

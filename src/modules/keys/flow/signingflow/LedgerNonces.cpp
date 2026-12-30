@@ -1,5 +1,6 @@
 #include "LedgerNonces.h"
 
+#include "host/PluginGuard.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
 #include "modules/keys/KeysModule.h"
@@ -17,10 +18,13 @@ namespace keys::flow {
 LedgerNonces::LedgerNonces(KeysModule *module, ISigner *device, QString instance_id,
                            QString fingerprint, QString descriptor, unsigned int quantity,
                            QObject *owner, QString signing_psbt)
-    : m_device(device), m_instance_id(std::move(instance_id)),
-      m_fingerprint(std::move(fingerprint)), m_descriptor(std::move(descriptor)),
+    : m_device(device),
+      m_instance_id(std::move(instance_id)),
+      m_fingerprint(std::move(fingerprint)),
+      m_descriptor(std::move(descriptor)),
       m_signing_psbt(std::move(signing_psbt)),
-      m_quantity(quantity), m_work(std::make_shared<Work>()) {
+      m_quantity(quantity),
+      m_work(std::make_shared<Work>()) {
     connect(this, &LedgerNonces::cacheChanged, module, &KeysModule::nonceSessionsChanged,
             qontrol::UNIQUE);
     connect(owner, &QObject::destroyed, this, &LedgerNonces::onCancel, qontrol::UNIQUE);
@@ -37,13 +41,12 @@ LedgerNonces::LedgerNonces(KeysModule *module, ISigner *device, QString instance
 void LedgerNonces::start() {
     auto work = m_work;
     m_thread = QThread::create([work, fingerprint = m_fingerprint.toStdString(),
-                               descriptor = m_descriptor.toStdString(),
-                               quantity = m_quantity,
-                               signingPsbt = m_signing_psbt.toStdString()]() mutable {
-        work->fetch.emplace(signingPsbt.empty()
-                                ? ::ledger_nonce_fetch(fingerprint, descriptor, quantity)
-                                : ::ledger_nonce_fetch_for_signing(fingerprint, descriptor,
-                                                                   signingPsbt));
+                                descriptor = m_descriptor.toStdString(), quantity = m_quantity,
+                                signingPsbt = m_signing_psbt.toStdString()]() mutable {
+        work->fetch.emplace(
+            signingPsbt.empty()
+                ? ::ledger_nonce_fetch(fingerprint, descriptor, quantity)
+                : ::ledger_nonce_fetch_for_signing(fingerprint, descriptor, signingPsbt));
         work->payload = work->fetch.value()->payload();
         work.reset();
     });
@@ -68,11 +71,13 @@ void LedgerNonces::onWorkFinished() {
         finish(QString());
         return;
     }
-    if (m_device.isNull() || m_device->state() != plugin::SignerState::Ready) {
+    if (m_device.isNull() ||
+        host::ask(m_device.data(), &ISigner::state) != plugin::SignerState::Ready) {
         finish(QStringLiteral("Ledger device disconnected"));
         return;
     }
-    m_req = m_device->signWithDescriptor(payload, m_descriptor);
+    m_req =
+        host::signerRequest(m_device.data(), &ISigner::signWithDescriptor, payload, m_descriptor);
 }
 
 void LedgerNonces::onDeviceSigned(ReqId req_id, const QString &psbt_base64) {

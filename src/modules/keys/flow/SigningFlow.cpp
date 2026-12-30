@@ -1,5 +1,6 @@
 #include "SigningFlow.h"
 
+#include "host/PluginGuard.h"
 #include "signingflow/HotRouteFlow.h"
 #include "signingflow/LiveDevice.h"
 #include "signingflow/QrRouteFlow.h"
@@ -436,7 +437,7 @@ auto SigningFlow::otherDevices() const -> QList<OtherDevice> {
         if (entry.signer == nullptr) {
             continue;
         }
-        QString fingerprint = entry.signer->fingerprint();
+        QString fingerprint = host::ask(entry.signer, &ISigner::fingerprint);
         bool known = std::ranges::any_of(m_rows, [&fingerprint](const FlowRow &row) {
             return sameFingerprint(row.fingerprint, fingerprint);
         });

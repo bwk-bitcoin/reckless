@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "catalog/containers/Tabs.h"
 #include "host/Host.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/instance.h"
 #include "theme/Icon.h"
@@ -247,7 +248,8 @@ auto MainWindow::closeEvent(QCloseEvent *event) -> void {
         auto activeInstances = host->liveInstances();
         for (auto *instance : activeInstances) {
             if (instance != nullptr) {
-                instance->stop();
+                (void)host::attempt(host->instanceOwner(instance->id()),
+                                    [instance] { instance->stop(); });
             }
         }
     }
