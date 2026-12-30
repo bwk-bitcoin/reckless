@@ -16,8 +16,8 @@ class ISigner;
 // the device's own ISigner for a connected USB route, a signer supplied by the keys
 // module for a hot, QR or SD card route, and a stand-in that answers only info and
 // cached xpubs when no route is usable. `can_sign` is false for that stand-in.
-// `descriptor_route` is the route spDescriptor() fetches over (hot), Unknown when
-// the key has none. `can_show_address` is true when the key has a USB or QR
+// `descriptor_route` is the route spDescriptor() fetches over (QR or hot), Unknown
+// when the key has neither. `can_show_address` is true when the key has a USB or QR
 // route, a device with a screen verifyAddress() can show an address on. `route` is the
 // key's first route, connected or not, Unknown when it has none. `on_device` is true
 // when the key's best route is its connected USB device: signOnDevice(),

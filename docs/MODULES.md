@@ -1762,10 +1762,11 @@ saved.
   scan path asks for a silent payment scan key, which no connected device gives
   (`ISigner` has no such request, and bwk-hwi reports silent payments for no USB device):
   for a backup only a scan key opens, each device's row says so and it is asked nothing.
-  The keys of Keys that can give one (a hot route, `KeyEntry::descriptor_route`) are
+  The keys of Keys that can give one (a QR or hot route, `KeyEntry::descriptor_route`) are
   then listed too, on the scan path's network (any test network for coin 1), and a click
-  asks one for its silent payment account (`IKeys::spDescriptor()`, its
-  password): the sp() descriptor it answers is tried, its scan secret the key. Under Other
+  asks one for its silent payment account (`IKeys::spDescriptor()`, its QR
+  exchange or its password): the sp() descriptor it answers is tried, its scan secret the
+  key. A QR device whose reported bits lack silent payment accounts gives none. Under Other
   options: the paths, an xpub pasted or imported from a file, and a mnemonic, typed once
   its risk is acknowledged, which gives its scan secret at a scan path and its public key
   elsewhere. An invalid xpub or mnemonic, and one that cannot decrypt the backup, are said

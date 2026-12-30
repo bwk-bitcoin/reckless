@@ -23,6 +23,8 @@ public:
     explicit QrEngine(QObject *parent = nullptr);
     // Each path is written m/...
     virtual void getXpubs(const QStringList &paths) = 0;
+    // The watch-only sp() descriptor of the silent payment account.
+    virtual void getSpDescriptor() = 0;
     // To the device of the key `fingerprint`: the request carries what that key's
     // recorded registration of `descriptor` needs (ws-plaude/silent#117).
     virtual void sign(const QString &fingerprint, const QString &psbt_v2_hex,
@@ -54,6 +56,7 @@ signals:
     // One xpub per path asked, in the order asked.
     void xpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpubs,
                const qr::QrDevice &device);
+    void spDescriptor(const QString &descriptor);
     void signedPsbt(const QString &psbt_v2_hex);
     // The prepared answer checked out and is in the cache.
     void noncesPrepared();

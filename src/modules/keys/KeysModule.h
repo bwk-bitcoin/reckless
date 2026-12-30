@@ -189,8 +189,8 @@ public:
     // module-supplied route signer, or the offline stand-in) and wraps it as a
     // KeyEntry. Called by KeysBus for every KeyInfo it hands out.
     [[nodiscard]] auto buildKeyEntry(const KeyInfo &info) -> KeyEntry;
-    // The route a key hands its sp() descriptor over: its usable hot route, Unknown when
-    // it has none. A QR device gives no scan secret (BIP-377).
+    // The route a key hands its sp() descriptor over: its first usable hot route or QR
+    // route whose device may export it, Unknown when it has none.
     [[nodiscard]] static auto descriptorRoute(const KeyInfo &info) -> KeyRouteKind;
     // The route a key hands an xpub over: its connected USB device first, then its QR
     // or usable hot route, Unknown when it has none.

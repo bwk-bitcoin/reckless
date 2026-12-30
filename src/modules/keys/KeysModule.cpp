@@ -677,7 +677,8 @@ auto KeysModule::buildKeyEntry(const KeyInfo &info) -> KeyEntry {
 
 auto KeysModule::descriptorRoute(const KeyInfo &info) -> KeyRouteKind {
     for (const auto &route : info.routes) {
-        if (route == KeyRouteKind::Hot && info.has_hot_secret) {
+        if ((route == KeyRouteKind::Hot && info.has_hot_secret) ||
+            (route == KeyRouteKind::Qr && info.qr_exports_sp_account)) {
             return route;
         }
     }

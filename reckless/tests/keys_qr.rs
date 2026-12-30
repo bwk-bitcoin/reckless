@@ -739,6 +739,118 @@ fn test_four_path_xpubs_response_keeps_the_request_order() {
     );
 }
 
+// ===== Silent payment account =====
+
+/// bip377 test_vectors/get_sp_descriptor.json, from the test mnemonic, REQUEST_ID 1: the
+/// request, then the ok answer.
+const SP_DESCRIPTOR_VECTORS: [(bitcoin::Network, reckless::Network, &str, &str); 2] = [
+    (
+        bitcoin::Network::Regtest,
+        reckless::Network::Regtest,
+        "4249503337370108000103800001608000000180000000",
+        "42495033373701880001997370285b37336335646130612f333532272f31272f30275d7473707363616e31\
+         7138706a63647937717a6c7a786c3434636877327473616e767a6737647477686b7166336e73767a6d6461\
+         766c7332656b6c387171397165737368793677396b6e6464723832356b71703434323330327a7577646468\
+         367674716b377a717667737a6163653961637a676e75716e3329236b65333377753368",
+    ),
+    (
+        bitcoin::Network::Bitcoin,
+        reckless::Network::Bitcoin,
+        "4249503337370108000103800001608000000080000000",
+        "42495033373701880001987370285b37336335646130612f333532272f30272f30275d73707363616e3171\
+         30726e6c366c667430676b7067346e736e3532387167647079746664656a34306174647167727870717173\
+         6738633572387679733937337070763779356339637068676b7a6d36673465666d686863646b617a743837\
+         676778777a3370727570686339766b6b78786874767961672923343239733636646e",
+    ),
+];
+
+/// Answers an sp account request on `network` with `descriptor`.
+fn answer_sp_descriptor(network: bitcoin::Network, descriptor: String) -> Result<String, Error> {
+    let mut session = QrSession::new();
+    session
+        .get_sp_descriptor(network)
+        .expect("get_sp_descriptor request");
+    let encoded = respond(
+        &session,
+        response::Body::SpDescriptor(response::SpDescriptor { descriptor }),
+    );
+    let answer = session.decode_response(&encoded);
+    assert_eq!(
+        session.outstanding_id().is_some(),
+        answer.is_err(),
+        "only an accepted answer ends the exchange"
+    );
+    match answer? {
+        QrResponse::SpDescriptor(answer) => Ok(answer.descriptor),
+        _ => panic!("not an sp descriptor answer"),
+    }
+}
+
+#[test]
+fn test_sp_descriptor_exchange_matches_the_vectors_and_the_hot_key() {
+    for (network, reckless_network, request_hex, answer_hex) in SP_DESCRIPTOR_VECTORS {
+        let mut session = QrSession::new();
+        let request = session
+            .get_sp_descriptor(network)
+            .expect("get_sp_descriptor request");
+        assert_eq!(hex::encode(request.message()), request_hex, "on {network}");
+
+        let answer = session
+            .decode_response(&hex::decode(answer_hex).expect("hex"))
+            .expect("the vector is accepted");
+        assert!(
+            !format!("{answer:?}").contains("spscan1"),
+            "the scan secret stays out of Debug"
+        );
+        let QrResponse::SpDescriptor(answer) = answer else {
+            panic!("not an sp descriptor answer on {network}");
+        };
+        assert_eq!(
+            answer.descriptor,
+            common::descriptor_from_mnemonic(TEST_MNEMONIC, reckless_network),
+            "expected the hot key's watch-only sp() descriptor on {network}"
+        );
+        assert!(session.outstanding_id().is_none());
+    }
+}
+
+#[test]
+fn test_sp_descriptor_of_another_account_or_form_is_refused() {
+    let testnet = common::descriptor_from_mnemonic(TEST_MNEMONIC, reckless::Network::Regtest);
+    let mainnet = common::descriptor_from_mnemonic(TEST_MNEMONIC, reckless::Network::Bitcoin);
+    let (with_spend_secret, _) = sp_descriptor_with_origin();
+    let other_account = testnet.replace("/352'/1'/0']", "/352'/1'/1']");
+    for refused in [
+        mainnet,
+        other_account,
+        with_spend_secret,
+        sp_descriptor_without_origin(),
+    ] {
+        let answer = answer_sp_descriptor(bitcoin::Network::Regtest, refused);
+        assert!(
+            matches!(answer, Err(Error::SpDescriptorAnswer(_))),
+            "expected the answer refused, got {:?}",
+            answer.err()
+        );
+    }
+    assert_eq!(
+        answer_sp_descriptor(bitcoin::Network::Regtest, testnet.clone()).expect("accepted"),
+        testnet
+    );
+}
+
+#[test]
+fn test_sp_descriptor_with_a_wrong_checksum_is_refused() {
+    let descriptor = common::descriptor_from_mnemonic(TEST_MNEMONIC, reckless::Network::Regtest);
+    let (body, _) = descriptor.split_once('#').expect("a checksum");
+    let answer = answer_sp_descriptor(bitcoin::Network::Regtest, format!("{body}#qqqqqqqq"));
+    assert!(
+        matches!(answer, Err(Error::DescriptorParse(_))),
+        "expected the checksum refused, got {:?}",
+        answer.err()
+    );
+}
+
 // ===== Silent payment address verification =====
 
 const SP_ADDRESS: &str = "tsp1qqexample";

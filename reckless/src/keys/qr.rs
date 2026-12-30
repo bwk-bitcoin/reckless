@@ -13,8 +13,11 @@ use bip377::{
     ll::{
         decode, encode_request,
         request::{self, Scan, SpKeys},
-        response, Message, MessageType, Request, RequestId, Response, SignResponseKind,
+        response,
+        types::DerivationPath as ProtocolPath,
+        Message, MessageType, Request, RequestId, Response, SignResponseKind,
     },
+    sp_descriptor,
 };
 use bitcoin::{
     bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub},
@@ -24,13 +27,14 @@ use bwk_sp::{
     account::bip375,
     bwk_sign::{bwk_descriptor::sp_descriptor::SpDescriptor, qr_musig_host::merge_signatures_v2},
     bwk_tx::bwk_psbt::{PsbtV2, TxModifiable},
-    receiver::{scan_path, spend_path},
+    receiver::{bip352_base_derivation, scan_path, spend_path},
 };
 
 use crate::{
     hwi,
     keys::{
         error::Error,
+        hot,
         musig_sessions::{
             Host, QrMusigAnswer, QrPreparationMaterial, QrSigningMaterial, PEER_CAPABILITIES,
         },
@@ -76,12 +80,15 @@ struct Outstanding {
     /// it takes silent payment entries, which the reply's entries merge into. `None`
     /// when the request asked for a full PSBT.
     signatures_into: Option<PsbtV2>,
+    /// The BIP-352 account a `GetSpDescriptor` request asked, which the descriptor
+    /// answered must be of. `None` for every other request.
+    sp_account: Option<ProtocolPath>,
     /// The nonce cache exchange of a Nonce Preparation request or of a Signing
     /// request naming a cached session. `None` for every other request.
     musig: Option<MusigOutstanding>,
 }
 
-/// Allocates request ids, builds the five signing-flow requests, and remembers the one
+/// Allocates request ids, builds the signing-flow requests, and remembers the one
 /// outstanding request a response is checked against.
 #[derive(Default)]
 pub struct QrSession {
@@ -124,6 +131,21 @@ impl QrSession {
         let keys = paths.iter().map(RustBitcoin::to_ll_path).collect();
         let body = request::Body::GetKeys(request::GetKeys { keys });
         self.issue(body, Some(paths), None, None)
+    }
+
+    /// Asks the device for the watch-only sp() descriptor of its silent payment account
+    /// on `network` (BIP-377 Get SP Descriptor). The answer is an SpDescriptor.
+    pub fn get_sp_descriptor(&mut self, network: Network) -> Result<QrRequest, Error> {
+        let path = DerivationPath::from(bip352_base_derivation(network, hot::sp_account()?));
+        let account_path = RustBitcoin::to_ll_path(&path);
+        let body = request::Body::GetSpDescriptor(request::GetSpDescriptor {
+            account_path: account_path.clone(),
+        });
+        let request = self.issue(body, None, None, None)?;
+        if let Some(outstanding) = self.outstanding.as_mut() {
+            outstanding.sp_account = Some(account_path);
+        }
+        Ok(request)
     }
 
     /// The capability bits of the device the next requests go to, as recorded.
@@ -348,6 +370,7 @@ impl QrSession {
             expected_address: None,
             original_psbt_v2: None,
             signatures_into: None,
+            sp_account: None,
             musig: Some(musig),
         });
         QrRequest { id, message }
@@ -371,6 +394,7 @@ impl QrSession {
             expected_address,
             original_psbt_v2,
             signatures_into: None,
+            sp_account: None,
             musig: None,
         });
         Ok(QrRequest { id, message })
@@ -466,11 +490,16 @@ impl QrSession {
             response::Body::AddressUri(address_uri) => {
                 validate_address_uri(address_uri, outstanding.expected_address.clone())?
             }
-            // Never asked for: Get Info and Get SP Descriptor answer no request this
-            // session sends, and nonce preparations are answered to the host above.
-            response::Body::Info(_)
-            | response::Body::SpDescriptor(_)
-            | response::Body::NoncesPrepared(_) => {
+            response::Body::SpDescriptor(answer) => {
+                let account_path = outstanding
+                    .sp_account
+                    .as_ref()
+                    .expect("a GetSpDescriptor request always records its account");
+                validate_sp_descriptor(answer, account_path)?
+            }
+            // Never asked for: Get Info answers no request this session sends, and nonce
+            // preparations are answered to the host above.
+            response::Body::Info(_) | response::Body::NoncesPrepared(_) => {
                 return Err(Error::ResponseKindMismatch {
                     expected: expected_type,
                     got: got_type,
@@ -482,6 +511,18 @@ impl QrSession {
         self.outstanding = None;
         Ok(parsed)
     }
+}
+
+/// The sp() descriptor answered must be the watch-only one of the account asked, its
+/// keys and checksum valid: bip377 checks its shape only.
+fn validate_sp_descriptor(
+    answer: response::SpDescriptor,
+    account_path: &ProtocolPath,
+) -> Result<QrResponse, Error> {
+    sp_descriptor::validate(account_path, &answer.descriptor)?;
+    SpDescriptor::from_str(&answer.descriptor)
+        .map_err(|e| Error::DescriptorParse(e.to_string()))?;
+    Ok(QrResponse::SpDescriptor(answer))
 }
 
 /// The error a signer's refusal surfaces as.
@@ -569,6 +610,9 @@ pub enum QrResponse {
     },
     /// The device no longer holds the wallet `alias` (ws-plaude/silent#130).
     Unregistered { alias: String },
+    /// The watch-only sp() descriptor of the account asked. It holds the scan secret,
+    /// which bip377's type keeps out of `Debug`.
+    SpDescriptor(response::SpDescriptor),
     /// Whether the device's independently derived address matched the one the
     /// caller asked it to confirm.
     AddressVerified(bool),

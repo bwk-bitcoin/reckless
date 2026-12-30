@@ -86,7 +86,7 @@ void UsbRouteFlow::start() {
         address = request().address;
         break;
     case Context::Fetch:
-        // A descriptor only comes back from a hot key.
+        // A descriptor only comes back over QR codes or from a hot key.
         emit failed(TR("keys-sp-descriptor-unavailable"));
         return;
     case Context::Register:

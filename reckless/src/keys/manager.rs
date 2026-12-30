@@ -30,9 +30,12 @@ use crate::keys::{
         has_musig_inputs, inspect_bytes, musig_completed_fingerprints, musig_nonces_complete,
         ordinary_signature_complete, parse_v2, PsbtArtifacts,
     },
-    record::{DescriptorEntry, DeviceRecord, KeyRecord, RouteKind, SecretEnvelope, XpubEntry},
+    record::{
+        DescriptorEntry, DeviceRecord, KeyRecord, RouteKind, SecretEnvelope, XpubEntry, QR_MODULE,
+    },
     store::KeyStore,
-    supports_musig, supports_nonce_cache, CAPABILITY_MUSIG, CAPABILITY_MUSIG_CACHE,
+    supports_musig, supports_nonce_cache, supports_sp_accounts, CAPABILITY_MUSIG,
+    CAPABILITY_MUSIG_CACHE,
 };
 
 /// One signing device as currently seen by a hardware backend, for example HWI.
@@ -727,6 +730,26 @@ impl KeyManager {
             || self
                 .live_device_for(fingerprint)
                 .is_some_and(|device| supports_musig(device.capabilities))
+    }
+
+    /// The capability bits the QR device of `fingerprint` last reported, `None` when no
+    /// QR device is recorded for it (ws-plaude/silent#139).
+    pub fn qr_device_capabilities(&self, fingerprint: Fingerprint) -> Option<u32> {
+        self.key(fingerprint)?
+            .devices
+            .iter()
+            .rev()
+            .find(|device| device.module == QR_MODULE)
+            .map(|device| device.capabilities)
+    }
+
+    /// Whether the key's QR device may export its silent payment account's descriptor:
+    /// it reported that it holds such accounts, or its bits are not known.
+    pub fn qr_exports_sp_account(&self, fingerprint: Fingerprint) -> bool {
+        match self.qr_device_capabilities(fingerprint) {
+            None | Some(0) => true,
+            Some(capabilities) => supports_sp_accounts(capabilities),
+        }
     }
 
     /// Derived from the record, never stored.
@@ -1433,7 +1456,8 @@ mod tests {
 
     use super::*;
     use crate::keys::{
-        record::SecretEnvelope, CAPABILITY_ORDINARY, CAPABILITY_SILENT_PAYMENTS, CAPABILITY_TAPROOT,
+        record::SecretEnvelope, CAPABILITY_ORDINARY, CAPABILITY_SILENT_PAYMENTS,
+        CAPABILITY_SP_ACCOUNTS, CAPABILITY_TAPROOT,
     };
 
     fn fingerprint(value: u32) -> Fingerprint {
@@ -2063,6 +2087,41 @@ mod tests {
         hot.secret = Some(test_secret());
         manager.add_key(hot).expect("add hot key");
         assert!(manager.can_musig(fingerprint(2)), "a hot key signs MuSig2");
+    }
+
+    #[test]
+    fn a_qr_device_exports_an_sp_account_unless_its_bits_say_otherwise() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut manager = manager_over(tmp.path(), Network::Regtest);
+        let record = KeyRecord::new(fingerprint(1), Network::Regtest, "alias".to_string());
+        manager.add_key(record).expect("add key");
+        assert!(
+            manager.qr_exports_sp_account(fingerprint(1)),
+            "a key with no recorded device is asked"
+        );
+
+        for (version, capabilities, exports) in [
+            ("1", 0, true),
+            ("2", CAPABILITY_MUSIG, false),
+            ("3", CAPABILITY_MUSIG | CAPABILITY_SP_ACCOUNTS, true),
+        ] {
+            let device = DeviceRecord {
+                kind: "hardware".to_string(),
+                model: "model".to_string(),
+                serial: format!("serial {version}"),
+                module: QR_MODULE.to_string(),
+                version: version.to_string(),
+                capabilities,
+            };
+            manager
+                .record_device(fingerprint(1), device)
+                .expect("record device");
+            assert_eq!(
+                manager.qr_exports_sp_account(fingerprint(1)),
+                exports,
+                "with the bits {capabilities:#x}"
+            );
+        }
     }
 
     #[test]

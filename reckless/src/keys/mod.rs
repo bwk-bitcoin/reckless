@@ -161,6 +161,11 @@ pub fn supports_nonce_cache(capabilities: u32) -> bool {
     capabilities & CAPABILITY_MUSIG_CACHE != 0
 }
 
+/// Whether the device holds silent payment accounts, so can export one's descriptor.
+pub fn supports_sp_accounts(capabilities: u32) -> bool {
+    capabilities & CAPABILITY_SP_ACCOUNTS != 0
+}
+
 /// Whether `capabilities` include MuSig2.
 pub fn supports_musig(capabilities: u32) -> bool {
     capabilities & CAPABILITY_MUSIG != 0

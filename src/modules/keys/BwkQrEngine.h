@@ -16,6 +16,7 @@ class BwkQrEngine final : public qr::QrEngine {
 public:
     explicit BwkQrEngine(KeysModule *module, QObject *parent = nullptr);
     void getXpubs(const QStringList &paths) override;
+    void getSpDescriptor() override;
     void sign(const QString &fingerprint, const QString &psbt_v2_hex,
               const QString &descriptor) override;
     void prepareMusig(const QString &fingerprint, const QString &descriptor) override;

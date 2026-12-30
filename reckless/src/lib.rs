@@ -210,6 +210,7 @@ mod ffi {
         Registration,
         AddressVerified,
         SignedPsbt,
+        SpDescriptor,
         MusigPrepared,
         MusigSignedPsbt,
         /// The device forgot the wallet (bipqr Unregister Descriptor, ws-plaude/silent#130).
@@ -1197,6 +1198,9 @@ mod ffi {
         /// Signs MuSig2: a hot secret, or a recorded or live device reporting the
         /// MuSig2 capability.
         pub can_musig: bool,
+        /// Its QR device may export its silent payment account's descriptor: false only
+        /// when the device reported that it holds no such account.
+        pub qr_exports_sp_account: bool,
     }
 
     /// A device remembered for a key. `model` and `serial` are empty until bwk-hwi
@@ -3176,6 +3180,7 @@ mod ffi {
         // Each builder makes its request the outstanding one a response is checked
         // against.
         fn qr_request_get_xpubs(self: &mut KeysModule, paths: Vec<String>) -> QrMessageResult;
+        fn qr_request_get_sp_descriptor(self: &mut KeysModule) -> QrMessageResult;
         /// The form of `descriptor` follows the bits of the QR device recorded for
         /// `fingerprint` (ws-plaude/silent#139).
         fn qr_request_register_descriptor(
@@ -3223,6 +3228,9 @@ mod ffi {
         fn kind(self: &QrResponse) -> QrResponseKind;
         /// The signer's fingerprint when kind() is Xpubs, else empty.
         fn fingerprint(self: &QrResponse) -> String;
+        /// The sp() descriptor when kind() is SpDescriptor, else empty. It holds the scan
+        /// secret.
+        fn descriptor(self: &QrResponse) -> String;
         /// The signed PSBT as v2 hex when kind() is SignedPsbt, else empty.
         fn psbt_hex(self: &QrResponse) -> String;
         /// The device vendor when kind() is Xpubs, else empty.

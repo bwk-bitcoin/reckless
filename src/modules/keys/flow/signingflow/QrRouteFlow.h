@@ -48,6 +48,7 @@ public slots:
     void onQrVerified(bool matched);
     void onQrRegistered(bool registered, bool stored, const QString &proof_hex);
     void onQrUnregistered();
+    void onQrSpDescriptor(const QString &descriptor);
     void onQrXpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpubs,
                    const qr::QrDevice &device);
     void onQrError(qr::QrError kind, const QString &message, quint8 device_code);

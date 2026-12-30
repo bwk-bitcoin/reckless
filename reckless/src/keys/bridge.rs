@@ -831,6 +831,14 @@ impl KeysModule {
         to_message(self.session.get_xpubs(parsed))
     }
 
+    /// The silent payment account's descriptor, on the module's network.
+    pub fn qr_request_get_sp_descriptor(&mut self) -> ffi::QrMessageResult {
+        let Some(manager) = self.inner.as_ref() else {
+            return failed_message(&self.error);
+        };
+        to_message(self.session.get_sp_descriptor(manager.network()))
+    }
+
     pub fn qr_request_register_descriptor(
         &mut self,
         fingerprint: &str,
@@ -843,14 +851,7 @@ impl KeysModule {
     /// The capability bits the QR device of `fingerprint` last reported, `None` when no
     /// QR device is recorded for it (ws-plaude/silent#139).
     fn qr_device_capabilities(&self, fingerprint: Fingerprint) -> Option<u32> {
-        self.inner
-            .as_ref()?
-            .key(fingerprint)?
-            .devices
-            .iter()
-            .rev()
-            .find(|device| device.module == crate::keys::record::QR_MODULE)
-            .map(|device| device.capabilities)
+        self.inner.as_ref()?.qr_device_capabilities(fingerprint)
     }
 
     /// The next request goes to the QR device of `fingerprint`: its form follows that
@@ -1651,8 +1652,17 @@ impl QrResponse {
             Ok(qr::QrResponse::Unregistered { .. }) => ffi::QrResponseKind::Unregistered,
             Ok(qr::QrResponse::AddressVerified(_)) => ffi::QrResponseKind::AddressVerified,
             Ok(qr::QrResponse::SignedPsbt(_)) => ffi::QrResponseKind::SignedPsbt,
+            Ok(qr::QrResponse::SpDescriptor(_)) => ffi::QrResponseKind::SpDescriptor,
             Ok(qr::QrResponse::MusigPrepared { .. }) => ffi::QrResponseKind::MusigPrepared,
             Ok(qr::QrResponse::MusigSignedPsbt(_)) => ffi::QrResponseKind::MusigSignedPsbt,
+        }
+    }
+
+    /// The sp() descriptor when kind() is SpDescriptor, else empty.
+    pub fn descriptor(&self) -> String {
+        match self.inner.as_ref() {
+            Ok(qr::QrResponse::SpDescriptor(answer)) => answer.descriptor.clone(),
+            _ => String::new(),
         }
     }
 
@@ -2161,6 +2171,7 @@ fn to_key_info(record: &KeyRecord, manager: &KeyManager) -> ffi::KeyInfo {
         device_count: record.devices.len() as u32,
         descriptor_count: record.descriptors.len() as u32,
         can_musig: manager.can_musig(record.fingerprint),
+        qr_exports_sp_account: manager.qr_exports_sp_account(record.fingerprint),
     }
 }
 
@@ -2248,6 +2259,7 @@ fn empty_key_info() -> ffi::KeyInfo {
         device_count: 0,
         descriptor_count: 0,
         can_musig: false,
+        qr_exports_sp_account: false,
     }
 }
 

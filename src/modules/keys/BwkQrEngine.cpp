@@ -68,6 +68,14 @@ void BwkQrEngine::getXpubs(const QStringList &paths) {
     issue(m_module->rust()->qr_request_get_xpubs(std::move(rustPaths)));
 }
 
+void BwkQrEngine::getSpDescriptor() {
+    if (m_module->rust() == nullptr) {
+        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
+        return;
+    }
+    issue(m_module->rust()->qr_request_get_sp_descriptor());
+}
+
 void BwkQrEngine::sign(const QString &fingerprint, const QString &psbt_v2_hex,
                        const QString &descriptor) {
     if (m_module->rust() == nullptr) {
@@ -293,6 +301,9 @@ void BwkQrEngine::forwardResponse(const ::QrResponse &decoded) {
         emit xpubs(KeysModule::toQt(decoded.fingerprint()), toQrXpubs(entries), device);
         return;
     }
+    case QrResponseKind::SpDescriptor:
+        emit spDescriptor(KeysModule::toQt(decoded.descriptor()));
+        return;
     case QrResponseKind::SignedPsbt:
         emit signedPsbt(KeysModule::toQt(decoded.psbt_hex()));
         return;

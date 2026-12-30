@@ -288,8 +288,8 @@ create-account-backend-network
 create-account-backends-section => "Backends" => "Server"
 create-account-electrum => "Electrum:" => "Electrum:"
 create-account-key-no-route
-=> "Only a Hot Key route can return a descriptor."
-=> "Nur eine Hot-Key-Route kann einen Deskriptor liefern.";;
+=> "Only a Hot Key, or a QR Code device holding silent payment accounts, can return a descriptor."
+=> "Nur ein Hot Key oder ein QR-Code-Gerät mit Silent-Payment-Konten kann einen Deskriptor liefern.";;
 create-account-key-route
 => "Gets the descriptor with %1."
 => "Ruft den Deskriptor mit %1 ab.";;
@@ -400,6 +400,14 @@ flow-fetch-hot-busy => "Getting the descriptor…" => "Deskriptor wird abgerufen
 flow-fetch-hot-prompt
 => "Enter the password of “%1” to get its silent payment descriptor."
 => "Geben Sie das Passwort von „%1“ ein, um den Silent-Payment-Deskriptor abzurufen.";;
+flow-fetch-qr-hint
+=> "Scan this code with the device to request its silent payment descriptor."
+=> "Scannen Sie diesen Code mit dem Gerät, um dessen Silent-Payment-Deskriptor anzufordern.";;
+flow-fetch-qr-title => "Show Descriptor Request" => "Deskriptor-Anfrage anzeigen"
+flow-fetch-scan-hint
+=> "Hold the descriptor code from the device in front of the camera."
+=> "Halten Sie den Deskriptor-Code des Geräts vor die Kamera.";;
+flow-fetch-scan-title => "Scan Descriptor" => "Deskriptor scannen"
 flow-fetch-sd-title => "Descriptor from SD Card" => "Deskriptor von SD-Karte"
 flow-fetch-title => "Get Descriptor" => "Deskriptor abrufen"
 flow-fetch-usb-wait

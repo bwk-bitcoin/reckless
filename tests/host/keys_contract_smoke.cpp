@@ -237,7 +237,12 @@ void publicEnums(keys::KeysModule &module) {
             auto entry = module.buildKeyEntry(info);
             require(entry.route == publicRoute, "every route is exported with its public meaning");
             require(entry.descriptor_route == plugin::KeyRouteKind::Unknown,
-                    "descriptor route is Unknown without a hot secret");
+                    "descriptor route is Unknown without a hot secret or an exporting QR device");
+            info.qr_exports_sp_account = true;
+            require(module.buildKeyEntry(info).descriptor_route ==
+                        (publicRoute == plugin::KeyRouteKind::Qr ? plugin::KeyRouteKind::Qr
+                                                                 : plugin::KeyRouteKind::Unknown),
+                    "a QR device that may export its account is the descriptor route");
         }
         require(module.rust()->remove_key("00112233", true).is_ok,
                 "network fixture removes its key");

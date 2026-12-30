@@ -63,8 +63,7 @@ void QrRouteFlow::start() {
                                    request().address);
         return;
     case Context::Fetch:
-        // A QR device gives public keys only, an sp() descriptor needs the scan secret.
-        emit failed(TR("keys-sp-descriptor-unavailable"));
+        m_qr_engine->getSpDescriptor();
         return;
     case Context::FetchXpub:
         m_qr_engine->getXpubs({request().path});
@@ -185,6 +184,8 @@ void QrRouteFlow::connectCamera() {
     connect(m_qr_engine, &qr::QrEngine::descriptorUnregistered, this,
             &QrRouteFlow::onQrUnregistered, qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::descriptorRegistered, this, &QrRouteFlow::onQrRegistered,
+            qontrol::UNIQUE);
+    connect(m_qr_engine, &qr::QrEngine::spDescriptor, this, &QrRouteFlow::onQrSpDescriptor,
             qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::xpubs, this, &QrRouteFlow::onQrXpubs, qontrol::UNIQUE);
     connect(m_qr_engine, &qr::QrEngine::error, this, &QrRouteFlow::onQrError, qontrol::UNIQUE);
@@ -343,6 +344,11 @@ void QrRouteFlow::onQrRegistered(bool registered, bool stored, const QString &pr
 void QrRouteFlow::onQrUnregistered() {
     m_camera->stop();
     emit descriptorUnregistered();
+}
+
+void QrRouteFlow::onQrSpDescriptor(const QString &descriptor) {
+    m_camera->stop();
+    emit descriptorFetched(descriptor);
 }
 
 void QrRouteFlow::onQrXpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpubs,

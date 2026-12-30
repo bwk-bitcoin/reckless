@@ -184,6 +184,10 @@ pub enum Error {
     InvalidSignedPsbt,
     #[error("signer returned bare signatures, only a full signed PSBT is accepted")]
     SignaturesUnsupported,
+    #[error(
+        "the signer returned another silent payment account or no watch-only sp() descriptor: {0}"
+    )]
+    SpDescriptorAnswer(#[from] bip377::response::Mismatch),
     #[error("sp() descriptor has no key origin")]
     SpDescriptorNoOrigin,
     #[error("sp() descriptor origin '{0}' is not a BIP-352 account path")]
