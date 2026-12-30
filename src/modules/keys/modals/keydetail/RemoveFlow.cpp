@@ -91,6 +91,8 @@ void RemoveFlow::showRemove() {
     for (const auto &account : keyAccounts(module(), fingerprint())) {
         names.append(account.name);
     }
+    // An account registers one descriptor per sub-account.
+    names.removeDuplicates();
     m_remove_accounts->setTitle(names.size() == 1
                                     ? TR("keys-remove-accounts-one")
                                     : TR("keys-remove-accounts-many").arg(names.size()));

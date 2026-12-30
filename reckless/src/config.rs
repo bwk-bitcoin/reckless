@@ -1068,11 +1068,27 @@ fn discover_configs(plugin_id: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// Every account's (name, descriptor, plugin id), read in one discovery pass.
+/// Every account's (name, descriptor, plugin id), once per descriptor it holds, its
+/// sub-accounts' included, read in one discovery pass.
 pub(crate) fn account_summaries() -> Vec<(String, String, String)> {
     discovered(None)
         .into_iter()
-        .map(|config| (config.account_name, config.descriptor, config.plugin_id))
+        .flat_map(|config| {
+            [
+                config.descriptor,
+                config.segwit_descriptor,
+                config.taproot_descriptor,
+            ]
+            .into_iter()
+            .filter(|descriptor| !descriptor.is_empty())
+            .map(move |descriptor| {
+                (
+                    config.account_name.clone(),
+                    descriptor,
+                    config.plugin_id.clone(),
+                )
+            })
+        })
         .collect()
 }
 

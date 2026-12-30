@@ -2181,7 +2181,7 @@ pub fn ledger_nonce_restart(
 /// of stopping at the first key that has an origin.
 /// Each of a key's descriptors with the account created on it, told apart by
 /// descriptor: an account summary is (name, descriptor, plugin id). A descriptor no
-/// account holds keeps its alias as name and no plugin.
+/// account holds is left out.
 fn key_accounts(
     descriptors: Vec<ffi::KeyDescriptor>,
     accounts: Vec<(String, String, String)>,
@@ -2192,17 +2192,13 @@ fn key_accounts(
         .collect();
     descriptors
         .into_iter()
-        .map(|entry| match accounts.get(&entry.descriptor) {
-            Some((name, plugin_id)) => ffi::KeyAccount {
+        .filter_map(|entry| {
+            let (name, plugin_id) = accounts.get(&entry.descriptor)?;
+            Some(ffi::KeyAccount {
                 name: name.clone(),
                 descriptor: entry.descriptor,
                 plugin_id: plugin_id.clone(),
-            },
-            None => ffi::KeyAccount {
-                name: entry.alias,
-                descriptor: entry.descriptor,
-                plugin_id: String::new(),
-            },
+            })
         })
         .collect()
 }
@@ -2492,7 +2488,7 @@ mod key_accounts_tests {
     }
 
     #[test]
-    fn each_descriptor_takes_its_account_or_keeps_its_alias() {
+    fn a_descriptor_no_account_holds_is_left_out() {
         let accounts = key_accounts(
             vec![
                 descriptor("tr(a)", "alias-a"),
@@ -2507,10 +2503,7 @@ mod key_accounts_tests {
             .iter()
             .map(|a| (a.name.as_str(), a.descriptor.as_str(), a.plugin_id.as_str()))
             .collect();
-        assert_eq!(
-            entries,
-            [("shared", "tr(a)", "musig"), ("alias-b", "tr(b)", "")]
-        );
+        assert_eq!(entries, [("shared", "tr(a)", "musig")]);
     }
 }
 

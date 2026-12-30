@@ -1289,10 +1289,9 @@ mod ffi {
     /// An account a key's descriptor belongs to.
     #[derive(Debug, Clone)]
     pub struct KeyAccount {
-        /// The account name, or the descriptor's alias when no account holds it.
         pub name: String,
         pub descriptor: String,
-        /// The plugin of the account's config, empty when no account holds the descriptor.
+        /// The plugin of the account's config.
         pub plugin_id: String,
     }
 
