@@ -123,8 +123,8 @@ backup-requires-keys
 => "The signing keys %1, in Keys: the backup holds no secret"
 => "Le chiavi di firma %1, in Chiavi: il backup non contiene segreti";;
 backup-requires-scan
-=> "Its coins and history are found again from the Electrum server"
-=> "Le sue monete e la cronologia vengono ritrovate dal server Electrum";;
+=> "Its coins and history are found again from the blockchain"
+=> "Le sue monete e la cronologia vengono ritrovate dalla blockchain";;
 backup-requires-servers
 => "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings."
 => "Server: il backup non ne indica, quindi l'account ripristinato usa gli ultimi usati sulla sua rete. Cambiali nelle sue Impostazioni.";;

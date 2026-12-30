@@ -125,8 +125,8 @@ backup-requires-keys
 => "The signing keys %1, in Keys: the backup holds no secret"
 => "Die Signierschlüssel %1, unter Schlüssel: Die Sicherung enthält kein Geheimnis";;
 backup-requires-scan
-=> "Its coins and history are found again from the Electrum server"
-=> "Seine Coins und sein Verlauf werden über den Electrum-Server wiedergefunden";;
+=> "Its coins and history are found again from the blockchain"
+=> "Seine Coins und sein Verlauf werden aus der Blockchain wiedergefunden";;
 backup-requires-servers
 => "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings."
 => "Server: Die Sicherung nennt keine, daher verwendet das wiederhergestellte Konto die zuletzt in seinem Netzwerk verwendeten. Ändern Sie sie in seinen Einstellungen.";;
