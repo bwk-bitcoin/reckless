@@ -32,6 +32,28 @@ layout. See [docs/MODULES.md](docs/MODULES.md) for the plugin system.
 - [Nix](https://nixos.org/) with flakes enabled (for release builds)
 - [just](https://github.com/casey/just) command runner
 
+## Install
+
+```bash
+just install
+```
+
+It installs Reckless with its menu entry or shortcut. On Linux it builds the current commit with
+Nix. macOS and Windows, and Linux without Nix, take the package of the same commit from
+`release_assets/`: copy it there from the Linux computer that ran `just build-all`. Run it again
+to update. The wallet data is never touched.
+
+| System | Installed as | Uninstall |
+|---|---|---|
+| Arch | the pacman package `reckless` | `sudo pacman -R reckless` |
+| Debian, Ubuntu | the package `reckless` | `sudo apt remove reckless` |
+| NixOS | `reckless-nixos` in your Nix profile | `nix profile remove reckless-nixos` |
+| Windows | `C:\Program Files\Reckless` | Settings, Apps |
+| macOS | `/Applications/Reckless.app` | move it to the Trash |
+
+Windows needs [Git for Windows](https://gitforwindows.org/). It warns about an installer that is
+not codesigned, and macOS may refuse an app that is not until you allow it in Privacy & Security.
+
 ## Build and Development
 
 - Use the project's `just` recipes for build, run, test, lint, and release flows.

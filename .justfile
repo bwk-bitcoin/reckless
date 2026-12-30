@@ -29,6 +29,22 @@ _nix-cache target:
     mkdir -p .cache/nix
     {{nix}} {{nix_flags}} build .#{{target}}-cache --out-link .cache/nix/{{target}}
 
+# Install Reckless and its menu entry on this computer: Arch, Debian, Ubuntu, NixOS, macOS, Windows
+[linux]
+install:
+    ./contrib/install/linux.sh
+
+# Install Reckless in /Applications
+[macos]
+install:
+    ./contrib/install/macos.sh
+
+# Install Reckless and its Start Menu shortcut. just has no sh to run a recipe with on Windows
+[windows]
+install:
+    #!cmd.exe /c
+    @powershell.exe -NoProfile -ExecutionPolicy Bypass -File contrib\install\windows.ps1
+
 _nix-build target: (_nix-cache target)
     {{nix}} {{nix_flags}} build .#{{target}}
 

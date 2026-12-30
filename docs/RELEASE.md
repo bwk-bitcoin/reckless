@@ -5,7 +5,7 @@ without its `v`.
 
 | Asset | Content |
 |---|---|
-| `reckless-VERSION-x86_64-linux-gnu.tar.gz` | the Linux binary |
+| `reckless-VERSION-x86_64-linux-gnu.tar.gz` | the Linux binary, its menu entry and icons |
 | `reckless-VERSION-1_amd64.deb` | the Linux binary, its menu entry and icons |
 | `reckless-VERSION-setup-noncodesigned.exe` | the Windows installer |
 | `reckless-VERSION-setup.exe` | the same installer, codesigned |
@@ -39,6 +39,10 @@ Nix store, see the README of [qt_static](https://github.com/pythcoiner/qt_static
 
 ## Linux
 
+`just install` builds the same package and installs it. On Arch, that is
+`contrib/release/arch/PKGBUILD` over the archive. On NixOS it installs the flake package
+`reckless-nixos`, which keeps the Nix store paths the release binary has not.
+
 The binary runs on x86_64 distributions with glibc 2.35 or newer (Ubuntu 22.04, Debian 12,
 Fedora 36), what qt_static 6.6.3 supports. The Linux build uses the nixpkgs qt_static pins
 (`nixpkgs-linux` in `flake.nix`) for that, with GCC 12. A plugin that must load on these
@@ -46,7 +50,8 @@ distributions has to be built the same way.
 
 `nix/portable-linux.nix` removes the Nix store paths from the binary. It fails when the binary
 needs a newer glibc or libstdc++, or a library missing from `contrib/release/debian/libraries`,
-the table the dependencies of the `.deb` are made from.
+the table the dependencies of the `.deb` are made from. A library added there needs its Arch
+package in the `PKGBUILD`.
 
 ## Windows
 
