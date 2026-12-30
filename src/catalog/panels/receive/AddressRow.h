@@ -35,6 +35,7 @@ signals:
     void copyRequested(const QString &address);
     void generateRequested();
     void historyRequested();
+    void labelEdited(const QString &label);
     void verifyRequested();
 
 public slots:

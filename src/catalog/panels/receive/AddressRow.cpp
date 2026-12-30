@@ -84,6 +84,7 @@ AddressRow::AddressRow(QWidget *parent) : QWidget(parent) {
             qontrol::UNIQUE);
     connect(m_history, &Button::clicked, this, &AddressRow::onHistoryClicked, qontrol::UNIQUE);
     connect(m_verify, &Button::clicked, this, &AddressRow::onVerifyClicked, qontrol::UNIQUE);
+    connect(m_label, &LabelRow::labelChanged, this, &AddressRow::labelEdited, qontrol::UNIQUE);
 }
 
 void AddressRow::setAddress(const QString &address) {

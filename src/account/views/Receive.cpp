@@ -4,9 +4,11 @@
 #include "account/RequestId.h"
 #include "catalog/containers/FoldSection.h"
 #include "catalog/containers/Separator.h"
+#include "catalog/feedback/Notice.h"
 #include "catalog/panels/receive/AddressRow.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
+#include "interfaces/backend/labels.h"
 #include "interfaces/host.h"
 #include "interfaces/keys.h"
 #include "theme/Palette.h"
@@ -67,6 +69,8 @@ void Receive::doConnect() {
                 &Receive::onHistoryRequested, qontrol::UNIQUE);
         connect(section.row, &catalog::AddressRow::verifyRequested, this,
                 &Receive::onVerifyRequested, qontrol::UNIQUE);
+        connect(section.row, &catalog::AddressRow::labelEdited, this, &Receive::onLabelEdited,
+                qontrol::UNIQUE);
     }
     auto *account = m_services.account;
     connect(account, &backend::IAccountBackend::addressesChanged, this,
@@ -76,6 +80,10 @@ void Receive::doConnect() {
     connect(account, &backend::IService::error, this, &Receive::onAddressError, qontrol::UNIQUE);
     connect(account, &backend::IService::valueResult, this, &Receive::onAccountValue,
             qontrol::UNIQUE);
+    connect(m_services.labels, &backend::ILabels::saved, this, &Receive::onLabelSaved,
+            qontrol::UNIQUE);
+    connect(m_services.labels, &backend::IService::error, this, &Receive::onLabelError,
+            qontrol::UNIQUE);
     requestTitles();
     auto *keys = Host::get()->keys(m_module);
     if (keys != nullptr) {
@@ -84,7 +92,12 @@ void Receive::doConnect() {
 }
 
 void Receive::view() {
-    auto *col = (new qontrol::Column)->pushSpacer(resolve(Spacing::XXL));
+    m_notice = new catalog::Notice(catalog::Notice::Tone::Error);
+    m_notice->setTitle(TR("coins-label-failed"));
+    m_notice->setText(m_label_error);
+    m_notice->setVisible(!m_label_error.isEmpty());
+
+    auto *col = (new qontrol::Column)->push(m_notice.data())->pushSpacer(resolve(Spacing::XXL));
     bool first = true;
     for (const auto &section : m_sections) {
         if (!first) {
@@ -242,14 +255,35 @@ void Receive::showAddressHistory(Section *section) {
     }
 }
 
+auto Receive::labelOf(const QString &address) const -> QString {
+    return m_services.labels->label({.kind = backend::LabelKind::Address, .id = address});
+}
+
+void Receive::saveLabel(const QString &address, const QString &label) {
+    auto requestId = nextRequestId();
+    // Before the request: the answer may come during the call.
+    m_label_requests.insert(requestId);
+    m_services.labels->setLabel(requestId, {.kind = backend::LabelKind::Address, .id = address},
+                                label);
+}
+
+void Receive::showLabelResult(const QString &error) {
+    m_label_error = error;
+    if (m_notice != nullptr) {
+        m_notice->setText(m_label_error);
+        m_notice->setVisible(!m_label_error.isEmpty());
+    }
+}
+
 void Receive::shelveAddress(Section &section) {
     auto current = section.row->address();
     if (current.isEmpty()) {
         return;
     }
     section.history.prepend(qMakePair(current, section.row->labelText()));
+    // The label first: hiding it while it is edited would save it on no address.
+    section.row->setLabelText(QString());
     section.row->setAddress(QString());
-    section.row->setLabelText(QString()); // the next address starts unlabeled
     section.row->setHistoryCount(static_cast<int>(section.history.size()));
 }
 
@@ -277,6 +311,7 @@ void Receive::onAddressCreated(backend::RequestId request_id, const backend::Add
     }
     shelveAddress(*section);
     section->row->setAddress(address.address);
+    section->row->setLabelText(labelOf(address.address));
 }
 
 // A failed request leaves the address shown as it is.
@@ -326,7 +361,27 @@ void Receive::onVerifyHistoryAddress(const QString &address) {
     m_history_verify_address = address;
 }
 
+void Receive::onLabelEdited(const QString &label) {
+    auto *section = sectionOf(sender());
+    if (section != nullptr) {
+        saveLabel(section->row->address(), label);
+    }
+}
+
+void Receive::onLabelSaved(backend::RequestId request_id) {
+    if (m_label_requests.remove(request_id)) {
+        showLabelResult({});
+    }
+}
+
+void Receive::onLabelError(backend::RequestId request_id, const QString &message) {
+    if (m_label_requests.remove(request_id)) {
+        showLabelResult(message);
+    }
+}
+
 void Receive::onHistoryLabelEdited(const QString &address, const QString &label) {
+    saveLabel(address, label);
     if (m_history_section == nullptr) {
         return;
     }

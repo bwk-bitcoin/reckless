@@ -1,5 +1,9 @@
 #include "account/Labels.h"
 
+#include "account/Services.h"
+#include "host/PluginGuard.h"
+#include "interfaces/backend/account.h"
+#include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
 
 #include <QHash>
@@ -27,19 +31,47 @@ void applyText(QString &label, const QString &text) {
     }
 }
 
+// The label of the address each output pays, by outpoint, of the outputs a blockchain
+// backend plugin reports: the account labels the coins it scans itself.
+auto addressTextsOf(const Services &services) -> QHash<QString, QString> {
+    QHash<QString, QString> texts;
+    auto outputs = host::ask(services.blockchain, &backend::IBlockchain::ownedOutputs);
+    if (outputs.isEmpty()) {
+        return texts;
+    }
+    // By derivation path, "<keychain>/<index>".
+    QHash<QString, QString> paths;
+    auto addresses = textsOf(*services.labels, backend::LabelKind::Address);
+    for (auto it = addresses.cbegin(); it != addresses.cend(); ++it) {
+        auto address = services.account->addressVerification(it.key());
+        if (address.has_value()) {
+            paths.insert(address->path, it.value());
+        }
+    }
+    for (const auto &output : outputs) {
+        auto path = QStringLiteral("%1/%2").arg(output.keychain).arg(output.index);
+        if (paths.contains(path)) {
+            texts.insert(output.outpoint, paths.value(path));
+        }
+    }
+    return texts;
+}
+
 } // namespace
 
-void applyLabels(const backend::ILabels &labels, QList<backend::Coin> &coins) {
-    auto texts = textsOf(labels, backend::LabelKind::Outpoint);
+void applyLabels(const Services &services, QList<backend::Coin> &coins) {
+    auto texts = textsOf(*services.labels, backend::LabelKind::Outpoint);
+    auto addresses = addressTextsOf(services);
     for (auto &coin : coins) {
         applyText(coin.label, texts.value(coin.outpoint));
+        applyText(coin.label, addresses.value(coin.outpoint));
     }
 }
 
-void applyLabels(const backend::ILabels &labels, const QList<backend::Coin> &coins,
+void applyLabels(const Services &services, const QList<backend::Coin> &coins,
                  QList<backend::Transaction> &history) {
     auto labelled = coins;
-    applyLabels(labels, labelled);
+    applyLabels(services, labelled);
     // The output index and label of each transaction's first labelled coin.
     QHash<QString, std::pair<uint, QString>> outputs;
     for (const auto &coin : labelled) {
@@ -50,7 +82,7 @@ void applyLabels(const backend::ILabels &labels, const QList<backend::Coin> &coi
             outputs.insert(txid, {index, coin.label});
         }
     }
-    auto texts = textsOf(labels, backend::LabelKind::Transaction);
+    auto texts = textsOf(*services.labels, backend::LabelKind::Transaction);
     for (auto &tx : history) {
         applyText(tx.label, texts.value(tx.txid));
         applyText(tx.label, outputs.value(tx.txid).second);
@@ -59,9 +91,11 @@ void applyLabels(const backend::ILabels &labels, const QList<backend::Coin> &coi
 
 void applyLabels(const backend::ILabels &labels, backend::TransactionDetails &details) {
     auto outpoints = textsOf(labels, backend::LabelKind::Outpoint);
+    auto addresses = textsOf(labels, backend::LabelKind::Address);
     for (auto *ios : {&details.inputs, &details.outputs}) {
         for (auto &io : *ios) {
             applyText(io.label, outpoints.value(io.outpoint));
+            applyText(io.label, addresses.value(io.address));
         }
     }
     auto &tx = details.transaction;

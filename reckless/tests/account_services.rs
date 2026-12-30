@@ -24,10 +24,10 @@ use bitcoin::{
 };
 use bwk::{account::Account as BwkAccount, bwk_keys::nums::bip341_nums, bwk_tx::bwk_psbt::PsbtV2};
 use reckless::{
-    config_from_file, new_account, new_config, new_musig_account, new_musig_account_offline,
-    restore_account_backup, save_endpoints, test_endpoint, BackendErrorKind, BackendServer,
-    BroadcastOutcome, Config, EndpointSetting, LabelKind, MusigAccount, Network, Output,
-    TransactionTemplate, MUSIG_PLUGIN_ID,
+    config_from_file, musig_first_receive_address, new_account, new_config, new_musig_account,
+    new_musig_account_offline, restore_account_backup, save_endpoints, test_endpoint,
+    BackendErrorKind, BackendServer, BroadcastOutcome, Config, EndpointSetting, LabelKind,
+    MusigAccount, Network, Output, TransactionTemplate, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -726,6 +726,52 @@ fn labels_stay_visible_in_ram_after_a_failed_save() {
         drop(sp);
         cleanup_test_account(&config.account_name);
     }
+}
+
+#[test]
+fn a_coin_shows_its_address_label_until_it_has_its_own() {
+    let (config, outpoint) = funded_multikey("");
+    let account = new_musig_account(config.account_name.clone());
+    assert!(account.is_ok(), "open Multikey: {}", account.get_error());
+    // funded_with() pays the address its scanner hands out first, at index 0.
+    let paid = musig_first_receive_address(account.descriptor(), Network::Regtest);
+    assert!(paid.is_ok, "the funded address: {}", paid.error);
+    let shown = || {
+        let funds = account.funds_snapshot();
+        assert!(funds.is_ok, "funds: {}", funds.error);
+        assert_eq!(funds.coins.len(), 1, "the funded coin");
+        funds.coins[0].label.clone()
+    };
+    let set = |kind: LabelKind, id: &str, text: &str| {
+        let saved = account.set_label(kind, id.into(), text.into());
+        assert!(saved.is_ok, "label {text:?}: {}", saved.error);
+    };
+    assert_eq!(shown(), "", "no label yet");
+
+    set(LabelKind::Address, &paid.address, "invoice");
+    assert_eq!(shown(), "invoice", "the coin shows its address's label");
+    let labels: Vec<_> = account
+        .labels()
+        .labels
+        .into_iter()
+        .map(|label| (label.kind.repr, label.id, label.text))
+        .collect();
+    assert_eq!(
+        labels,
+        vec![(
+            LabelKind::Address.repr,
+            paid.address.clone(),
+            "invoice".to_string()
+        )],
+        "the inherited label is not saved as the coin's"
+    );
+
+    set(LabelKind::Outpoint, &outpoint, "mine");
+    assert_eq!(shown(), "mine", "the coin's own label wins");
+    set(LabelKind::Outpoint, &outpoint, "");
+    assert_eq!(shown(), "invoice", "without it the address's label is back");
+    drop(account);
+    cleanup_test_account(&config.account_name);
 }
 
 #[derive(Clone, Copy)]

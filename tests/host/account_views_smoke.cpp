@@ -36,6 +36,7 @@
 #define protected public
 #include "MainWindow.h"
 #include "account/AccountShell.h"
+#include "account/Labels.h"
 #include "account/SendSigning.h"
 #include "account/Services.h"
 #include "account/services/ServiceAdapters.h"
@@ -666,6 +667,36 @@ void labelsFromAnotherProvider() {
     require(labelOf(TX_B).isEmpty(), "a removed label goes from History");
 }
 
+// An address's label shows on the output paying it and, through it, on the transaction, in
+// the details as well; a label of their own wins.
+void addressLabelInherited() {
+    ViewContext context;
+    ViewServices view(&context);
+    context.savedLabels = {
+        {.key = {.kind = backend::LabelKind::Address, .id = RECIPIENT}, .text = "invoice"}};
+    context.onLabelsChanged();
+    auto &labels = *view.services.labels;
+    backend::TransactionDetails details;
+    details.transaction.txid = TX_A;
+    details.outputs = {{.outpoint = OUTPOINT_A, .address = RECIPIENT, .owned = true}};
+    auto shown = details;
+    account::applyLabels(labels, shown);
+    require(shown.outputs.first().label == QStringLiteral("invoice") &&
+                shown.transaction.label == QStringLiteral("invoice"),
+            "the address's label shows on the output and its transaction");
+
+    context.savedLabels.append(
+        {.key = {.kind = backend::LabelKind::Outpoint, .id = OUTPOINT_A}, .text = "coin"});
+    context.savedLabels.append(
+        {.key = {.kind = backend::LabelKind::Transaction, .id = TX_A}, .text = "rent"});
+    context.onLabelsChanged();
+    shown = details;
+    account::applyLabels(labels, shown);
+    require(shown.outputs.first().label == QStringLiteral("coin") &&
+                shown.transaction.label == QStringLiteral("rent"),
+            "the output's and the transaction's own labels win");
+}
+
 // A label being edited in `View` (Coins or History) keeps its row and its text through a
 // funds change; the rows are rebuilt once the edit is done, with the change and the label.
 template <typename View> void labelEditKept(const QString &row_id) {
@@ -860,11 +891,26 @@ void receiveOpensTheSame() {
     require(generated.row->address() == RECIPIENT && generated.history.isEmpty(),
             "Generate shows the address handed out");
 
+    auto saved = [&view] {
+        return view.services.labels->label({.kind = backend::LabelKind::Address, .id = RECIPIENT});
+    };
+    emit generated.row->labelEdited(QStringLiteral("rent"));
+    require(saved() == QStringLiteral("rent") && !receive.m_notice->isVisibleTo(&receive),
+            "the label of the address shown is saved on the address");
+    context.labelPersists = false;
+    receive.m_history_section = &generated;
+    receive.onHistoryLabelEdited(RECIPIENT, QStringLiteral("invoice"));
+    receive.m_history_section = nullptr;
+    require(saved() == QStringLiteral("invoice") && receive.m_label_error == LABEL_FAILURE &&
+                receive.m_notice->isVisibleTo(&receive),
+            "a label edited in the list goes to the address too, its failed save shown");
+
     receive.hide();
     receive.show();
     require(reusable->address() == QStringLiteral("tsp1q") && generated.row->address().isEmpty(),
             "opened again, Receive shows the same");
     require(generated.history.size() == 1 && generated.history.first().first == RECIPIENT &&
+                generated.history.first().second == QStringLiteral("invoice") &&
                 generated.row->m_history->isVisibleTo(generated.row),
             "the address generated before is in the list, still reachable");
     receive.hide();
@@ -1214,6 +1260,7 @@ void accountViewsSmoke() {
     independentTemplates();
     labelFailureShown();
     labelsFromAnotherProvider();
+    addressLabelInherited();
     labelEditKept<account::view::Coins>(OUTPOINT_A);
     labelEditKept<account::view::History>(TX_A);
     broadcastOutcomes();

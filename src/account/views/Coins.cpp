@@ -100,7 +100,7 @@ auto Coins::readCoins() const -> QList<backend::Coin> {
             coins.append(coin);
         }
     }
-    applyLabels(*m_services.labels, coins);
+    applyLabels(m_services, coins);
     std::ranges::stable_partition(
         coins, [](const backend::Coin &coin) { return !coin.height.has_value(); });
     return coins;

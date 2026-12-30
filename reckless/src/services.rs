@@ -270,6 +270,17 @@ pub(crate) fn edit_store_label(
         .map_err(|e| format!("Label is not saved: {e}. Edit it again to retry."))
 }
 
+/// The label `store` holds on the address `script` pays, which an output without a label of
+/// its own shows (BIP329). Never saved as the output's.
+pub(crate) fn address_label(
+    store: &Mutex<LabelStore>,
+    script: &bitcoin::Script,
+    network: bitcoin::Network,
+) -> Option<String> {
+    let address = bitcoin::Address::from_script(script, network).ok()?;
+    store.lock().ok()?.address(address)
+}
+
 /// Every label of `stores`, the first store holding a key winning.
 pub(crate) fn label_snapshot(stores: &[&Mutex<LabelStore>]) -> LabelSnapshot {
     let mut keys = BTreeSet::new();

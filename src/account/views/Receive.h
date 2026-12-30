@@ -10,6 +10,8 @@
 #include <QJsonValue>
 #include <QList>
 #include <QPair>
+#include <QPointer>
+#include <QSet>
 #include <QShowEvent>
 #include <QString>
 #include <QWidget>
@@ -21,6 +23,7 @@ class IModule;
 namespace catalog {
 class AddressRow;
 class FoldSection;
+class Notice;
 } // namespace catalog
 
 namespace account::view {
@@ -45,6 +48,9 @@ public slots:
     void onVerifyRequested();
     void onSectionToggled(bool expanded);
     void onVerifyHistoryAddress(const QString &address);
+    void onLabelEdited(const QString &label);
+    void onLabelSaved(backend::RequestId request_id);
+    void onLabelError(backend::RequestId request_id, const QString &message);
     void onHistoryLabelEdited(const QString &address, const QString &label);
     void onKeysError(std::optional<ReqId> req_id, const QString &message);
 
@@ -79,6 +85,10 @@ protected:
     // Why the addresses cannot be verified here, empty when they can.
     [[nodiscard]] auto verifyUnavailableNote() const -> QString;
     void showAddressHistory(Section *section);
+    [[nodiscard]] auto labelOf(const QString &address) const -> QString;
+    void saveLabel(const QString &address, const QString &label);
+    // Why the last label edit is not saved, empty when it is.
+    void showLabelResult(const QString &error);
     // Moves the address shown to the top of the list, leaving `section` without one.
     void shelveAddress(Section &section);
 
@@ -93,6 +103,9 @@ private:
     QString m_history_verify_address;
     // The kind of each address request in flight, by request id.
     QHash<backend::RequestId, QString> m_address_requests;
+    QSet<backend::RequestId> m_label_requests;
+    QString m_label_error;
+    QPointer<catalog::Notice> m_notice;
     // The provider's awaiting title of each kind, by kind id.
     QJsonObject m_titles;
     backend::RequestId m_titles_req = 0;

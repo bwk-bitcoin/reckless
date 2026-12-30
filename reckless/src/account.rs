@@ -3,6 +3,7 @@
 //! Wraps bwk-sp::Account with CXX-compatible interface for C++ bindings.
 
 use std::{
+    collections::BTreeMap,
     sync::{mpsc, Arc},
     time::Duration,
 };
@@ -545,6 +546,13 @@ impl Account {
             .collect();
         let history = inner.account.payment_history();
         let sp_coins = inner.account.coins();
+        // A silent payment coin pays a one-time script: no address of it is ever labelled.
+        let paid: BTreeMap<_, _> = inner
+            .account
+            .scanners()
+            .flat_map(|scanner| scanner.coins())
+            .map(|(outpoint, entry)| (outpoint, entry.coin.txout.script_pubkey))
+            .collect();
         inner
             .account
             .all_coins()
@@ -570,7 +578,14 @@ impl Account {
                         .find(|payment| payment.txid == coin.outpoint.txid.to_string())
                         .and_then(|payment| payment.timestamp)
                         .unwrap_or(0),
-                    label: coin.label.unwrap_or_default(),
+                    label: coin
+                        .label
+                        .or_else(|| {
+                            let script = paid.get(&coin.outpoint)?;
+                            let labels = inner.account.label_store();
+                            services::address_label(labels, script, inner.network)
+                        })
+                        .unwrap_or_default(),
                     // bwk also holds a silent payment coin whose proof failed as not spendable.
                     spent: match sp_coins.get(&coin.outpoint) {
                         Some(entry) => *entry.status() != OutputSpendStatus::Unspent,

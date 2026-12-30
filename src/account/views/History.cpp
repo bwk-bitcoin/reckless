@@ -106,7 +106,7 @@ void History::showEvent(QShowEvent *event) {
 
 auto History::readHistory() const -> QList<backend::Transaction> {
     auto history = host::ask(m_services.blockchain, &backend::IBlockchain::history);
-    applyLabels(*m_services.labels, host::ask(m_services.blockchain, &backend::IBlockchain::coins),
+    applyLabels(m_services, host::ask(m_services.blockchain, &backend::IBlockchain::coins),
                 history);
     std::ranges::stable_partition(
         history, [](const backend::Transaction &tx) { return !tx.height.has_value(); });

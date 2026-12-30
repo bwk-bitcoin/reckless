@@ -941,7 +941,7 @@ auto Send::inputsView() -> QWidget * {
 
 void Send::updateCoinRows() {
     auto coins = m_restored ? m_selected_coins : availableCoins();
-    applyLabels(*m_services.labels, coins);
+    applyLabels(m_services, coins);
     constexpr int c_max_visible_coins = 6;
     auto visibleRows = std::min(static_cast<int>(coins.size()), c_max_visible_coins);
     m_coin_table->setBodyHeight(visibleRows * metric::TABLE_ROW_HEIGHT);

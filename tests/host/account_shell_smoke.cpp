@@ -7,6 +7,7 @@
 // and an existing account, and restores one that is gone, which the module then lists. The
 // launcher's Account Type picker lists the account types only, and offers Create or Restore for SP
 // and Multikey, each opening that type's flow; a type with a create entry only starts it.
+// Also the labels shown on the coins of a blockchain backend plugin.
 
 #include <QApplication>
 #include <QByteArray>
@@ -42,6 +43,7 @@
 #include "MainWindow.h"
 #include "account/AccountModule.h"
 #include "account/AccountShell.h"
+#include "account/Labels.h"
 #include "account/services/ServiceAdapters.h"
 #include "account/views/BackupAccount.h"
 #include "account/views/RestoreAccount.h"
@@ -971,9 +973,35 @@ void builtinBackups() {
     controller->start(nullptr);
 }
 
+// A blockchain backend plugin reports no address with its coins: the label of a receive
+// address reaches the coin at its derivation index, then its transaction.
+void pluginCoinTakesAddressLabel() {
+    const QString address = QStringLiteral("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080");
+    const QString paying = QString(64, QLatin1Char('a'));
+    const QString change = QString(64, QLatin1Char('b'));
+    ViewServices fakes;
+    fakes.account.model.verification = {{address, {.path = QStringLiteral("0/3")}}};
+    fakes.labels.model.labels = {
+        {.key = {.kind = backend::LabelKind::Address, .id = address}, .text = "invoice"}};
+    fakes.blockchain.model.ownedOutputs = {
+        {.outpoint = paying + QStringLiteral(":0"), .keychain = 0, .index = 3},
+        {.outpoint = change + QStringLiteral(":0"), .keychain = 1, .index = 3}};
+    QList<backend::Coin> coins{{.outpoint = paying + QStringLiteral(":0")},
+                               {.outpoint = change + QStringLiteral(":0")}};
+    QList<backend::Transaction> history{{.txid = paying}, {.txid = change}};
+    account::applyLabels(fakes.services(), coins, history);
+    account::applyLabels(fakes.services(), coins);
+    require(coins.first().label == QStringLiteral("invoice") &&
+                history.first().label == QStringLiteral("invoice"),
+            "the coin paying the labelled address and its transaction show the label");
+    require(coins.last().label.isEmpty() && history.last().label.isEmpty(),
+            "a change output at the same index shows none");
+}
+
 } // namespace
 
 void accountShellSmoke() {
+    pluginCoinTakesAddressLabel();
     backupModal();
     builtinBackups();
 }

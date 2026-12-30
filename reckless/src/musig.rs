@@ -592,10 +592,11 @@ impl MusigAccount {
         let Some(inner) = &self.inner else {
             return vec![];
         };
-        let history = inner.account.scanner().tx_history();
-        inner
-            .account
-            .scanner()
+        let scanner = inner.account.scanner();
+        let history = scanner.tx_history();
+        let labels = scanner.label_store();
+        let network = inner.config.network.into();
+        scanner
             .coins()
             .into_values()
             .map(|entry| RustCoin {
@@ -607,7 +608,15 @@ impl MusigAccount {
                     .find(|tx| tx.txid() == entry.outpoint().txid)
                     .and_then(|tx| tx.timestamp())
                     .unwrap_or(0),
-                label: entry.label(),
+                label: entry
+                    .coin
+                    .label
+                    .clone()
+                    .or_else(|| {
+                        let script = &entry.coin.txout.script_pubkey;
+                        services::address_label(labels, script, network)
+                    })
+                    .unwrap_or_default(),
                 spent: matches!(entry.status(), CoinStatus::Spent | CoinStatus::BeingSpend),
                 // A musig account is a taproot wallet.
                 account_type: "Taproot".to_string(),
