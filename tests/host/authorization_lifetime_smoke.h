@@ -82,7 +82,7 @@ private:
     QString m_fingerprint;
 };
 
-// Records the transactions a caller handle passes on, and its refusals.
+// Records the answers a caller handle passes on, and its refusals.
 class TransactionSpy final : public QObject {
     Q_OBJECT
 
@@ -91,16 +91,23 @@ public:
         return m_txids;
     }
 
+    [[nodiscard]] auto answers() const -> int {
+        return m_answers;
+    }
+
     [[nodiscard]] auto refusals() const -> int {
         return m_refusals;
     }
 
 public slots:
     void onTransaction(ReqId request, const plugin::TransactionDetails &transaction);
+    // A saved label or PSBT.
+    void onAnswered(ReqId request);
     void onError(std::optional<ReqId> request, const QString &message);
 
 private:
     QStringList m_txids;
+    int m_answers = 0;
     int m_refusals = 0;
 };
 

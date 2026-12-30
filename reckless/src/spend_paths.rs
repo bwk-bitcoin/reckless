@@ -101,7 +101,23 @@ pub(crate) fn keep_path_origins(
     descriptor: &WalletDescriptor,
 ) -> Result<(), String> {
     let paths = policy::paths(descriptor).map_err(|e| e.to_string())?;
-    let paths = paths_of_tx(&psbt.unsigned_tx, paths, |path| timelocks(path.locks));
+    // An input of another wallet carries its own timelock.
+    let of_wallet: Vec<_> = psbt
+        .inputs
+        .iter()
+        .map(|input| {
+            let taproot = input.tap_key_origins.values().map(|(_, source)| source);
+            input
+                .bip32_derivation
+                .values()
+                .chain(taproot)
+                .any(|source| paths.iter().any(|path| has_key(path, source)))
+        })
+        .collect();
+    let mut spending = psbt.unsigned_tx.clone();
+    let mut own = of_wallet.into_iter();
+    spending.input.retain(|_| own.next().unwrap_or(false));
+    let paths = paths_of_tx(&spending, paths, |path| timelocks(path.locks));
     let signs = |source: &KeySource| paths.iter().any(|path| has_key(path, source));
     for input in &mut psbt.inputs {
         let leaf_only = is_partial_tap_tree(input);

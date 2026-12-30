@@ -85,6 +85,10 @@ pub struct StoredAccess {
     #[serde(default)]
     pub account: StoredGrant,
     #[serde(default)]
+    pub labels: StoredGrant,
+    #[serde(default)]
+    pub psbts: StoredGrant,
+    #[serde(default)]
     pub keys: StoredGrant,
     #[serde(default)]
     pub state: StoredGrant,
@@ -694,6 +698,8 @@ impl From<StoredAccess> for PluginAccess {
             plugin_id: access.plugin_id,
             hash: access.hash,
             account: access.account.into(),
+            labels: access.labels.into(),
+            psbts: access.psbts.into(),
             keys: access.keys.into(),
             state: access.state.into(),
         }
@@ -721,6 +727,8 @@ impl AppState {
                 plugin_id,
                 hash,
                 account: PluginGrant::Unasked,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Unasked,
             })
@@ -793,6 +801,8 @@ pub fn app_plugin_access_request(plugin_id: String, hash: String) -> PluginAcces
                 plugin_id,
                 hash,
                 account: PluginGrant::Unasked,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Unasked,
             },
@@ -833,6 +843,8 @@ pub fn app_plugin_grants(hash: String) -> crate::ffi::PluginGrantedAccess {
     let answer = app_plugin_answers(String::new(), hash);
     crate::ffi::PluginGrantedAccess {
         account: answer.account == PluginGrant::Allowed,
+        labels: answer.labels == PluginGrant::Allowed,
+        psbts: answer.psbts == PluginGrant::Allowed,
         keys: answer.keys == PluginGrant::Allowed,
         state: answer.state == PluginGrant::Allowed,
     }
@@ -900,12 +912,20 @@ fn try_set_plugin_access_with_version(
         plugin_id: access.plugin_id,
         hash: hash.clone(),
         account: access.account.into(),
+        labels: access.labels.into(),
+        psbts: access.psbts.into(),
         keys: access.keys.into(),
         state: access.state.into(),
     };
-    let unasked = [stored.account, stored.keys, stored.state]
-        .iter()
-        .all(|grant| *grant == StoredGrant::Unasked);
+    let unasked = [
+        stored.account,
+        stored.labels,
+        stored.psbts,
+        stored.keys,
+        stored.state,
+    ]
+    .iter()
+    .all(|grant| *grant == StoredGrant::Unasked);
     match state
         .plugin_access
         .iter()
@@ -1309,6 +1329,8 @@ mod tests {
                 plugin_id: "grant-overflow".into(),
                 hash: "overflow-hash".into(),
                 account: StoredGrant::Allowed,
+                labels: StoredGrant::Unasked,
+                psbts: StoredGrant::Unasked,
                 keys: StoredGrant::Unasked,
                 state: StoredGrant::Unasked,
             });
@@ -1337,6 +1359,8 @@ mod tests {
                 plugin_id: "conditional-publication".into(),
                 hash: "conditional-publication-hash".into(),
                 account: PluginGrant::Allowed,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Unasked,
             };
@@ -1430,6 +1454,8 @@ mod tests {
                 plugin_id: "example".into(),
                 hash: "publication-test".into(),
                 account: PluginGrant::Unasked,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state,
             };
@@ -1502,6 +1528,8 @@ mod tests {
                         plugin_id: "example".into(),
                         hash: "old".into(),
                         account: StoredGrant::Allowed,
+                        labels: StoredGrant::Unasked,
+                        psbts: StoredGrant::Unasked,
                         keys: StoredGrant::Denied,
                         state: StoredGrant::Allowed,
                     },
@@ -1509,6 +1537,8 @@ mod tests {
                         plugin_id: "unrelated".into(),
                         hash: "other".into(),
                         account: StoredGrant::Denied,
+                        labels: StoredGrant::Unasked,
+                        psbts: StoredGrant::Unasked,
                         keys: StoredGrant::Allowed,
                         state: StoredGrant::Denied,
                     },
@@ -1669,6 +1699,8 @@ mod tests {
                 plugin_id: id.into(),
                 hash: hash.clone(),
                 account: PluginGrant::Unasked,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Allowed,
             });
@@ -1815,6 +1847,8 @@ mod tests {
                 plugin_id: id.into(),
                 hash: hash.clone(),
                 account: PluginGrant::Unasked,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state,
             };
@@ -1887,6 +1921,8 @@ mod tests {
                 plugin_id: id.into(),
                 hash: hash.clone(),
                 account: PluginGrant::Allowed,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Unasked,
             };
@@ -1961,6 +1997,8 @@ mod tests {
                 plugin_id: first.into(),
                 hash: hash.into(),
                 account: PluginGrant::Allowed,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys: PluginGrant::Unasked,
                 state: PluginGrant::Allowed,
             });
@@ -2487,12 +2525,59 @@ mod tests {
     }
 
     #[test]
+    fn labels_and_psbts_are_granted_apart_from_the_accounts() {
+        let kept: StoredAccess = serde_json::from_value(serde_json::json!({
+            "plugin_id": "example", "hash": "aa", "account": "allowed"
+        }))
+        .expect("answers without one for the labels");
+        assert_eq!(
+            (kept.labels, kept.psbts),
+            (StoredGrant::Unasked, StoredGrant::Unasked),
+            "accounts allowed, the labels and the PSBTs are still to ask"
+        );
+        with_isolated_datadir(|_| {
+            let access = |labels, psbts| PluginAccess {
+                plugin_id: "example".to_string(),
+                hash: "aa".to_string(),
+                account: PluginGrant::Unasked,
+                labels,
+                psbts,
+                keys: PluginGrant::Unasked,
+                state: PluginGrant::Unasked,
+            };
+            save_access(access(PluginGrant::Allowed, PluginGrant::Unasked));
+            let grants = app_plugin_grants("aa".into());
+            assert!(
+                grants.labels && !grants.account && !grants.psbts,
+                "the labels answer is kept alone"
+            );
+            save_access(access(PluginGrant::Denied, PluginGrant::Allowed));
+            assert!(
+                app_plugin_grants("aa".into()).psbts,
+                "and so is the PSBTs one"
+            );
+            assert_eq!(
+                app_plugin_history("example".into()),
+                [access(PluginGrant::Denied, PluginGrant::Allowed)],
+                "a refusal is kept too"
+            );
+            save_access(access(PluginGrant::Unasked, PluginGrant::Unasked));
+            assert!(
+                app_plugin_access().is_empty(),
+                "a forgotten answer drops the entry"
+            );
+        });
+    }
+
+    #[test]
     fn plugin_access_is_kept_per_library_hash() {
         with_isolated_datadir(|base| {
             let access = |hash: &str, account, keys| PluginAccess {
                 plugin_id: "example".to_string(),
                 hash: hash.to_string(),
                 account,
+                labels: PluginGrant::Unasked,
+                psbts: PluginGrant::Unasked,
                 keys,
                 state: PluginGrant::Unasked,
             };

@@ -20,7 +20,8 @@ class IModule;
 
 namespace host {
 
-enum class Grant : std::uint8_t { Account, Keys };
+// Labels and Psbts take the Accounts grant with their own.
+enum class Grant : std::uint8_t { Account, Labels, Psbts, Keys };
 
 // Stamps the caller on `target` for one call, and puts back the one it replaced when
 // the call returns: a request that runs a modal flow can see another one nested in it.
@@ -201,6 +202,12 @@ public:
     ReqId descriptor() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;
+    ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;
+    ReqId savedPsbts() override;
+    ReqId addPsbt(const QString &psbt_v2_hex) override;
+    ReqId updatePsbt(const QString &psbt_v2_hex) override;
+    ReqId setPsbtTemplate(const QString &txid,
+                          const backend::TransactionTemplate &transaction) override;
     ReqId raw(const QByteArray &request) override;
 
 private slots:
@@ -216,14 +223,18 @@ private slots:
     void onDescriptor(ReqId req_id, const QString &descriptor);
     void onTransactionIds(ReqId req_id, const QStringList &txids);
     void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction);
+    void onLabelSaved(ReqId req_id);
+    void onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &psbts);
+    void onPsbtSaved(ReqId req_id, const QString &txid);
     void onRaw(ReqId req_id, const QByteArray &response);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
 protected:
     // Runs one request on the account: refused (0, error(std::nullopt, ...)) when the
-    // caller may not use accounts. An account answers from inside the call before its
+    // caller lacks `grant`. An account answers from inside the call before its
     // id is known, so the answers given during the call wait for it.
-    auto forward(const std::function<ReqId(IAccount *)> &request) -> ReqId;
+    auto forward(const std::function<ReqId(IAccount *)> &request, Grant grant = Grant::Account)
+        -> ReqId;
     // Passes an answer on now, or once the call underway has returned its id.
     void relay(std::optional<ReqId> req_id, std::function<void()> emit_answer);
 
@@ -232,7 +243,8 @@ private:
     IModule *m_module = nullptr;
     IModule *m_owner = nullptr;
     QPointer<IAccount> m_target;
-    QSet<ReqId> m_requests;
+    // Each with the grant its answer needs.
+    QHash<ReqId, Grant> m_requests;
     int m_in_call = 0;
     QList<std::pair<std::optional<ReqId>, std::function<void()>>> m_held;
 };

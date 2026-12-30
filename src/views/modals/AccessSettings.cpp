@@ -34,10 +34,12 @@ namespace {
 constexpr const char *K_HASH = "accessHash";
 constexpr const char *K_GRANT = "accessGrant";
 constexpr const char *GRANT_ACCOUNT = "account";
+constexpr const char *GRANT_LABELS = "labels";
+constexpr const char *GRANT_PSBTS = "psbts";
 constexpr const char *GRANT_KEYS = "keys";
 constexpr const char *GRANT_STATE = "state";
 // The hash as a row shows it: enough to tell two versions apart, short enough to
-// leave room for the three grants.
+// leave room for the grants.
 constexpr int SHORT_HASH = 8;
 
 auto toQString(const rust::String &value) -> QString {
@@ -156,21 +158,31 @@ void AccessSettings::showRows(const PluginAccessHistory &history) {
     for (const auto &entry : history.entries) {
         QString hash = toQString(entry.hash);
 
-        auto *grants = new qontrol::Row;
-        for (const auto &[grant, which, label] :
-             {std::tuple{entry.account, GRANT_ACCOUNT, TR("plugin-access-accounts")},
-              std::tuple{entry.keys, GRANT_KEYS, TR("plugin-access-keys")},
-              std::tuple{entry.state, GRANT_STATE, TR("plugin-access-state")}}) {
+        // Two columns: all of them on one line leave no room for the title.
+        auto *left = new qontrol::Column;
+        auto *right = new qontrol::Column;
+        for (const auto &[column, grant, which, label] :
+             {std::tuple{left, entry.account, GRANT_ACCOUNT, TR("plugin-access-accounts")},
+              std::tuple{left, entry.labels, GRANT_LABELS, TR("plugin-access-labels")},
+              std::tuple{left, entry.psbts, GRANT_PSBTS, TR("plugin-access-psbts")},
+              std::tuple{right, entry.keys, GRANT_KEYS, TR("plugin-access-keys")},
+              std::tuple{right, entry.state, GRANT_STATE, TR("plugin-access-state")}}) {
             auto *toggle = grantToggle(grant, hash, which);
             connect(toggle, &QCheckBox::clicked, this, &AccessSettings::onGrantClicked,
                     qontrol::UNIQUE);
             auto *caption = new Label(LabelRole::Caption);
             caption->setText(label);
-            grants->push(caption)
-                ->pushSpacer(resolve(Spacing::XS))
-                ->push(toggle)
-                ->pushSpacer(resolve(Spacing::S));
+            column->push((new qontrol::Row)
+                             ->push(caption)
+                             ->pushSpacer()
+                             ->pushSpacer(resolve(Spacing::XS))
+                             ->push(toggle));
         }
+        auto *grants = (new qontrol::Row)
+                           ->push(left)
+                           ->pushSpacer(resolve(Spacing::S))
+                           ->push(right)
+                           ->pushSpacer(resolve(Spacing::S));
         auto *forget = catalog::btnForgetAccess();
         forget->setProperty(K_HASH, hash);
         connect(forget, &QPushButton::clicked, this, &AccessSettings::onForgetClicked,
@@ -216,6 +228,10 @@ void AccessSettings::resetToggles(const QString &hash) {
         auto grant = entry.state;
         if (which == QLatin1String(GRANT_ACCOUNT)) {
             grant = entry.account;
+        } else if (which == QLatin1String(GRANT_LABELS)) {
+            grant = entry.labels;
+        } else if (which == QLatin1String(GRANT_PSBTS)) {
+            grant = entry.psbts;
         } else if (which == QLatin1String(GRANT_KEYS)) {
             grant = entry.keys;
         }
@@ -229,6 +245,8 @@ auto AccessSettings::rowSub(const PluginAccess &entry) const -> QString {
                                                               : TR("plugin-access-earlier");
     QStringList unasked;
     for (const auto &[grant, label] : {std::pair{entry.account, TR("plugin-access-accounts")},
+                                       std::pair{entry.labels, TR("plugin-access-labels")},
+                                       std::pair{entry.psbts, TR("plugin-access-psbts")},
                                        std::pair{entry.keys, TR("plugin-access-keys")},
                                        std::pair{entry.state, TR("plugin-access-state")}}) {
         if (grant == PluginGrant::Unasked) {
@@ -285,6 +303,10 @@ void AccessSettings::onGrantClicked(bool allowed) {
     QString which = toggle->property(K_GRANT).toString();
     if (which == QLatin1String(GRANT_ACCOUNT)) {
         entry.account = grant;
+    } else if (which == QLatin1String(GRANT_LABELS)) {
+        entry.labels = grant;
+    } else if (which == QLatin1String(GRANT_PSBTS)) {
+        entry.psbts = grant;
     } else if (which == QLatin1String(GRANT_KEYS)) {
         entry.keys = grant;
     } else {
@@ -324,6 +346,8 @@ void AccessSettings::onForgetConfirmed() {
     }
     auto entry = m_entries.value(hash);
     entry.account = PluginGrant::Unasked;
+    entry.labels = PluginGrant::Unasked;
+    entry.psbts = PluginGrant::Unasked;
     entry.keys = PluginGrant::Unasked;
     entry.state = PluginGrant::Unasked;
     save(entry);
@@ -361,9 +385,10 @@ void AccessSettings::onSaved(uint64_t revision, const QString &error) {
         showFailure(error);
         return;
     }
-    bool forgotten = m_saving.account == PluginGrant::Unasked &&
-                     m_saving.keys == PluginGrant::Unasked &&
-                     m_saving.state == PluginGrant::Unasked;
+    bool forgotten =
+        m_saving.account == PluginGrant::Unasked && m_saving.labels == PluginGrant::Unasked &&
+        m_saving.psbts == PluginGrant::Unasked && m_saving.keys == PluginGrant::Unasked &&
+        m_saving.state == PluginGrant::Unasked;
     if (!forgotten) {
         m_entries.insert(hash, m_saving);
         m_entry_rows.value(hash)->setSub(rowSub(m_saving));

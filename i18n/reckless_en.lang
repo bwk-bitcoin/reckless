@@ -1184,6 +1184,16 @@ plugin-access-accounts => "Accounts"
 plugin-access-accounts-sub
 => "The name, coins, balance, addresses and descriptor of every account.";;
 
+plugin-access-labels => "Labels"
+
+plugin-access-labels-sub
+=> "Change the labels of your addresses, coins and transactions, on every account.";;
+
+plugin-access-psbts => "PSBTs"
+
+plugin-access-psbts-sub
+=> "Read, add and change the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign.";;
+
 plugin-access-keys => "Keys"
 
 plugin-access-state => "Saved Data"
@@ -1219,6 +1229,12 @@ plugin-access-none => "No answer kept: Reckless asks on the plugin's next use."
 
 plugin-access-refused-account
 => "This plugin may not use your accounts. Allow it in Settings, Plugin Manager, Access.";;
+
+plugin-access-refused-labels
+=> "This plugin may not change your labels. Allow it in Settings, Plugin Manager, Access.";;
+
+plugin-access-refused-psbts
+=> "This plugin may not use your PSBTs. Allow it in Settings, Plugin Manager, Access.";;
 
 plugin-access-refused-keys
 => "This plugin may not use your keys. Allow it in Settings, Plugin Manager, Access.";;

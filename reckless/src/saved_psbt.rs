@@ -183,26 +183,30 @@ impl SavedPsbtStore {
         if self.records.iter().any(|record| record.id == id) {
             return Err("duplicate generated saved PSBT id".into());
         }
-        let now = timestamp()?;
-        let record = SavedPsbtRecord {
-            id: id.clone(),
-            tx_template: template,
-            spend,
-            original_psbt_v2_hex: psbt_v2_hex.clone(),
-            current_psbt_v2_hex: psbt_v2_hex.clone(),
-            attempt_id: 0,
-            baseline_psbt_v2_hex: psbt_v2_hex,
-            archived_attempts: Vec::new(),
-            reset_pending: false,
-            finalized_tx_hex: String::new(),
-            broadcast: false,
-            label: String::new(),
-            created_at: now,
-            updated_at: now,
-        };
+        let record = unsigned_record(id.clone(), template, spend, psbt_v2_hex)?;
         validate_record(&record)?;
         self.records.push(record);
         Ok(self.saved(id))
+    }
+
+    /// Puts another transaction in the saved PSBT `id`, which keeps its label and loses its
+    /// signatures.
+    pub(crate) fn replace(
+        &mut self,
+        id: &str,
+        template: TransactionTemplate,
+        spend: MusigSpendLeaf,
+        psbt_v2_hex: String,
+    ) -> Result<SavedPsbtMutation, String> {
+        let previous = self.get(id)?;
+        let next = SavedPsbtRecord {
+            label: previous.label.clone(),
+            created_at: previous.created_at,
+            ..unsigned_record(id.to_string(), template, spend, psbt_v2_hex)?
+        };
+        validate_record(&next)?;
+        *self.get_mut(id)? = next;
+        Ok(self.saved(id.to_string()))
     }
 
     /// Adds `record`, one a backup holds, under its own id.
@@ -381,6 +385,27 @@ impl SavedPsbtStore {
         self.persist();
         Ok(())
     }
+}
+
+/// The record of a transaction no one signed yet.
+fn unsigned_record(
+    id: String,
+    template: TransactionTemplate,
+    spend: MusigSpendLeaf,
+    psbt_v2_hex: String,
+) -> Result<SavedPsbtRecord, String> {
+    let now = timestamp()?;
+    Ok(SavedPsbtRecord {
+        id,
+        tx_template: template,
+        spend,
+        original_psbt_v2_hex: psbt_v2_hex.clone(),
+        current_psbt_v2_hex: psbt_v2_hex.clone(),
+        baseline_psbt_v2_hex: psbt_v2_hex,
+        created_at: now,
+        updated_at: now,
+        ..SavedPsbtRecord::default()
+    })
 }
 
 /// `record` with its MuSig2 round started over, the earlier attempts gone with their nonces:

@@ -1373,10 +1373,19 @@ public:
                 qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(
                     &IAccount::coins),
                 this, &PublicReplies::onCoins, qontrol::UNIQUE);
+        connect(account, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
+                &PublicReplies::onSavedPsbts, qontrol::UNIQUE);
+        connect(account, &IAccount::psbtSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
+        connect(account, &IAccount::labelSaved, this, &PublicReplies::onLabelSaved,
+                qontrol::UNIQUE);
     }
 
     QHash<ReqId, QStringList> txids;
     QHash<ReqId, plugin::TransactionDetails> transactions;
+    QHash<ReqId, QList<plugin::SavedPsbt>> psbts;
+    // The txid each PSBT request answered.
+    QHash<ReqId, QString> saved;
+    QList<ReqId> labelled;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
 
@@ -1388,6 +1397,18 @@ public slots:
 
     void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction) {
         transactions.insert(req_id, transaction);
+    }
+
+    void onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &listed) {
+        psbts.insert(req_id, listed);
+    }
+
+    void onPsbtSaved(ReqId req_id, const QString &txid) {
+        saved.insert(req_id, txid);
+    }
+
+    void onLabelSaved(ReqId req_id) {
+        labelled.append(req_id);
     }
 
     void onError(std::optional<ReqId> req_id, [[maybe_unused]] const QString &message) {
@@ -1591,6 +1612,72 @@ auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
             .feeRate = 2.0};
 }
 
+// The PSBTs the public account saves, by txid.
+auto publicPsbts(IAccount *account, PublicReplies &replies) -> QHash<QString, plugin::SavedPsbt> {
+    auto request = account->savedPsbts();
+    waitFor([&replies, request] { return replies.psbts.contains(request); },
+            "the saved PSBTs are listed");
+    QHash<QString, plugin::SavedPsbt> byTxid;
+    for (const auto &psbt : replies.psbts.value(request)) {
+        byTxid.insert(psbt.txid, psbt);
+    }
+    return byTxid;
+}
+
+// Through the public account, as a plugin does: a label is set, and a PSBT is built from a
+// template, changed, then merged into, its change revealed to the backend first. The spend
+// finalized before stays as it is.
+void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
+    auto *account = publicAccount();
+    PublicReplies replies(account);
+    auto labelled =
+        account->setLabel(plugin::LabelKind::Outpoint, CHAIN_COIN, QStringLiteral("rent"));
+    waitFor(
+        [&replies] {
+            return !replies.pushed.isEmpty() &&
+                   replies.pushed.first().label == QStringLiteral("rent");
+        },
+        "the coins are pushed again with the new label");
+    require(replies.labelled == QList<ReqId>{labelled}, "the label is saved once");
+
+    auto before = publicPsbts(account, replies);
+    require(before.size() == 1 && before.begin()->finalized, "the finalized spend is saved");
+    auto added = account->setPsbtTemplate(QString(), payment({}));
+    waitFor([&replies, added] { return replies.saved.contains(added); }, "the template is saved");
+    require(chain->property("revealed").isValid(), "its change is revealed first");
+    auto first = replies.saved.value(added);
+    auto psbts = publicPsbts(account, replies);
+    require(psbts.size() == 2 && psbts.contains(first), "beside the finalized spend");
+    auto transaction = psbts.value(first).transaction;
+    require(transaction.inputs == QStringList{CHAIN_COIN} && transaction.outputs.size() == 1 &&
+                transaction.outputs.first().amount == 40000 && transaction.fee > 0,
+            "it is told with the coin picked, its recipient and its fee");
+
+    transaction.outputs.first().amount = 30000;
+    auto changed = account->setPsbtTemplate(first, transaction);
+    waitFor([&replies, changed] { return replies.saved.contains(changed); },
+            "the changed template is saved");
+    auto second = replies.saved.value(changed);
+    psbts = publicPsbts(account, replies);
+    require(psbts.size() == 2 && !psbts.contains(first) &&
+                psbts.value(second).transaction.outputs.first().amount == 30000,
+            "it takes the place of the first one");
+
+    auto merged = account->addPsbt(psbts.value(second).psbtV2Hex);
+    waitFor([&replies, merged] { return replies.saved.contains(merged); }, "the PSBT is taken");
+    require(replies.saved.value(merged) == second && publicPsbts(account, replies).size() == 2,
+            "a PSBT already saved is merged, not added");
+
+    require(replies.errors.isEmpty(), "nothing failed so far");
+    QList<ReqId> refused{account->setPsbtTemplate(first, transaction),
+                         account->setPsbtTemplate(before.begin()->txid, transaction),
+                         account->updatePsbt(QStringLiteral("00"))};
+    waitFor([&replies] { return replies.errors.size() == 3; }, "the refusals are told");
+    require(replies.errors == refused,
+            "a PSBT gone, a finalized one and a text that is no PSBT are refused");
+    chain->setProperty("revealed", QVariant());
+}
+
 class LeavesReply final : public QObject {
     Q_OBJECT
 
@@ -1773,6 +1860,7 @@ void chainSpendSmoke() {
     require(outside.has_value(), "the spend finalizes past the backend's change window");
     spendThroughHotLeaf(account, services.blockchain, key, crafted.transaction, *outside,
                         CHAIN_USED_CHANGE + backend::AccountWatch{}.gapLimit + 1);
+    labelsAndPsbtsOverChain(services.blockchain);
 
     QObject::connect(services.account, &backend::IAccountBackend::addressCreated, &replies,
                      &ChainReplies::onAddressCreated, qontrol::UNIQUE);

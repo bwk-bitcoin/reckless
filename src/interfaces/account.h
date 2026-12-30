@@ -35,6 +35,28 @@ public:
     // hold is fetched once, from the account's own server; error() while it cannot be, or
     // for a transaction not of the account. Many can be asked for at once: they queue.
     virtual ReqId transaction(const QString &txid) = 0;
+    // Sets the label of an address, a txid:vout outpoint or a hex txid of the account, an
+    // empty text removing it: labelSaved() once saved. Needs the Labels grant with the
+    // Accounts one. A coin's new label comes with the next coins() pushed.
+    virtual ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) = 0;
+    // The PSBTs the account saves, those of its transactions being signed or signed, newest
+    // first. This and the three requests below need the PSBTs grant with the Accounts one.
+    // An sp account saves none: it answers an empty list here and error() to the others.
+    virtual ReqId savedPsbts() = 0;
+    // Saves a PSBT for the user to sign. It must spend at least one coin of the account, its
+    // inputs of the account all on one spend path. Merged when its transaction is already
+    // saved, as updatePsbt().
+    virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;
+    // Merges the signatures and MuSig2 data `psbt_v2_hex` holds into the saved PSBT of the
+    // same transaction, nothing else of it; error() when none is saved, or once finalized.
+    virtual ReqId updatePsbt(const QString &psbt_v2_hex) = 0;
+    // Builds the transaction of `transaction` from the account's coins, picking them when it
+    // names none, and saves its PSBT, unsigned: a new one when `txid` is empty, else in place
+    // of the saved PSBT of hex txid `txid`. That one keeps its label and its spend path,
+    // loses its signatures and takes a new txid; error() once it is finalized or while the
+    // user has it open to sign.
+    virtual ReqId setPsbtTemplate(const QString &txid,
+                                  const backend::TransactionTemplate &transaction) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;
 
     // Retires this request's reply. Already-running backend work may finish.
@@ -61,7 +83,7 @@ signals:
     // `tip` is the chain the variants' maturity and availability were read against,
     // absent while the account has no validated chain (maturity is then Unknown
     // wherever it depends on the chain). Emitted again with req_id 0 when the coins,
-    // what spends them or the chain change, reorgs included.
+    // their labels, what spends them or the chain change, reorgs included.
     void coins(ReqId req_id, QList<plugin::Coin> coins, std::optional<plugin::ChainTip> tip);
     void balance(ReqId req_id, plugin::Balance balance);
     void receiveAddress(ReqId req_id, QString address);
@@ -69,6 +91,10 @@ signals:
     void descriptor(ReqId req_id, QString descriptor);
     void transactionIds(ReqId req_id, QStringList txids);
     void transaction(ReqId req_id, plugin::TransactionDetails transaction);
+    void labelSaved(ReqId req_id);
+    void savedPsbts(ReqId req_id, QList<plugin::SavedPsbt> psbts);
+    // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as the PSBT of hex txid `txid`.
+    void psbtSaved(ReqId req_id, QString txid);
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);
 

@@ -5,6 +5,7 @@
 #include <QMetaType>
 #include <QString>
 #include <QtGlobal>
+#include <interfaces/backend/types.h>
 #include <interfaces/enums.h>
 #include <optional>
 
@@ -82,6 +83,21 @@ struct TransactionIo {
     QString address;
     // The label of `outpoint`, empty for none.
     QString label;
+};
+
+// A transaction an account saves while it is being signed.
+struct SavedPsbt {
+    // Hex.
+    QString txid;
+    // Empty for none.
+    QString label;
+    // With the signatures it holds by now.
+    QString psbtV2Hex;
+    // What it pays: its recipients, without the change, its inputs and its absolute fee.
+    backend::TransactionTemplate transaction;
+    // Every signature is in: it takes no change any more.
+    bool finalized{};
+    bool broadcast{};
 };
 
 // One transaction of an account.
@@ -171,10 +187,13 @@ struct Caller {
     QString pluginHash;
 };
 
-// What a plugin may use: IAccount (every account), IKeys, and its own storage
-// (Host::storage). An internal module may use all three.
+// What a plugin may use: IAccount (every account), its setLabel() and its saved PSBTs
+// (savedPsbts() to setPsbtTemplate()), both needing `account` too, IKeys, and its own storage
+// (Host::storage). An internal module may use them all.
 struct Access {
     bool account{};
+    bool labels{};
+    bool psbts{};
     bool keys{};
     bool state{};
 };
@@ -196,6 +215,7 @@ Q_DECLARE_METATYPE(plugin::TransactionDetails)
 Q_DECLARE_METATYPE(QList<plugin::Coin>)
 Q_DECLARE_METATYPE(std::optional<plugin::ChainTip>)
 Q_DECLARE_METATYPE(std::optional<ReqId>)
+Q_DECLARE_METATYPE(plugin::SavedPsbt)
 Q_DECLARE_METATYPE(plugin::SignError)
 Q_DECLARE_METATYPE(plugin::SigningResult)
 Q_DECLARE_METATYPE(plugin::KeyExchange)

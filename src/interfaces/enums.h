@@ -49,6 +49,8 @@ enum class SpendError : std::uint32_t {
     Permission = 5,
     Cancelled = 6
 };
+// What a label is put on (IAccount::setLabel).
+enum class LabelKind : std::uint32_t { Address = 0, Outpoint = 1, Transaction = 2 };
 enum class RetirementStatus : std::uint32_t { Pending = 0, Retired = 1, Failed = 2 };
 // MusigSession means Reckless lost the MuSig2 session; restart from round 1.
 // DeviceRefused is the signing device's own refusal, with its bipqr error code

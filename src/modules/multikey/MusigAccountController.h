@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <reckless.h>
+#include <string>
 
 class IKeys;
 class MusigAccountWidget;
@@ -142,6 +143,12 @@ public:
     // Saves the PSBT `text` holds (base64, or binary) ready to sign, or merges it into
     // the saved PSBT of its transaction; psbtImported() answers.
     void importSavedPsbt(const QByteArray &text);
+    // For a plugin, beside the panels: psbtsRead() answers the first, with every saved PSBT,
+    // and psbtSaved() the others, as IAccount tells them.
+    void readPsbts(ReqId req_id);
+    void addPsbt(ReqId req_id, const QByteArray &psbt);
+    void mergePsbt(ReqId req_id, const QByteArray &psbt);
+    void setPsbtTemplate(ReqId req_id, const QString &txid, const backend::TransactionTemplate &tx);
 
 signals:
     // The account's coins and balance, polled after they may have changed.
@@ -182,6 +189,8 @@ signals:
     void savedPsbtWarningChanged(QString message);
     void savedPsbtDeleteConfirmationNeeded(QString id);
     void psbtImported(SavedPsbtImport result);
+    void psbtsRead(ReqId req_id, SavedPsbtList result);
+    void psbtSaved(ReqId req_id, SavedPsbtImport result);
     void sessionCleared();
     // chooseBlockchainBackend() was refused or could not save: the backend is unchanged.
     void blockchainBackendFailed(QString message);
@@ -289,6 +298,12 @@ protected:
     void applyAttempt(const MusigAttemptSnapshot &snapshot);
     void setSaveWarning(const QString &message);
     void refreshActiveWarning();
+    // An import or a merge is saved.
+    void takeImport(const SavedPsbtImport &result);
+    // Runs `save` on the storage thread: psbtSaved() answers.
+    void savePsbt(ReqId req_id, std::function<SavedPsbtImport(const MusigAccount &)> save);
+    // Saves `draft` once the blockchain backend watches its change.
+    void saveDraft(ReqId req_id, const std::string &replaced, const PsbtDraft &draft);
     void completeSavedPsbtDeletion(const QString &id, const SavedPsbtMutation &result);
     void listenNotifications();
     // Assembles the account's services once: every one from Multikey, the blockchain from

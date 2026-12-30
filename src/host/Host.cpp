@@ -412,7 +412,9 @@ auto HostImpl::allowed(IModule *module, host::Grant grant, bool ask) -> bool {
     if (!known->external) {
         return true;
     }
-    plugin::Access wanted{.account = grant == host::Grant::Account,
+    plugin::Access wanted{.account = grant != host::Grant::Keys,
+                          .labels = grant == host::Grant::Labels,
+                          .psbts = grant == host::Grant::Psbts,
                           .keys = grant == host::Grant::Keys};
     auto access = requestAccessChecked(module, ask ? wanted : plugin::Access{});
     if (!access.has_value()) {
@@ -421,6 +423,10 @@ auto HostImpl::allowed(IModule *module, host::Grant grant, bool ask) -> bool {
     switch (grant) {
     case host::Grant::Account:
         return access->account;
+    case host::Grant::Labels:
+        return access->account && access->labels;
+    case host::Grant::Psbts:
+        return access->account && access->psbts;
     case host::Grant::Keys:
         return access->keys;
     }
@@ -454,7 +460,8 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
         return {};
     }
     if (!known->external) {
-        return plugin::Access{.account = true, .keys = true, .state = true};
+        return plugin::Access{
+            .account = true, .labels = true, .psbts = true, .keys = true, .state = true};
     }
     auto revision = m_caller_revisions.value(caller);
     // Read once: the save below is refused if the plugin was removed since.
@@ -477,9 +484,12 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
     }
     auto answers = request->access;
     plugin::Access ask{.account = wanted.account && answers.account == PluginGrant::Unasked,
+                       .labels = wanted.labels && answers.labels == PluginGrant::Unasked,
+                       .psbts = wanted.psbts && answers.psbts == PluginGrant::Unasked,
                        .keys = wanted.keys && answers.keys == PluginGrant::Unasked,
                        .state = wanted.state && answers.state == PluginGrant::Unasked};
-    if ((ask.account || ask.keys || ask.state) && m_access_modal == nullptr) {
+    if ((ask.account || ask.labels || ask.psbts || ask.keys || ask.state) &&
+        m_access_modal == nullptr) {
         auto asked = askAccess(caller, *known, *request, ask);
         if (self == nullptr || !asked.has_value() || !callerCurrent(caller, *known, revision)) {
             return {};
@@ -492,6 +502,8 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
         return {};
     }
     return plugin::Access{.account = answers.account == PluginGrant::Allowed,
+                          .labels = answers.labels == PluginGrant::Allowed,
+                          .psbts = answers.psbts == PluginGrant::Allowed,
                           .keys = answers.keys == PluginGrant::Allowed,
                           .state = answers.state == PluginGrant::Allowed};
 }
@@ -503,7 +515,8 @@ auto HostImpl::storedAccess(IModule *caller) -> std::optional<plugin::Access> {
         return {};
     }
     if (!known->external) {
-        return plugin::Access{.account = true, .keys = true, .state = true};
+        return plugin::Access{
+            .account = true, .labels = true, .psbts = true, .keys = true, .state = true};
     }
     auto request = pluginaccess::request(known->pluginId, known->pluginHash);
     if (!request.is_ok) {
@@ -515,6 +528,8 @@ auto HostImpl::storedAccess(IModule *caller) -> std::optional<plugin::Access> {
         return {};
     }
     return plugin::Access{.account = request.access.account == PluginGrant::Allowed,
+                          .labels = request.access.labels == PluginGrant::Allowed,
+                          .psbts = request.access.psbts == PluginGrant::Allowed,
                           .keys = request.access.keys == PluginGrant::Allowed,
                           .state = request.access.state == PluginGrant::Allowed};
 }

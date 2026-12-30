@@ -20,6 +20,12 @@ public:
     [[nodiscard]] virtual QMap<QString, QString> meta() const = 0;
     // All async work belongs to these modules; constructors stay idle until activation.
     [[nodiscard]] virtual QList<IModule *> modules() const = 0;
+
+    // The grants the plugin needs, constant: the user is asked for them when the plugin is
+    // enabled, before its modules start. One left out is asked on its first use.
+    [[nodiscard]] virtual auto wantedAccess() const -> plugin::Access {
+        return {};
+    }
 };
 
 class IModule : public QObject {

@@ -100,12 +100,44 @@ public:
         return TRANSACTION_REQUEST;
     }
 
+    auto setLabel([[maybe_unused]] plugin::LabelKind kind, [[maybe_unused]] const QString &id,
+                  [[maybe_unused]] const QString &text) -> ReqId override {
+        ++labels;
+        return LABEL_REQUEST;
+    }
+
+    auto savedPsbts() -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
+    auto updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
+    auto addPsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
+    auto setPsbtTemplate([[maybe_unused]] const QString &txid,
+                         [[maybe_unused]] const backend::TransactionTemplate &transaction)
+        -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
     auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
         return 0;
     }
 
     static constexpr ReqId TRANSACTION_REQUEST = 7;
+    static constexpr ReqId LABEL_REQUEST = 8;
+    static constexpr ReqId PSBT_REQUEST = 9;
     int transactions = 0;
+    int labels = 0;
+    int psbts = 0;
 
     [[nodiscard]] auto nameRequests() const -> int {
         return m_name_requests;
@@ -234,6 +266,59 @@ void forwardTransactions(HostImpl *host, IModule *module) {
     require(handle.transaction(details.txid) == 0 && target.transactions == 2 &&
                 spy.refusals() == 1,
             "a refused grant answers an error, the account is not asked");
+    allowCapabilities(module);
+}
+
+void setExtraGrants(IModule *module, PluginGrant labels, PluginGrant psbts) {
+    auto known = HostImpl::caller(module);
+    auto request = pluginaccess::request(known.pluginId, known.pluginHash);
+    require(request.is_ok, "the external fixture reads its current epoch");
+    request.access.labels = labels;
+    request.access.psbts = psbts;
+    require(pluginaccess::save(request.access, request.storage_epoch).isEmpty(),
+            "the external fixture's Labels and PSBTs grants are persisted");
+}
+
+// Accounts allowed, the labels and the PSBTs each still take their own grant.
+void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
+    ClosingAccount target;
+    host::AccountHandle handle(host, module, module, &target);
+    TransactionSpy spy;
+    QObject::connect(&handle, &IAccount::error, &spy, &TransactionSpy::onError, qontrol::UNIQUE);
+    QObject::connect(&handle, &IAccount::labelSaved, &spy, &TransactionSpy::onAnswered,
+                     qontrol::UNIQUE);
+    QObject::connect(&handle, &IAccount::psbtSaved, &spy, &TransactionSpy::onAnswered,
+                     qontrol::UNIQUE);
+    const auto kind = plugin::LabelKind::Transaction;
+
+    setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
+    require(handle.setLabel(kind, QStringLiteral("ab"), QStringLiteral("rent")) == 0 &&
+                handle.savedPsbts() == 0 && handle.updatePsbt(QStringLiteral("00")) == 0 &&
+                handle.addPsbt(QStringLiteral("00")) == 0 &&
+                handle.setPsbtTemplate(QString(), {}) == 0,
+            "the Accounts grant alone gives neither the labels nor the PSBTs");
+    require(target.labels == 0 && target.psbts == 0 && spy.refusals() == 5,
+            "the account is not asked, each refusal is told");
+
+    setExtraGrants(module, PluginGrant::Allowed, PluginGrant::Denied);
+    require(handle.setLabel(kind, QStringLiteral("ab"), QStringLiteral("rent")) ==
+                    ClosingAccount::LABEL_REQUEST &&
+                handle.savedPsbts() == 0,
+            "the Labels grant gives the labels alone");
+    emit target.labelSaved(ClosingAccount::LABEL_REQUEST);
+    require(spy.answers() == 1, "the saved label is answered");
+
+    setExtraGrants(module, PluginGrant::Denied, PluginGrant::Allowed);
+    require(handle.updatePsbt(QStringLiteral("00")) == ClosingAccount::PSBT_REQUEST,
+            "the PSBTs grant gives them");
+    setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
+    emit target.psbtSaved(ClosingAccount::PSBT_REQUEST, QStringLiteral("ab"));
+    require(spy.answers() == 1, "a grant withdrawn meanwhile withholds the answer");
+
+    setExtraGrants(module, PluginGrant::Allowed, PluginGrant::Allowed);
+    setAccountGrant(module, PluginGrant::Denied);
+    require(handle.setLabel(kind, QStringLiteral("ab"), QString()) == 0 && handle.savedPsbts() == 0,
+            "neither goes without the Accounts grant");
     allowCapabilities(module);
 }
 
@@ -374,6 +459,10 @@ void TransactionSpy::onTransaction([[maybe_unused]] ReqId request,
     m_txids.append(transaction.txid);
 }
 
+void TransactionSpy::onAnswered([[maybe_unused]] ReqId request) {
+    ++m_answers;
+}
+
 void TransactionSpy::onError(std::optional<ReqId> request,
                              [[maybe_unused]] const QString &message) {
     if (!request.has_value()) {
@@ -413,5 +502,7 @@ void authorizationLifetimeSmoke(HostImpl *host, IModule *module) {
     std::fprintf(stdout, "Forwarded prepared nonces through the caller handle: OK\n");
     forwardTransactions(host, module);
     std::fprintf(stdout, "Forwarded transactions through the caller handle: OK\n");
+    labelsAndPsbtsTakeTheirGrant(host, module);
+    std::fprintf(stdout, "Labels and PSBTs behind their own grants: OK\n");
 }
 } // namespace smoke

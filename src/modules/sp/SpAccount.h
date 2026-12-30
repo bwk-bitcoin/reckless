@@ -6,6 +6,7 @@
 #include <reckless.h>
 
 class AccountController;
+class AccountLabels;
 class AccountTransactions;
 
 class SpAccount final : public IAccount {
@@ -24,6 +25,12 @@ public:
     ReqId descriptor() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;
+    ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;
+    ReqId savedPsbts() override;
+    ReqId addPsbt(const QString &psbt_v2_hex) override;
+    ReqId updatePsbt(const QString &psbt_v2_hex) override;
+    ReqId setPsbtTemplate(const QString &txid,
+                          const backend::TransactionTemplate &transaction) override;
     void cancelRequest(ReqId req_id) override;
     ReqId raw(const QByteArray &request) override;
 
@@ -36,10 +43,13 @@ protected:
 
 private:
     ReqId nextReqId();
+    // Answers a request on the saved PSBTs, which an SP account has none of.
+    ReqId refusePsbt();
     void emitCoins(ReqId req_id, const SpendCoinsResult &result);
     void emitBalance(ReqId req_id, const CoinState &state);
 
     AccountController *m_controller = nullptr;
     AccountTransactions *m_transactions = nullptr;
+    AccountLabels *m_labels = nullptr;
     ReqId m_next_req_id = 0;
 };

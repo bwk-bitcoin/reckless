@@ -1538,6 +1538,10 @@ plugin-access-keys => "Keys" => "Chaves"
 plugin-access-keys-sub
 => "Your registered keys: signing requests, xpubs and address checks."
 => "Suas chaves registradas: pedidos de assinatura, xpubs e verificações de endereço.";;
+plugin-access-labels => "Labels" => "Rótulos"
+plugin-access-labels-sub
+=> "Change the labels of your addresses, coins and transactions, on every account."
+=> "Alterar os rótulos dos seus endereços, moedas e transações, em cada conta.";;
 plugin-access-library => "Library %1…" => "Biblioteca %1…"
 plugin-access-no-account => "The account is gone." => "A conta não existe mais."
 plugin-access-no-keys
@@ -1555,6 +1559,10 @@ plugin-access-prompt-note
 plugin-access-prompt-title
 => "Allow Plugin Access?"
 => "Permitir o acesso do plugin?";;
+plugin-access-psbts => "PSBTs" => "PSBTs"
+plugin-access-psbts-sub
+=> "Read, add and change the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign."
+=> "Ler, adicionar e alterar as transações a assinar nas suas contas e adicionar assinaturas a elas. Verifique os destinatários e os valores antes de assinar.";;
 plugin-access-read-failed
 => "Could not read plugin access"
 => "Não foi possível ler o acesso do plugin";;
@@ -1567,6 +1575,12 @@ plugin-access-refused-account
 plugin-access-refused-keys
 => "This plugin may not use your keys. Allow it in Settings, Plugin Manager, Access."
 => "Este plugin não pode usar suas chaves. Permita em Configurações, Gerenciador de plugins, Acesso.";;
+plugin-access-refused-labels
+=> "This plugin may not change your labels. Allow it in Settings, Plugin Manager, Access."
+=> "Este plugin não pode alterar seus rótulos. Permita em Configurações, Gerenciador de plugins, Acesso.";;
+plugin-access-refused-psbts
+=> "This plugin may not use your PSBTs. Allow it in Settings, Plugin Manager, Access."
+=> "Este plugin não pode usar seus PSBTs. Permita em Configurações, Gerenciador de plugins, Acesso.";;
 plugin-access-save-failed
 => "Could not confirm access answers"
 => "Não foi possível confirmar as respostas de acesso";;

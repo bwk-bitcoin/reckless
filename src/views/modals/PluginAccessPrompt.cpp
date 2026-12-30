@@ -45,6 +45,16 @@ void PluginAccessPrompt::init() {
     m_account_row->setChevron(false);
     m_account_row->setClickable(false);
     m_account_row->setVisible(m_asked.account);
+    m_labels_row = new catalog::SelectRow;
+    m_labels_row->setIcon(icon::pencil);
+    m_labels_row->setChevron(false);
+    m_labels_row->setClickable(false);
+    m_labels_row->setVisible(m_asked.labels);
+    m_psbts_row = new catalog::SelectRow;
+    m_psbts_row->setIcon(icon::send);
+    m_psbts_row->setChevron(false);
+    m_psbts_row->setClickable(false);
+    m_psbts_row->setVisible(m_asked.psbts);
     m_keys_row = new catalog::SelectRow;
     m_keys_row->setIcon(icon::key);
     m_keys_row->setChevron(false);
@@ -86,6 +96,8 @@ void PluginAccessPrompt::view() {
             ->push((new qontrol::Column)
                        ->spacing(resolve(Spacing::S))
                        ->push(m_account_row)
+                       ->push(m_labels_row)
+                       ->push(m_psbts_row)
                        ->push(m_keys_row)
                        ->push(m_state_row))
             ->push(
@@ -111,6 +123,10 @@ void PluginAccessPrompt::retranslateUi() {
             .arg(m_name, QString::fromStdString(std::string(m_answers.plugin_id)), m_version));
     m_account_row->setTitle(TR("plugin-access-accounts"));
     m_account_row->setSub(TR("plugin-access-accounts-sub"));
+    m_labels_row->setTitle(TR("plugin-access-labels"));
+    m_labels_row->setSub(TR("plugin-access-labels-sub"));
+    m_psbts_row->setTitle(TR("plugin-access-psbts"));
+    m_psbts_row->setSub(TR("plugin-access-psbts-sub"));
     m_keys_row->setTitle(TR("plugin-access-keys"));
     m_keys_row->setSub(TR("plugin-access-keys-sub"));
     m_state_row->setTitle(TR("plugin-access-state"));
@@ -151,6 +167,12 @@ auto PluginAccessPrompt::withAnswer() const -> PluginAccess {
     auto answers = m_answers;
     if (m_asked.account) {
         answers.account = grant;
+    }
+    if (m_asked.labels) {
+        answers.labels = grant;
+    }
+    if (m_asked.psbts) {
+        answers.psbts = grant;
     }
     if (m_asked.keys) {
         answers.keys = grant;

@@ -17,11 +17,11 @@ class Spinner;
 
 namespace modal {
 
-// Asked on an external plugin's first use of the accounts, the keys or its saved state, or when it
-// asks through Host::requestAccess(): Allow or Deny, kept for this plugin library. The answer is
-// saved off the GUI thread against the storage epoch and persisted grant version it was read with.
-// The prompt closes once the save answers. Closing it answers nothing, so the plugin is asked again
-// next time.
+// Asked when an external plugin naming its grants (IPlugin::wantedAccess) is enabled, on its first
+// use of another one, or when it asks through Host::requestAccess(): Allow or Deny, kept for this
+// plugin library. The answer is saved off the GUI thread against the storage epoch and persisted
+// grant version it was read with. The prompt closes once the save answers. Closing it answers
+// nothing, so the plugin is asked again next time.
 class PluginAccessPrompt : public catalog::Modal {
     Q_OBJECT
 
@@ -82,6 +82,8 @@ private:
     QString m_error;
     catalog::Label *m_intro = nullptr;
     catalog::SelectRow *m_account_row = nullptr;
+    catalog::SelectRow *m_labels_row = nullptr;
+    catalog::SelectRow *m_psbts_row = nullptr;
     catalog::SelectRow *m_keys_row = nullptr;
     catalog::SelectRow *m_state_row = nullptr;
     catalog::Label *m_library = nullptr;

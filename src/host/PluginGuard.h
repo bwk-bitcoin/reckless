@@ -80,6 +80,8 @@ auto ask(Target *target, Method method, Args &&...args)
 
 // The plugin's meta(), empty when it threw.
 [[nodiscard]] auto pluginMeta(const IPlugin *plugin) -> QMap<QString, QString>;
+// The plugin's wantedAccess(), nothing when it threw.
+[[nodiscard]] auto pluginWantedAccess(const IPlugin *plugin) -> plugin::Access;
 
 // Sends an account service a request. One that threw is answered with the service's
 // error(), once the caller has returned, as the plugin would have refused it.

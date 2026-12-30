@@ -39,6 +39,12 @@ auto toQString(const rust::String &value) -> QString {
     return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
 }
 
+auto failedImport(const QString &error) -> SavedPsbtImport {
+    SavedPsbtImport result{};
+    result.error = rust::String(error.toStdString());
+    return result;
+}
+
 } // namespace
 
 // The widget owns the controller: deleting it on stopped() frees both.
@@ -1671,9 +1677,7 @@ void MusigAccountController::retrySavedPsbts() {
 
 void MusigAccountController::importSavedPsbt(const QByteArray &text) {
     if (!m_account.has_value()) {
-        SavedPsbtImport result{};
-        result.error = rust::String(TR("account-not-initialized").toStdString());
-        emit psbtImported(result);
+        emit psbtImported(failedImport(TR("account-not-initialized")));
         return;
     }
     auto *musigAccount = &*m_account.value();
@@ -1683,14 +1687,94 @@ void MusigAccountController::importSavedPsbt(const QByteArray &text) {
             *result = musigAccount->import_psbt(account::services::toSlice(text));
         },
         [this, result] {
-            setSaveWarning(toQString(result->save_error));
-            // Merged into the transaction in flight: its progress is read again.
-            if (result->merged && toQString(result->record_id) == m_saved_record_id) {
-                refreshAttempt();
-            }
-            emit savedPsbtsChanged();
+            takeImport(*result);
             emit psbtImported(*result);
         });
+}
+
+void MusigAccountController::takeImport(const SavedPsbtImport &result) {
+    setSaveWarning(toQString(result.save_error));
+    // Merged into the transaction in flight: its progress is read again.
+    if (result.merged && toQString(result.record_id) == m_saved_record_id) {
+        refreshAttempt();
+    }
+    emit savedPsbtsChanged();
+}
+
+void MusigAccountController::readPsbts(ReqId req_id) {
+    if (!m_account.has_value()) {
+        return;
+    }
+    auto *account = &*m_account.value();
+    auto result = std::make_shared<SavedPsbtList>();
+    enqueueStorage([account, result] { *result = account->saved_psbts(true); },
+                   [this, req_id, result] { emit psbtsRead(req_id, *result); });
+}
+
+void MusigAccountController::savePsbt(ReqId req_id,
+                                      std::function<SavedPsbtImport(const MusigAccount &)> save) {
+    if (!m_account.has_value()) {
+        return;
+    }
+    auto *account = &*m_account.value();
+    auto result = std::make_shared<SavedPsbtImport>();
+    enqueueStorage([account, result, save = std::move(save)] { *result = save(*account); },
+                   [this, req_id, result] {
+                       if (result->is_ok) {
+                           takeImport(*result);
+                       }
+                       emit psbtSaved(req_id, *result);
+                   });
+}
+
+void MusigAccountController::addPsbt(ReqId req_id, const QByteArray &psbt) {
+    savePsbt(req_id, [psbt](const MusigAccount &account) {
+        return account.import_psbt(account::services::toSlice(psbt));
+    });
+}
+
+void MusigAccountController::mergePsbt(ReqId req_id, const QByteArray &psbt) {
+    savePsbt(req_id, [psbt](const MusigAccount &account) {
+        return account.merge_psbt(account::services::toSlice(psbt));
+    });
+}
+
+void MusigAccountController::setPsbtTemplate(ReqId req_id, const QString &txid,
+                                             const backend::TransactionTemplate &tx) {
+    if (!m_account.has_value()) {
+        return;
+    }
+    auto *account = &*m_account.value();
+    auto draft = std::make_shared<PsbtDraft>();
+    auto replaced = txid.toStdString();
+    enqueueStorage(
+        [account, draft, replaced, tx = account::services::toTemplate(tx)] {
+            *draft = account->draft_psbt(replaced, tx);
+        },
+        [this, req_id, draft, replaced] { saveDraft(req_id, replaced, *draft); });
+}
+
+void MusigAccountController::saveDraft(ReqId req_id, const std::string &replaced,
+                                       const PsbtDraft &draft) {
+    if (!draft.is_ok) {
+        emit psbtSaved(req_id, failedImport(toQString(draft.error)));
+        return;
+    }
+    if (!preparable()) {
+        emit psbtSaved(req_id, failedImport(TR("send-no-account-loaded")));
+        return;
+    }
+    whenChangeWatched(account::services::fromTemplate(draft.tx_template),
+                      account::services::toBytes(draft.psbt),
+                      [this, req_id, replaced, draft](const QString &error) {
+                          if (!error.isEmpty()) {
+                              emit psbtSaved(req_id, failedImport(error));
+                              return;
+                          }
+                          savePsbt(req_id, [replaced, draft](const MusigAccount &account) {
+                              return account.save_draft(replaced, draft);
+                          });
+                      });
 }
 
 void MusigAccountController::psbtClicked() {

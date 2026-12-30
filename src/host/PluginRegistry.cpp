@@ -1589,6 +1589,18 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
                  .plugin_hash = record->external ? record->plugin_hash : QString(),
                  .external = record->external,
                  .watches_descriptors = watchesDescriptors});
+    // Asked once for the whole plugin, through its first module, before any of them starts.
+    if (record->external && host != nullptr && record->plugin != nullptr &&
+        module == record->modules.value(0)) {
+        auto wanted = host::pluginWantedAccess(record->plugin);
+        if (wanted.account || wanted.labels || wanted.psbts || wanted.keys || wanted.state) {
+            host->requestAccess(module, wanted);
+            // The plugin may have been stopped while the user was asked.
+            if (alive == nullptr || m_stops.contains(plugin_id)) {
+                return;
+            }
+        }
+    }
     if (m_signer_polling) {
         host::ask(module, &IModule::setSignerPolling, true);
     }

@@ -2,6 +2,8 @@
 
 #include "AccountController.h"
 #include "account/Spending.h"
+#include "account/services/ServiceContext.h"
+#include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountTransactions.h"
 
 #include <QMap>
@@ -21,6 +23,10 @@ auto toQString(rust::String value) -> QString {
 SpAccount::SpAccount(AccountController *controller) : m_controller(controller) {
     if (m_controller != nullptr) {
         m_transactions = new AccountTransactions(m_controller, this);
+        m_labels = new AccountLabels(m_controller->services(), this);
+        // The coins carry their labels.
+        connect(m_controller->services(), &account::ServiceContext::labelsChanged, m_controller,
+                &AccountController::pollCoins, qontrol::UNIQUE);
         connect(m_controller, &AccountController::updateCoins, this,
                 &SpAccount::onControllerCoinsUpdate, qontrol::UNIQUE);
         connect(m_controller, &AccountController::updateBalance, this,
@@ -120,9 +126,45 @@ ReqId SpAccount::transaction(const QString &txid) {
     return reqId;
 }
 
+ReqId SpAccount::setLabel(plugin::LabelKind kind, const QString &id, const QString &text) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_labels->set(reqId, kind, id, text);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::savedPsbts() {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        emit IAccount::savedPsbts(reqId, {});
+    }
+    return reqId;
+}
+
+ReqId SpAccount::addPsbt([[maybe_unused]] const QString &psbt_v2_hex) {
+    return refusePsbt();
+}
+
+ReqId SpAccount::updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) {
+    return refusePsbt();
+}
+
+ReqId SpAccount::setPsbtTemplate([[maybe_unused]] const QString &txid,
+                                 [[maybe_unused]] const backend::TransactionTemplate &transaction) {
+    return refusePsbt();
+}
+
+ReqId SpAccount::refusePsbt() {
+    ReqId reqId = nextReqId();
+    emit error(reqId, QStringLiteral("SP account saves no PSBT"));
+    return reqId;
+}
+
 void SpAccount::cancelRequest(ReqId req_id) {
     if (m_transactions != nullptr) {
         m_transactions->cancel(req_id);
+        m_labels->cancel(req_id);
     }
     IAccount::cancelRequest(req_id);
 }

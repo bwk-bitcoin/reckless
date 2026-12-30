@@ -318,6 +318,8 @@ mod ffi {
     #[derive(Debug, Clone)]
     pub struct PluginGrantedAccess {
         pub account: bool,
+        pub labels: bool,
+        pub psbts: bool,
         pub keys: bool,
         pub state: bool,
     }
@@ -1083,7 +1085,21 @@ mod ffi {
         pub error: String,
         pub save_error: String,
         pub record_id: String,
+        /// Hex.
+        pub txid: String,
         pub merged: bool,
+    }
+
+    /// The unsigned PSBT of a template, not saved yet.
+    #[derive(Debug, Clone, Default)]
+    pub struct PsbtDraft {
+        pub is_ok: bool,
+        pub error: String,
+        /// Its inputs picked, its MAX amount and its fee resolved.
+        pub tx_template: TransactionTemplate,
+        pub spend: MusigSpendLeaf,
+        /// PSBTv2.
+        pub psbt: Vec<u8>,
     }
 
     /// Result of decoding an SP descriptor QR response.
@@ -1673,6 +1689,10 @@ mod ffi {
         pub hash: String,
         /// May call `IAccount`, on every account.
         pub account: PluginGrant,
+        /// May set labels through `IAccount`, with `account`.
+        pub labels: PluginGrant,
+        /// May read, add and change the PSBTs an account saves, with `account`.
+        pub psbts: PluginGrant,
         /// May call `IKeys`.
         pub keys: PluginGrant,
         /// May open the plugin's own saved state.
@@ -3547,6 +3567,22 @@ mod ffi {
         /// coins on one of its spend paths. A PSBT of a saved transaction is merged into
         /// it instead.
         fn import_psbt(self: &MusigAccount, text: &[u8]) -> SavedPsbtImport;
+        /// Merges the signatures of the PSBT `text` holds into the saved PSBT of its
+        /// transaction, refused when none is saved.
+        fn merge_psbt(self: &MusigAccount, text: &[u8]) -> SavedPsbtImport;
+        /// Builds the PSBT of `tx_template`, its coins picked when it names none, for
+        /// save_draft(). `replaced` is the hex txid of the saved PSBT it takes the place
+        /// of, whose spend path it keeps when its coins have it, or empty. Refused for a
+        /// PSBT that is finalized or the active attempt. Saves nothing.
+        fn draft_psbt(
+            self: &MusigAccount,
+            replaced: &str,
+            tx_template: TransactionTemplate,
+        ) -> PsbtDraft;
+        /// Saves `draft` as a new PSBT, or in place of the PSBT of `replaced`, whose
+        /// signatures go with it: draft_psbt() took the same `replaced`. Registers its
+        /// change index durably, refusing one another transaction took.
+        fn save_draft(self: &MusigAccount, replaced: &str, draft: PsbtDraft) -> SavedPsbtImport;
         fn saved_psbt_error(self: &MusigAccount) -> String;
         fn active_attempt(self: &MusigAccount) -> MusigAttemptSnapshot;
         fn clear_active_attempt(self: &MusigAccount) -> bool;

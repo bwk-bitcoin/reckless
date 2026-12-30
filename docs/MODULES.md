@@ -556,10 +556,13 @@ errors tied to no request, go to every caller allowed to use accounts (or keys).
 The host hashes an external plugin's library before `PluginLibrary::load()`, so a plugin
 update has a new hash. Built-in modules may use everything. An external plugin needs
 separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (`IAccount`,
-on every account), **Keys** (`IKeys`) and **Saved Data** (`storage()`). On its first
-call needing a grant it has no
-answer for, the host asks the user (Allow / Deny) and keeps the answer; a denied grant
-is not asked again. A refused request answers `error()` (IKeys) or returns `0` and
+on every account), **Labels** (`IAccount::setLabel()`) and **PSBTs**
+(`IAccount::savedPsbts()`, `addPsbt()`, `updatePsbt()` and `setPsbtTemplate()`), which both
+need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The plugin names those it needs in
+`IPlugin::wantedAccess()`: the host asks the user for them in one prompt (Allow / Deny) when
+the plugin is enabled, before its modules start, and keeps the answer. A grant without an
+answer, one not named or whose prompt was closed, is asked on the first call needing it; a
+denied grant is not asked again. A refused request answers `error()` (IKeys) or returns `0` and
 answers `error(std::nullopt, ...)` (IAccount). A plugin can ask up front, at a moment it
 picks, with `requestAccess()`. The user changes or forgets the answers in global
 Settings, Plugin Manager, Access, per library hash.
@@ -799,6 +802,7 @@ public:
     virtual ~IPlugin() = default;
     virtual QMap<QString,QString> meta() const = 0;     // plugin id, name, version...
     virtual QList<IModule*> modules() const = 0;        // one or more
+    virtual plugin::Access wantedAccess() const;        // asked when enabled; default none
 };
 
 // A module: a unit of functionality inside a plugin. Owns its instances and their
@@ -849,6 +853,12 @@ public:
     virtual ReqId descriptor() = 0;    // the full descriptor
     virtual ReqId transactionIds() = 0;                      // every txid of the account
     virtual ReqId transaction(const QString &txid) = 0;      // one of them, in full
+    virtual ReqId setLabel(plugin::LabelKind, const QString &id, const QString &text) = 0;
+    virtual ReqId savedPsbts() = 0;                          // the PSBTs it saves
+    virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;     // saves one to sign
+    virtual ReqId updatePsbt(const QString &psbt_v2_hex) = 0;  // merges its signatures
+    // builds and saves a transaction, in place of the saved one of `txid` if any
+    virtual ReqId setPsbtTemplate(const QString &txid, const backend::TransactionTemplate &) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;   // custom, on demand
 signals:
     void name(ReqId, QString);
@@ -860,6 +870,9 @@ signals:
     void descriptor(ReqId, QString descriptor);
     void transactionIds(ReqId, QStringList txids);
     void transaction(ReqId, plugin::TransactionDetails);
+    void labelSaved(ReqId);
+    void savedPsbts(ReqId, QList<plugin::SavedPsbt>);
+    void psbtSaved(ReqId, QString txid);
     void raw(ReqId, QByteArray response);
     void error(std::optional<ReqId>, QString message);
 };
@@ -1998,8 +2011,8 @@ spent/being-spent inputs are `Spent`; otherwise immature locks or a coinbase bel
 100 confirmations are `Immature`, mature locks on a non-coinbase input or a coinbase
 with 100 confirmations are `Available`, and anything unknown is `Unknown`. SP
 outputs are never coinbase. Spent and offline-signable variants remain in the
-export. The account emits `coins` again with req_id 0 when its coins, what spends them
-or its chain change, reorgs included.
+export. The account emits `coins` again with req_id 0 when its coins, their labels, what
+spends them or its chain change, reorgs included.
 An export failure answers `error`, never a successful empty list.
 Legacy non-Segwit coins are unsupported when the full previous transaction is
 unavailable; a witness-UTXO-only template is not exported as a complete legacy
@@ -2024,6 +2037,37 @@ its storage. It answers `error` while the server is not connected, or for a tran
 of the account, which is never asked to the server. Ask for as many as needed at once: the
 account reads them in turn, off the GUI thread, a batch over one connection.
 A Multikey account syncing from a blockchain backend plugin answers both from that plugin.
+
+### Labels and saved PSBTs
+
+`setLabel(kind, id, text)` sets the label of an address, a `txid:vout` outpoint or a txid,
+an empty text removing it, and answers `labelSaved`. The account's own views show it, and
+`coins` is emitted again. The label is held by the account, over a blockchain backend plugin
+too.
+
+`savedPsbts()` answers the PSBTs a Multikey account saves, those being signed or signed,
+newest first, each with its transaction as a `backend::TransactionTemplate`. An SP account
+saves none: it answers an empty list, and `error` to the requests below. Each of them
+answers `psbtSaved` with the txid of the PSBT saved; none signs or broadcasts, which the user
+does in Reckless.
+
+- `addPsbt()` saves a PSBT to sign. At least one input must spend a coin of the account, and
+  its inputs of the account are all spent on one spend path, told by their timelocks or their
+  signatures. The other inputs may be of other wallets: each must carry the output it spends,
+  and the transaction is complete once their owners' signatures are merged too. A PSBT whose
+  transaction is already saved is merged into it.
+- `updatePsbt()` merges the signatures and MuSig2 data of a PSBT into the saved PSBT of the
+  same transaction and changes nothing else of it. An input finalized elsewhere is not taken:
+  hand its signatures.
+- `setPsbtTemplate(txid, transaction)` builds a transaction from recipients, inputs and a fee,
+  the account picking its coins when no input is named, and saves its PSBT. With an empty
+  `txid` it is a new one. Otherwise it takes the place of the saved PSBT of `txid`, to edit
+  what `savedPsbts()` gave: the label and the spend path stay, the signatures are dropped and
+  the txid changes. It is refused on a finalized PSBT and on the one the user has open to
+  sign. The inputs are coins of the account only: a PSBT with inputs of other wallets is
+  changed by adding another one.
+
+Nothing is emitted when a saved PSBT changes: ask again.
 
 ### Signing and contribution stages
 

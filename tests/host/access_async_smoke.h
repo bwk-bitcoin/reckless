@@ -21,6 +21,27 @@ private:
     QFile m_file;
 };
 
+// Denies the access prompt a plugin's enabling opens, from its own timer: the prompt waits in
+// a nested event loop.
+class PromptDenier final : public QObject {
+    Q_OBJECT
+
+public:
+    PromptDenier();
+
+    // Prompts answered.
+    [[nodiscard]] auto denied() const -> int {
+        return m_denied;
+    }
+
+public slots:
+    void onTick();
+
+private:
+    QTimer m_timer;
+    int m_denied = 0;
+};
+
 // Drives the GUI from its own timer while Host::requestAccess() waits in its nested event
 // loop: each tick proves the GUI thread still runs, and acts once the step is due.
 class AccessDriver final : public QObject {

@@ -655,6 +655,22 @@ void KeysHandle::onCancelled(ReqId req_id) {
     }
 }
 
+namespace {
+// What a caller without `grant` is told on an account.
+auto refusal(Grant grant) -> QString {
+    switch (grant) {
+    case Grant::Labels:
+        return TR("plugin-access-refused-labels");
+    case Grant::Psbts:
+        return TR("plugin-access-refused-psbts");
+    case Grant::Account:
+    case Grant::Keys:
+        break;
+    }
+    return TR("plugin-access-refused-account");
+}
+} // namespace
+
 AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IAccount *target)
     : m_host(host),
       m_module(module),
@@ -683,6 +699,10 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
             &AccountHandle::onTransactionIds, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, plugin::TransactionDetails>(&IAccount::transaction), this,
             &AccountHandle::onTransaction, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
+            &AccountHandle::onSavedPsbts, qontrol::UNIQUE);
+    connect(target, &IAccount::psbtSaved, this, &AccountHandle::onPsbtSaved, qontrol::UNIQUE);
+    connect(target, &IAccount::labelSaved, this, &AccountHandle::onLabelSaved, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QByteArray>(&IAccount::raw), this, &AccountHandle::onRaw,
             qontrol::UNIQUE);
     connect(target, &IAccount::error, this, &AccountHandle::onError, qontrol::UNIQUE);
@@ -693,8 +713,7 @@ bool AccountHandle::implemented() const {
 }
 
 AccountHandle::~AccountHandle() {
-    auto requests = m_requests;
-    for (auto reqId : requests) {
+    for (auto reqId : m_requests.keys()) {
         cancelRequest(reqId);
     }
 }
@@ -711,7 +730,7 @@ void AccountHandle::cancelRequest(ReqId req_id) {
 }
 
 void AccountHandle::onAccountDestroyed() {
-    auto requests = std::exchange(m_requests, {});
+    auto requests = std::exchange(m_requests, {}).keys();
     m_held.clear();
     for (auto reqId : requests) {
         emit cancelled(reqId);
@@ -722,7 +741,7 @@ void AccountHandle::onAccountCancelled(ReqId req_id) {
     relay(req_id, [this, req_id]() { emit cancelled(req_id); });
 }
 
-auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request) -> ReqId {
+auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request, Grant grant) -> ReqId {
     m_host->enterFrame(m_owner);
     m_host->enterFrame(m_module);
     auto frame =
@@ -737,12 +756,12 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request) -> 
         return 0;
     }
     QPointer<AccountHandle> guard(this);
-    auto allowed = m_host->allowed(m_module, Grant::Account, true);
+    auto allowed = m_host->allowed(m_module, grant, true);
     if (guard == nullptr || m_target == nullptr) {
         return 0;
     }
     if (!allowed) {
-        emit error(std::nullopt, TR("plugin-access-refused-account"));
+        emit error(std::nullopt, refusal(grant));
         return 0;
     }
     ReqId reqId = 0;
@@ -756,7 +775,7 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request) -> 
     }
     --m_in_call;
     if (reqId != 0) {
-        m_requests.insert(reqId);
+        m_requests.insert(reqId, grant);
     }
     if (m_in_call == 0) {
         auto held = std::exchange(m_held, {});
@@ -796,14 +815,15 @@ void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emi
         return;
     }
     if (m_requests.contains(*req_id)) {
-        auto allowed = m_host->allowed(m_module, Grant::Account, false);
+        auto grant = m_requests.value(*req_id);
+        auto allowed = m_host->allowed(m_module, grant, false);
         if (guard == nullptr || m_target == nullptr || !m_requests.remove(*req_id)) {
             return;
         }
         if (allowed) {
             emit_answer();
         } else {
-            emit error(req_id, TR("plugin-access-refused-account"));
+            emit error(req_id, refusal(grant));
         }
     }
 }
@@ -842,6 +862,33 @@ ReqId AccountHandle::transactionIds() {
 
 ReqId AccountHandle::transaction(const QString &txid) {
     return forward([&txid](IAccount *account) { return account->transaction(txid); });
+}
+
+ReqId AccountHandle::setLabel(plugin::LabelKind kind, const QString &id, const QString &text) {
+    return forward(
+        [kind, &id, &text](IAccount *account) { return account->setLabel(kind, id, text); },
+        Grant::Labels);
+}
+
+ReqId AccountHandle::savedPsbts() {
+    return forward([](IAccount *account) { return account->savedPsbts(); }, Grant::Psbts);
+}
+
+ReqId AccountHandle::addPsbt(const QString &psbt_v2_hex) {
+    return forward([&psbt_v2_hex](IAccount *account) { return account->addPsbt(psbt_v2_hex); },
+                   Grant::Psbts);
+}
+
+ReqId AccountHandle::setPsbtTemplate(const QString &txid,
+                                     const backend::TransactionTemplate &transaction) {
+    return forward([&txid, &transaction](
+                       IAccount *account) { return account->setPsbtTemplate(txid, transaction); },
+                   Grant::Psbts);
+}
+
+ReqId AccountHandle::updatePsbt(const QString &psbt_v2_hex) {
+    return forward([&psbt_v2_hex](IAccount *account) { return account->updatePsbt(psbt_v2_hex); },
+                   Grant::Psbts);
 }
 
 ReqId AccountHandle::raw(const QByteArray &request) {
@@ -884,6 +931,18 @@ void AccountHandle::onTransactionIds(ReqId req_id, const QStringList &txids) {
 void AccountHandle::onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction) {
     relay(req_id,
           [this, req_id, transaction]() { emit IAccount::transaction(req_id, transaction); });
+}
+
+void AccountHandle::onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &psbts) {
+    relay(req_id, [this, req_id, psbts]() { emit IAccount::savedPsbts(req_id, psbts); });
+}
+
+void AccountHandle::onPsbtSaved(ReqId req_id, const QString &txid) {
+    relay(req_id, [this, req_id, txid]() { emit psbtSaved(req_id, txid); });
+}
+
+void AccountHandle::onLabelSaved(ReqId req_id) {
+    relay(req_id, [this, req_id]() { emit labelSaved(req_id); });
 }
 
 void AccountHandle::onRaw(ReqId req_id, const QByteArray &response) {

@@ -125,6 +125,9 @@ auto prepareFixture(MainWindow *window) -> IModule * {
     window->show();
     auto *registry = controller->pluginRegistry();
     waitForScan(registry);
+    // The fixture names the Accounts, Labels and Saved Data grants: the last one is answered.
+    qputenv("RECKLESS_REMOVAL_WANTS_LABELS", "1");
+    PromptDenier denier;
     RegistryJobLifetimeProbe lifetime(registry);
     lifetime.arm();
     AppStateLock enableLock;
@@ -142,6 +145,14 @@ auto prepareFixture(MainWindow *window) -> IModule * {
             "native enable safely consumes a destroyed state job's owned result");
     require(registry->pluginHash(id) == hash,
             "destroying the state job preserves the exact loaded library payload hash");
+    qunsetenv("RECKLESS_REMOVAL_WANTS_LABELS");
+    auto answers =
+        ::app_plugin_answers(rust::String(id.toStdString()), rust::String(hash.toStdString()));
+    require(denier.denied() == 1 && answers.account == PluginGrant::Denied &&
+                answers.labels == PluginGrant::Denied,
+            "enabling the plugin asks once for the grants it names, the refusal kept");
+    require(answers.state == PluginGrant::Allowed && answers.psbts == PluginGrant::Unasked,
+            "neither a grant already answered nor one it does not name is asked");
     std::fprintf(stdout, "State job deleted inside native grant wait; rescan serialized: OK\n");
     settle();
     return fixtureModule(registry);
@@ -228,6 +239,19 @@ void AppStateLock::hold() {
 void AppStateLock::release() {
     require(::flock(m_file.handle(), LOCK_UN) == 0, "the test releases the real app.lock");
     m_file.close();
+}
+
+PromptDenier::PromptDenier() {
+    connect(&m_timer, &QTimer::timeout, this, &PromptDenier::onTick, qontrol::UNIQUE);
+    m_timer.start(TICK_MS);
+}
+
+void PromptDenier::onTick() {
+    auto *prompt = openPrompt();
+    if (prompt != nullptr && !prompt->answered()) {
+        ++m_denied;
+        prompt->onDenyClicked();
+    }
 }
 
 AccessDriver::AccessDriver(HostImpl *host, IModule *module, AppStateLock *lock)
