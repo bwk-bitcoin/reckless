@@ -41,6 +41,9 @@ public:
     [[nodiscard]] auto coinsWidget() -> QWidget * override;
     void setTransaction(const std::optional<backend::TransactionTemplate> &tx,
                         const QStringList &outpoints) override;
+    // A silent payment address: its output needs the private keys of the inputs, which the
+    // cosigners never bring together.
+    [[nodiscard]] auto addressRefusal(const QString &address) const -> QString override;
     // Once a spend path is chosen: the fee depends on it.
     [[nodiscard]] auto estimatesFee() const -> bool override;
 

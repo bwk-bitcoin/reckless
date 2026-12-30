@@ -631,7 +631,7 @@ mod ffi {
         pub excluded: Vec<String>,
     }
 
-    /// The receive and change indexes one descriptor of a backup handed out.
+    /// How many receive and change addresses one descriptor of a backup handed out.
     #[derive(Debug, Clone)]
     pub struct BackupTip {
         /// The receive kind of its addresses ("segwit", "taproot").
@@ -2173,6 +2173,8 @@ mod ffi {
         /// Validate a recipient address (SP address, legacy Bitcoin address, or hex data).
         /// Returns empty string if valid, or error message if invalid.
         fn validate_address(address: String) -> String;
+        /// Whether `address` is a silent payment address, of any network.
+        fn is_silent_payment_address(address: &str) -> bool;
 
         /// Test Electrum server connectivity.
         /// Blocking call - attempts TCP connect and server.version handshake.
@@ -3630,27 +3632,38 @@ pub fn mnemonic_is_valid(mnemonic: &str) -> bool {
     keys::hot::is_valid_mnemonic(mnemonic)
 }
 
+/// The networks a typed address may be of: one valid on any of them passes, the account's
+/// own being unknown here.
+const ADDRESS_NETWORKS: [bitcoin::Network; 4] = [
+    bitcoin::Network::Bitcoin,
+    bitcoin::Network::Testnet,
+    bitcoin::Network::Signet,
+    bitcoin::Network::Regtest,
+];
+
 /// Validate a recipient address (SP address, legacy Bitcoin address, or hex data).
 /// Returns empty string if valid, or error message if invalid.
 pub fn validate_address(address: String) -> String {
     if address.is_empty() {
         return String::new();
     }
-    // No network here: an address valid on any network passes.
-    let networks = [
-        bitcoin::Network::Bitcoin,
-        bitcoin::Network::Testnet,
-        bitcoin::Network::Signet,
-        bitcoin::Network::Regtest,
-    ];
     let mut error = String::new();
-    for network in networks {
+    for network in ADDRESS_NETWORKS {
         match bwk_sp::receiver::RecipientAddress::parse(&address, network) {
             Ok(_) => return String::new(),
             Err(e) => error = e.to_string(),
         }
     }
     error
+}
+
+pub fn is_silent_payment_address(address: &str) -> bool {
+    ADDRESS_NETWORKS.into_iter().any(|network| {
+        matches!(
+            bwk_sp::receiver::RecipientAddress::parse(address, network),
+            Ok(bwk_sp::receiver::RecipientAddress::SpAddress(_))
+        )
+    })
 }
 
 /// Connect over `scheme` and answer a server.version handshake, the client ready for

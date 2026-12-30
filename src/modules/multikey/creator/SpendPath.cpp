@@ -52,6 +52,12 @@ auto countWords(int count, LockUnit unit) -> QString {
 // About how long `blocks` last, at ten minutes a block.
 auto blocksSpan(std::uint32_t blocks) -> QString {
     int hours = static_cast<int>(blocks) / BLOCKS_PER_HOUR;
+    if (hours == 0) {
+        return TR("musig-span-under-hour");
+    }
+    if (hours == 1) {
+        return TR("musig-span-hour");
+    }
     if (hours < HOURS_SHOWN_AS_HOURS) {
         return TR("musig-span-hours").arg(hours);
     }

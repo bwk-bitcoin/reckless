@@ -476,6 +476,8 @@ void SpSigning::finishBroadcast(const QString &error) {
     dropTransaction();
 
     if (accepted) {
+        // Before the modal: Send must not show the payment again behind it.
+        emit sent();
         AppController::execModal(new catalog::MessageModal(
             TR("send-sent-title"), TR("send-sent-message"), catalog::MessageModal::Tone::Success));
     } else {
@@ -485,8 +487,4 @@ void SpSigning::finishBroadcast(const QString &error) {
 
     // Refresh coin state
     m_controller->pollCoins();
-
-    if (accepted) {
-        emit sent();
-    }
 }

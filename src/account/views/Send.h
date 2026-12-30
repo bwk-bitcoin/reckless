@@ -84,7 +84,9 @@ public:
     void syncBtcFromFiat();
     auto amountInput() -> QWidget *;
     auto fiatInput() -> QWidget *;
-    void updateAddressValidation();
+    // `refusal` is why the account cannot pay the address, empty when it can.
+    void updateAddressValidation(const QString &refusal);
+    [[nodiscard]] auto addressRefused() const -> bool;
     void updateAmountValidation();
     void setMaxMode(bool max);
     void setMaxAmount(uint64_t sats);
@@ -99,6 +101,8 @@ private:
     catalog::Label *m_fiat_code = nullptr;
     QWidget *m_fiat_group = nullptr;
     catalog::ValidatedInput *m_address_field = nullptr;
+    // Under the address: why the account cannot pay it.
+    catalog::Label *m_address_refusal = nullptr;
     catalog::ValidatedInput *m_amount_field = nullptr;
     catalog::Button *m_delete_btn = nullptr;
     catalog::Button *m_scan_btn = nullptr;

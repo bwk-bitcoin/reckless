@@ -156,6 +156,10 @@ OutputW::OutputW(Send *screen, int id) {
     m_address_field = new catalog::ValidatedInput(InputRole::Mono);
     m_address_input = m_address_field->input();
     m_address_input->setPlaceholderText(TR("send-placeholder-address"));
+    m_address_refusal = new Label(LabelRole::Caption);
+    m_address_refusal->setTone(catalog::LabelTone::Error);
+    m_address_refusal->setWordWrap(true);
+    m_address_refusal->setVisible(false);
 
     m_delete_btn = catalog::btnRemovePayment();
     m_scan_btn = catalog::btnScanAddress();
@@ -226,9 +230,13 @@ OutputW::OutputW(Send *screen, int id) {
                            ->spacing(resolve(Spacing::XS))
                            ->push(m_scan_btn)
                            ->push(m_address_field, 1);
+    auto *addressColumn = (new qontrol::Column)
+                              ->spacing(resolve(Spacing::XS))
+                              ->push(addressRow)
+                              ->push(m_address_refusal);
 
     auto *fields = (new catalog::FieldGroup(catalog::FieldGroup::Labels::Payment))
-                       ->addField(TR("send-address"), addressRow)
+                       ->addField(TR("send-address"), addressColumn)
                        ->addField(TR("send-label"), m_label_input)
                        ->addField(TR("send-amount"), amountRow);
 
@@ -1294,13 +1302,19 @@ auto OutputW::label() -> QString {
     return m_label_input->text();
 }
 
-void OutputW::updateAddressValidation() {
+void OutputW::updateAddressValidation(const QString &refusal) {
     QString addr = m_address_input->text();
     if (addr.isEmpty()) {
         setValidationIndicator(m_address_field, addr, false);
     } else {
-        setValidationIndicator(m_address_field, addr, money::isAddress(addr));
+        setValidationIndicator(m_address_field, addr, refusal.isEmpty() && money::isAddress(addr));
     }
+    m_address_refusal->setText(refusal);
+    m_address_refusal->setVisible(!refusal.isEmpty());
+}
+
+auto OutputW::addressRefused() const -> bool {
+    return !m_address_refusal->text().isEmpty();
 }
 
 void OutputW::updateAmountValidation() {
@@ -1321,6 +1335,9 @@ auto Send::txTemplate() -> std::optional<backend::TransactionTemplate> {
 
     // Outputs
     for (auto *out : m_outputs) {
+        if (out->addressRefused()) {
+            return std::nullopt;
+        }
         backend::Output output{.address = out->address(), .label = out->label()};
         if (out->isMax()) {
             output.maximum = true; // Amount is ignored when maximum is set
@@ -1348,7 +1365,7 @@ auto Send::txTemplate() -> std::optional<backend::TransactionTemplate> {
 void Send::onUpdateOutputValidations() {
     qDebug() << "Send::onUpdateOutputValidations()";
     for (auto *out : m_outputs) {
-        out->updateAddressValidation();
+        out->updateAddressValidation(m_signing->addressRefusal(out->address()));
         out->updateAmountValidation();
     }
 }
@@ -1383,6 +1400,8 @@ void Send::onProcess() {
     auto txTemp = txTemplate();
     if (!txTemp.has_value()) {
         m_signing->setTransaction(std::nullopt, {});
+        // The failure shown was of a transaction the payments no longer form.
+        m_warning_label->setVisible(false);
         // Clear auto selection when outputs are invalid
         if (m_auto_coin_selection->isChecked() && !m_auto_selected_outpoints.isEmpty()) {
             m_auto_selected_outpoints.clear();

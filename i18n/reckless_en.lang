@@ -1958,3 +1958,15 @@ restore-opened-keys
 
 restore-choose-network
 => "Choose the network.";;
+
+musig-send-no-silent-payment
+=> "A multikey account cannot pay a silent payment address. Ask for a regular Bitcoin address.";;
+
+musig-send-no-payment
+=> "Enter an address and an amount for each payment.";;
+
+musig-span-hour
+=> "about 1 hour";;
+
+musig-span-under-hour
+=> "less than 1 hour";;

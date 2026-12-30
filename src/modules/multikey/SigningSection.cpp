@@ -74,6 +74,11 @@ void SigningSection::setTransaction(const std::optional<backend::TransactionTemp
     updateSignState();
 }
 
+auto SigningSection::addressRefusal(const QString &address) const -> QString {
+    return ::is_silent_payment_address(address.toStdString()) ? TR("musig-send-no-silent-payment")
+                                                              : QString();
+}
+
 auto SigningSection::estimatesFee() const -> bool {
     return chosenLeaf() != nullptr;
 }
@@ -284,7 +289,7 @@ void SigningSection::updateSignState() {
     if (unspentOutpoints().isEmpty()) {
         reason = TR("musig-send-no-coins");
     } else if (!m_tx.has_value()) {
-        reason = TR("send-invalid-transaction-template");
+        reason = TR("musig-send-no-payment");
     } else if (!m_leaves.is_ok) {
         reason = toQString(m_leaves.error);
     } else if (leaf == nullptr) {
@@ -306,10 +311,11 @@ void SigningSection::openSignModal() {
     if (!m_sent) {
         return;
     }
+    closeSession();
+    // Before the modal: Send must not show the payment again behind it.
+    emit sent();
     AppController::execModal(new catalog::MessageModal(
         TR("send-sent-title"), TR("send-sent-message"), catalog::MessageModal::Tone::Success));
-    closeSession();
-    emit sent();
 }
 
 auto SigningSection::unspentOutpoints() const -> QStringList {

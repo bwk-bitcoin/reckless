@@ -28,6 +28,13 @@ public:
     // picked by hand, or the ones the auto selection took.
     virtual void setTransaction(const std::optional<backend::TransactionTemplate> &tx,
                                 const QStringList &outpoints) = 0;
+
+    // Why the account cannot pay `address`, a valid one; empty when it can.
+    [[nodiscard]] virtual auto addressRefusal([[maybe_unused]] const QString &address) const
+        -> QString {
+        return {};
+    }
+
     // Whether Send can show a fee estimate yet.
     [[nodiscard]] virtual auto estimatesFee() const -> bool = 0;
 

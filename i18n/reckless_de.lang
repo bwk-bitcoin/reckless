@@ -968,6 +968,12 @@ musig-send-locked => "(locked)" => "NONE"
 musig-send-no-coins => "No coin to spend yet" => "NONE"
 musig-send-no-keys => "The keys module is not loaded" => "NONE"
 musig-send-no-path => "No spend path for these coins" => "NONE"
+musig-send-no-payment
+=> "Enter an address and an amount for each payment."
+=> "Geben Sie für jede Zahlung eine Adresse und einen Betrag ein.";;
+musig-send-no-silent-payment
+=> "A multikey account cannot pay a silent payment address. Ask for a regular Bitcoin address."
+=> "Ein Multikey-Konto kann nicht an eine Silent-Payment-Adresse zahlen. Bitten Sie um eine gewöhnliche Bitcoin-Adresse.";;
 musig-send-path-locked => "This spend path is still locked by its timelock" => "NONE"
 musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
@@ -1021,8 +1027,10 @@ musig-sign-why-unsupported
 => "Its device cannot sign MuSig2."
 => "Its device cannot sign MuSig2.";;
 musig-span-days => "about %1 days" => "about %1 days"
+musig-span-hour => "about 1 hour" => "etwa 1 Stunde"
 musig-span-hours => "about %1 hours" => "about %1 hours"
 musig-span-months => "about %1 months" => "about %1 months"
+musig-span-under-hour => "less than 1 hour" => "weniger als 1 Stunde"
 musig-step-electrum => "Electrum" => "Electrum"
 musig-step-paths => "Spend Paths" => "Spend Paths"
 musig-step-register => "Register" => "Register"
