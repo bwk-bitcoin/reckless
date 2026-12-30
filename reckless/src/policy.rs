@@ -11,7 +11,11 @@ use bitcoin::{
     NetworkKind,
 };
 use bwk::{
-    bwk_descriptor::{descriptor::Descriptor, musig::musig_descriptor_to_string},
+    bwk_descriptor::{
+        descriptor::Descriptor,
+        musig::musig_descriptor_to_string,
+        spend::policy::{self, PolicyPath as DescriptorPath},
+    },
     miniscript::{Descriptor as MiniscriptDescriptor, DescriptorPublicKey},
 };
 use bwk_bup::{
@@ -24,7 +28,7 @@ use crate::ffi::{
     PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
     PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec,
 };
-use crate::spend_paths::{lift_paths, LiftedPath};
+use crate::spend_paths::timelocks;
 
 const SECONDS_PER_BLOCK: u64 = 600;
 const BLOCKS_PER_DAY: u64 = 144;
@@ -224,7 +228,7 @@ fn spends_path(leaf: &MusigSpendLeaf, path: &PolicyReviewPath) -> bool {
         return leaf.key_path && path.key_path;
     }
     let (relative, absolute) = match path.locktime {
-        PolicyLocktime::Relative => (path.locktime_value, 0),
+        PolicyLocktime::Relative => (path.locktime_value, path.also_from_height),
         PolicyLocktime::AbsoluteRenewable | PolicyLocktime::Absolute => (0, path.locktime_value),
         _ => (0, 0),
     };
@@ -476,17 +480,21 @@ fn lift(text: &str) -> Result<PolicyReview, String> {
     Ok(PolicyReview {
         is_ok: true,
         error: String::new(),
-        paths: lift_paths(&descriptor)?.iter().map(lifted_path).collect(),
+        paths: policy::paths(&descriptor)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .map(descriptor_path)
+            .collect(),
         leaf_count: 0,
     })
 }
 
 /// A path of a descriptor with no tap tree.
-fn lifted_path(path: &LiftedPath) -> PolicyReviewPath {
-    let (locktime, locktime_value) = match (path.relative, path.absolute) {
-        (0, 0) => (PolicyLocktime::None, 0),
-        (0, height) => (PolicyLocktime::Absolute, height),
-        (blocks, _) => (PolicyLocktime::Relative, blocks),
+fn descriptor_path(path: &DescriptorPath) -> PolicyReviewPath {
+    let (locktime, locktime_value, also_from_height) = match timelocks(path.locks) {
+        (0, 0) => (PolicyLocktime::None, 0, 0),
+        (0, height) => (PolicyLocktime::Absolute, height, 0),
+        (blocks, height) => (PolicyLocktime::Relative, blocks, height),
     };
     PolicyReviewPath {
         semantic: if path.keys.len() == 1 {
@@ -497,13 +505,14 @@ fn lifted_path(path: &LiftedPath) -> PolicyReviewPath {
         threshold: path.threshold,
         locktime,
         locktime_value,
-        keys: path.keys.iter().map(lifted_key).collect(),
+        also_from_height,
+        keys: path.keys.iter().map(descriptor_key).collect(),
         leaf_count: 0,
         key_path: false,
     }
 }
 
-fn lifted_key(key: &DescriptorPublicKey) -> PolicyReviewKey {
+fn descriptor_key(key: &DescriptorPublicKey) -> PolicyReviewKey {
     let (origin, xpub) = match key {
         DescriptorPublicKey::Single(key) => (&key.origin, String::new()),
         DescriptorPublicKey::XPub(key) => (&key.origin, key.xkey.to_string()),
@@ -542,6 +551,7 @@ fn review_path(path: &Path) -> PolicyReviewPath {
         threshold,
         locktime,
         locktime_value,
+        also_from_height: 0,
         keys: path
             .key_types()
             .into_iter()

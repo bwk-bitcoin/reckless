@@ -93,15 +93,22 @@ auto signerWords(const PolicyReviewPath &path, const QHash<QString, QString> &al
     return TR("musig-words-other");
 }
 
-// The timelock of `path` alone, as a sentence: "144 blocks after a coin is received".
+// The timelock of `path` alone, as a sentence: "144 blocks after a coin is received". A path
+// that waits for a height too gives a second one.
 auto lockLine(const PolicyReviewPath &path) -> QString {
     switch (path.locktime) {
     case PolicyLocktime::None:
         break;
-    case PolicyLocktime::Relative:
-        return TR("musig-lock-line-relative")
-            .arg(path.locktime_value == 1 ? TR("musig-count-block")
-                                          : TR("musig-count-blocks").arg(path.locktime_value));
+    case PolicyLocktime::Relative: {
+        auto line =
+            TR("musig-lock-line-relative")
+                .arg(path.locktime_value == 1 ? TR("musig-count-block")
+                                              : TR("musig-count-blocks").arg(path.locktime_value));
+        if (path.also_from_height == 0) {
+            return line;
+        }
+        return line + QChar('\n') + TR("musig-lock-line-absolute").arg(path.also_from_height);
+    }
     case PolicyLocktime::AbsoluteRenewable:
         return TR("musig-lock-line-renewable").arg(path.locktime_value);
     case PolicyLocktime::Absolute:

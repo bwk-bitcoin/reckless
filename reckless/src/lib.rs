@@ -1757,10 +1757,14 @@ mod ffi {
     /// leaf_hash. Picked before round 1 (decision 15).
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
     pub struct MusigSpendLeaf {
-        /// The key path (internal key); leaf_hash is empty.
+        /// The key path (internal key), or a whole wsh() script whose policy is not a list
+        /// of paths; leaf_hash is empty.
         pub key_path: bool,
         /// Hex tap leaf hash.
         pub leaf_hash: String,
+        /// With neither key_path nor leaf_hash, the position of the path in the policy of
+        /// a wsh().
+        pub policy_index: u32,
         /// Master fingerprints of the keys that can sign it.
         pub fingerprints: Vec<String>,
         /// How many of `fingerprints` have to sign.
@@ -2036,6 +2040,8 @@ mod ffi {
         pub threshold: u32,
         pub locktime: PolicyLocktime,
         pub locktime_value: u32,
+        /// The after() height a Relative path waits for too, 0 for none.
+        pub also_from_height: u32,
         pub keys: Vec<PolicyReviewKey>,
         /// Its tap leaves; 0 on the key path.
         pub leaf_count: u32,

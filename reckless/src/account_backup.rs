@@ -26,7 +26,8 @@ use bitcoin::{
     NetworkKind, Transaction,
 };
 use bwk::{
-    bwk_descriptor::musig::parse_musig_descriptor, bwk_electrum::scanner::ElectrumScanner,
+    bwk_descriptor::{musig::parse_musig_descriptor, spend::policy},
+    bwk_electrum::scanner::ElectrumScanner,
     bwk_keys::musig::MusigKey,
 };
 use bwk_sp::{
@@ -57,7 +58,6 @@ use crate::{
     keys::{DescriptorEntry, Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
-    spend_paths::lift_paths,
 };
 
 const SP_PLUGIN_ID: &str = "sp";
@@ -1056,7 +1056,7 @@ fn readable_paths(descriptor: &str) -> Result<(), Failure> {
     let parsed = parse_musig_descriptor(descriptor)
         .map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
     if !matches!(parsed, Descriptor::Tr(_)) {
-        lift_paths(&parsed).map_err(Failure::InvalidDescriptor)?;
+        policy::paths(&parsed).map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
     }
     Ok(())
 }

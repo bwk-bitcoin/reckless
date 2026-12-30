@@ -158,11 +158,6 @@ impl Funding {
         }
     }
 
-    /// Whether `locks` are met for the block after the tip.
-    pub(crate) fn meets(&self, locks: Locks) -> bool {
-        locks.maturity(self.context.as_ref()) == Ok(Maturity::Mature)
-    }
-
     pub(crate) fn coinbase_maturity(&self) -> Maturity {
         match (self.coinbase, &self.context) {
             (Some(false), _) => Maturity::Mature,

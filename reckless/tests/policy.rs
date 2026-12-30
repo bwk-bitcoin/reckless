@@ -786,3 +786,103 @@ fn two_internal_spec() -> PolicySpec {
         ],
     )])
 }
+
+/// The multipath key of master `seed`, its receive branch at `receive`.
+fn liana_key(seed: u8, receive: u32) -> String {
+    let secp = Secp256k1::new();
+    let master = Xpriv::new_master(bitcoin::Network::Regtest, &[seed; 32]).expect("master key");
+    format!(
+        "[{}]{}/<{receive};{}>/*",
+        master.fingerprint(&secp),
+        Xpub::from_priv(&secp, &master),
+        receive + 1
+    )
+}
+
+/// Threshold, key count, locktime and height of each path of `descriptor`.
+fn wsh_paths(descriptor: &str) -> Vec<(u32, usize, String, u32, u32)> {
+    let review = review_policy(descriptor.to_string());
+    assert!(review.is_ok, "review of {descriptor}: {}", review.error);
+    review
+        .paths
+        .iter()
+        .map(|path| {
+            (
+                path.threshold,
+                path.keys.len(),
+                format!("{:?}", path.locktime),
+                path.locktime_value,
+                path.also_from_height,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_wsh_policy_is_reviewed_path_by_path() {
+    let every_key = format!(
+        "wsh(or_d(pk({}),and_v(v:pkh({}),and_v(v:pkh({}),older(10)))))",
+        liana_key(1, 0),
+        liana_key(2, 0),
+        liana_key(3, 0)
+    );
+    assert_eq!(
+        wsh_paths(&every_key),
+        [
+            (1, 1, "None".into(), 0, 0),
+            (2, 2, "Relative".into(), 10, 0)
+        ],
+        "the threshold counts the keys, not the timelock"
+    );
+    let one_of_two = format!(
+        "wsh(or_i(and_v(v:pkh({}),older(30)),or_i(and_v(v:pkh({}),older(20)),multi(1,{},{}))))",
+        liana_key(4, 0),
+        liana_key(3, 0),
+        liana_key(1, 0),
+        liana_key(2, 0)
+    );
+    assert_eq!(
+        wsh_paths(&one_of_two),
+        [
+            (1, 2, "None".into(), 0, 0),
+            (1, 1, "Relative".into(), 20, 0),
+            (1, 1, "Relative".into(), 30, 0)
+        ],
+        "the primary keys stay together, the recoveries follow by timelock"
+    );
+    let both = format!(
+        "wsh(or_d(pk({}),and_v(v:pkh({}),and_v(v:older(10),after(900000)))))",
+        liana_key(1, 0),
+        liana_key(2, 0)
+    );
+    assert_eq!(
+        wsh_paths(&both),
+        [
+            (1, 1, "None".into(), 0, 0),
+            (1, 1, "Relative".into(), 10, 900_000)
+        ],
+        "a path that waits for blocks and a height tells both"
+    );
+}
+
+#[test]
+fn a_wsh_that_is_not_a_list_of_paths_is_not_reviewed() {
+    let decaying = format!(
+        "wsh(thresh(2,pk({}),s:pk({}),sln:older(10)))",
+        liana_key(1, 0),
+        liana_key(2, 0)
+    );
+    let hash = format!(
+        "wsh(and_v(v:pk({}),sha256({})))",
+        liana_key(1, 0),
+        "11".repeat(32)
+    );
+    let time = format!("wsh(and_v(v:pk({}),older(4194305)))", liana_key(1, 0));
+    for descriptor in [decaying, hash, time] {
+        let review = review_policy(descriptor.clone());
+        assert!(
+            !review.is_ok && !review.error.is_empty(),
+            "{descriptor} is not a threshold of keys with timelocks in blocks"
+        );
+    }
+}
