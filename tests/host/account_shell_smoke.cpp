@@ -807,8 +807,8 @@ auto foreignReview(const QJsonObject &entries, const QJsonObject &keys) -> QStri
     return texts;
 }
 
-// The restore of another wallet's document warns of what it holds and Reckless does not
-// restore, and of nothing it does not hold.
+// The restore of another wallet's document lists what it holds, and warns of what Reckless
+// does not restore of it, and of nothing it does not hold.
 void droppedDataWarned() {
     auto entry = QJsonObject{{QString(64, QLatin1Char('1')), QJsonObject{}}};
     auto full = foreignReview(
@@ -816,7 +816,9 @@ void droppedDataWarned() {
           QJsonArray{QJsonObject{
               {QStringLiteral("fingerprints"), QJsonArray{QStringLiteral("73c5da0a")}},
               {QStringLiteral("devices"),
-               QJsonArray{QJsonObject{{QStringLiteral("vendor"), QStringLiteral("ledger")}}}}}}},
+               QJsonArray{QJsonObject{
+                   {QStringLiteral("vendor"), QStringLiteral("ledger")},
+                   {QStringLiteral("transports"), QJsonArray{QStringLiteral("usb")}}}}}}}},
          {QStringLiteral("transactions"), entry},
          {QStringLiteral("psbts"), entry}},
         {{QStringLiteral("73c5da0a"),
@@ -824,10 +826,13 @@ void droppedDataWarned() {
                       {QStringLiteral("proof_of_registration"),
                        QJsonArray{QJsonArray{QStringLiteral("d"), QStringLiteral("00")}}}}}});
     auto bare = foreignReview({}, {});
-    for (const auto &warning : {TR("backup-warning-devices"), TR("backup-warning-registrations"),
-                                TR("backup-warning-transactions"), TR("backup-warning-psbts")}) {
-        require(full.contains(warning) && !bare.contains(warning),
-                "the review warns of dropped data the backup holds only");
+    auto warning = TR("backup-warning-registrations");
+    require(full.contains(warning) && !bare.contains(warning),
+            "the review warns of dropped data the backup holds only");
+    for (const auto &included :
+         {TR("backup-includes-devices").arg(1), TR("backup-includes-psbts").arg(1)}) {
+        require(full.contains(included) && !bare.contains(included),
+                "the review lists the devices and PSBTs the backup holds only");
     }
 }
 

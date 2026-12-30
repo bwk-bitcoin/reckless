@@ -418,19 +418,69 @@ impl KeyManager {
         if self.records.contains_key(&fingerprint) {
             return self.set_alias(fingerprint, alias.into());
         }
+        self.restore_absent(fingerprint, |record| record.alias = alias.into())
+    }
+
+    /// Changes the removed key's record of `fingerprint`, a key not in the keys, made when it
+    /// has none.
+    fn restore_absent(
+        &mut self,
+        fingerprint: Fingerprint,
+        apply: impl FnOnce(&mut KeyRecord),
+    ) -> Result<(), Error> {
         let saved = if self.deleted.contains_key(&fingerprint) {
             self.store.update(fingerprint, |record| {
-                record.alias = alias.into();
+                apply(record);
                 Ok(())
             })?
         } else {
-            let mut record = KeyRecord::new(fingerprint, self.network, alias.into());
+            let mut record = KeyRecord::new(fingerprint, self.network, String::new());
             record.deleted = true;
+            apply(&mut record);
             self.store.insert(&record)?;
             record
         };
         self.deleted.insert(fingerprint, saved);
         Ok(())
+    }
+
+    /// Adds the devices and registered descriptors a restored backup holds of the key
+    /// `fingerprint`. What Keys knows already is newer and stays. One not in the keys gets no
+    /// key: they are kept in a removed key's record, for when it is added.
+    pub(crate) fn restore_devices(
+        &mut self,
+        fingerprint: Fingerprint,
+        devices: &[DeviceRecord],
+        registrations: &[DescriptorEntry],
+    ) -> Result<(), Error> {
+        for entry in registrations {
+            self.refuse_sp_spend_descriptor(&entry.descriptor)?;
+        }
+        let apply = |record: &mut KeyRecord| {
+            for device in devices {
+                if !record.devices.iter().any(|known| known.same_device(device)) {
+                    record.devices.push(device.clone());
+                }
+            }
+            for entry in registrations {
+                let known =
+                    upsert_descriptor_entry(record, entry.alias.clone(), entry.descriptor.clone());
+                if known.hmac.is_none() {
+                    known.hmac = entry.hmac.clone();
+                }
+                if !known.stored && known.proof.is_none() {
+                    known.stored = entry.stored;
+                    known.proof = entry.proof.clone();
+                }
+            }
+        };
+        if self.records.contains_key(&fingerprint) {
+            return self.mutate(fingerprint, |record| {
+                apply(record);
+                Ok(())
+            });
+        }
+        self.restore_absent(fingerprint, apply)
     }
 
     pub(crate) fn import_portable(&mut self, record: KeyRecord) -> Result<KeyRecord, Error> {
@@ -1847,6 +1897,60 @@ mod tests {
         assert!(!manager.keys().iter().any(|key| key.alias == "Carl"));
         assert!(manager.reload().expect("reload"), "another manager wrote");
         assert!(!manager.reload().expect("reload"), "nothing changed since");
+    }
+
+    #[test]
+    fn restore_devices_adds_what_keys_lacks_and_keeps_it_for_an_absent_key() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut manager = manager_over(tmp.path(), Network::Regtest);
+        let device = |serial: &str, version: &str| DeviceRecord {
+            kind: "ledger".to_string(),
+            model: String::new(),
+            serial: serial.to_string(),
+            module: "hwi".to_string(),
+            version: version.to_string(),
+            capabilities: 0,
+        };
+        let registration = |hmac: &str| DescriptorEntry {
+            alias: "alias".to_string(),
+            descriptor: "descriptor".to_string(),
+            hmac: Some(hmac.repeat(32)),
+            stored: false,
+            proof: None,
+        };
+        let mut record = KeyRecord::new(fingerprint(1), Network::Regtest, "one".to_string());
+        record.devices.push(device("1", "2.0.0"));
+        manager.add_key(record).expect("add key");
+        let devices = [device("1", "1.0.0"), device("2", "1.0.0")];
+        for hmac in ["ab", "cd"] {
+            manager
+                .restore_devices(fingerprint(1), &devices, &[registration(hmac)])
+                .expect("restore");
+        }
+        let key = manager.key(fingerprint(1)).expect("the key");
+        assert_eq!(
+            key.devices,
+            [device("1", "2.0.0"), device("2", "1.0.0")],
+            "a known device stays as last seen, the other one is added"
+        );
+        assert_eq!(
+            key.descriptors,
+            [registration("ab")],
+            "a proof fills a missing one, and replaces none"
+        );
+
+        manager
+            .restore_devices(fingerprint(2), &devices, &[registration("ab")])
+            .expect("restore an absent key");
+        assert_eq!(manager.keys().len(), 1, "no key is made of an absent one");
+        let added = KeyRecord::new(fingerprint(2), Network::Regtest, "two".to_string());
+        manager.add_key(added).expect("the key can still be added");
+        let key = manager.key(fingerprint(2)).expect("the added key");
+        assert_eq!(
+            (key.devices.len(), key.descriptors.len()),
+            (2, 1),
+            "it takes up its devices and registration"
+        );
     }
 
     #[test]

@@ -4,25 +4,26 @@
 //!
 //! The document holds the account's descriptors, the receive and change indexes each one
 //! handed out, the block SP scanning starts from or a Multikey account was created at, the
-//! height it was synced to and every label, and in its `proprietary` object the servers and settings only Reckless
-//! reads. It holds no signer secret: the keys stay in Keys. Coins and history are not in
-//! it either: a restored account finds them again by scanning. A Multikey account's saved
-//! PSBTs and signing sessions are left out, so a restore never brings back nonces a signer
-//! already used.
+//! height it was synced to, every label, its transactions, a Multikey account's saved PSBTs
+//! and its keys' devices, and in its `proprietary` object the servers, settings and state
+//! only Reckless reads (`crate::backup_state`). It holds no signer secret: the keys stay in
+//! Keys. Coins are not in it: a restored account finds them again by scanning. Signing
+//! sessions are left out, and an unfinished MuSig2 round is started over, so a restore never
+//! brings back nonces a signer already used.
 //!
 //! A restore reads, from the file's contents and in this order, BIP138(BIP139),
 //! BIP138(descriptor), a plain BIP139 document, then a plain descriptor, and restores
 //! what each carries: a descriptor alone restores the account scanning from the
 //! network's default start.
 
-use std::{path::Path, str::FromStr};
+use std::{collections::BTreeMap, path::Path, str::FromStr};
 
 use bip138::{descriptor::dpk_to_root_pk, Content};
 use bitcoin::{
     bip32::{ChildNumber, DerivationPath, Fingerprint},
     blockdata::constants::genesis_block,
     secp256k1::{PublicKey, Secp256k1},
-    NetworkKind,
+    NetworkKind, Transaction,
 };
 use bwk::{
     bwk_descriptor::musig::parse_musig_descriptor, bwk_electrum::scanner::ElectrumScanner,
@@ -43,13 +44,15 @@ use zeroize::Zeroizing;
 use crate::{
     app_state::app_last_endpoint,
     backup::{encrypt_document, Encrypted, Item, Recipients},
+    backup_state::{self, AccountTx, BackupPsbt, KeyState},
     bip139::{self, WalletBackup},
     config::{Config, DEFAULT_DUST_LIMIT},
     ffi::{
         AccountBackup, BackendServer, BackupBackend, BackupContents, BackupDropped, BackupEndpoint,
         BackupFailure, BackupRestore, BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
+        SavedPsbtRecord,
     },
-    keys::{Error, KeyManager, KeyStore, KEYS_DIR_NAME},
+    keys::{Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
 };
@@ -58,6 +61,9 @@ const SP_PLUGIN_ID: &str = "sp";
 /// The key of Reckless's own settings in a document's `proprietary` object. It keeps the
 /// app's old name (ws-plaude/silent#113): it is in every backup written before the rename.
 const PROPRIETARY_KEY: &str = "silent";
+/// In that object: what Keys holds of the account's keys, by fingerprint, and the saved PSBTs.
+const KEYS_ENTRY: &str = "keys";
+const SAVED_PSBTS_ENTRY: &str = "saved_psbts";
 
 /// The BIP329 label types Reckless keeps, by the kind of what they label.
 const BIP329_ADDRESS: &str = "addr";
@@ -83,6 +89,28 @@ pub struct Label {
     pub kind: String,
     pub id: String,
     pub text: String,
+}
+
+/// The state of an account its backup holds.
+#[derive(Debug, Default)]
+pub(crate) struct AccountState {
+    /// The block it is scanned from.
+    pub(crate) first_block: Option<u32>,
+    /// The height it is synced to.
+    pub(crate) last_height: Option<u32>,
+    pub(crate) tips: Vec<Tip>,
+    pub(crate) labels: Vec<Label>,
+    pub(crate) transactions: Vec<AccountTx>,
+    pub(crate) psbts: Vec<SavedPsbtRecord>,
+}
+
+/// The state of a backup put in the account restored from it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RestoredState {
+    pub(crate) tips: Vec<Tip>,
+    pub(crate) labels: Vec<Label>,
+    pub(crate) transactions: Vec<Transaction>,
+    pub(crate) psbts: Vec<BackupPsbt>,
 }
 
 /// The settings only Reckless reads, in the document's `proprietary` object.
@@ -529,38 +557,106 @@ fn key_store(config: &Config) -> KeyStore {
     KeyStore::new(config.data_dir.join(KEYS_DIR_NAME), config.network.into())
 }
 
-/// The keys of the account Reckless has a name for, as BIP139 lists them. One that cannot be
-/// read is left out: it keeps no account from being backed up.
-fn key_names(config: &Config) -> serde_json::Map<String, Value> {
+/// What Keys holds of the account's keys, by fingerprint. One that cannot be read is left
+/// out: it keeps no account from being backed up.
+fn key_records(config: &Config) -> Vec<(String, KeyRecord)> {
     let store = key_store(config);
-    let mut names = serde_json::Map::new();
+    let mut records = vec![];
     for fingerprint in signers(config) {
         let Ok(parsed) = Fingerprint::from_str(&fingerprint) else {
             continue;
         };
         match store.load(parsed) {
-            Ok(record) => {
-                let key = serde_json::json!({ "key": fingerprint, "alias": record.alias });
-                names.insert(fingerprint, key);
-            }
+            Ok(record) => records.push((fingerprint, record)),
             Err(Error::NotFound(_)) => {}
-            Err(e) => log::warn!("backup: the name of key {fingerprint} is left out: {e}"),
+            Err(e) => log::warn!("backup: key {fingerprint} is left out: {e}"),
         }
     }
-    names
+    records
+}
+
+/// The descriptors of the account a device may have registered.
+fn account_descriptors(config: &Config) -> [&str; 3] {
+    [
+        &config.descriptor,
+        &config.segwit_descriptor,
+        &config.taproot_descriptor,
+    ]
+}
+
+/// Adds to `document` what Keys holds of the account's keys: their names in its first
+/// account, their devices as BIP139 signers. Returns what only Reckless reads of them.
+fn add_keys(
+    document: &mut WalletBackup,
+    config: &Config,
+) -> Result<serde_json::Map<String, Value>, String> {
+    let mut names = serde_json::Map::new();
+    let mut signers = vec![];
+    let mut states = serde_json::Map::new();
+    for (fingerprint, record) in key_records(config) {
+        if !record.alias.is_empty() {
+            let key = serde_json::json!({ "key": fingerprint, "alias": record.alias });
+            names.insert(fingerprint.clone(), key);
+        }
+        let state = KeyState::of(&record, &account_descriptors(config));
+        if state.is_empty() {
+            continue;
+        }
+        if !state.devices.is_empty() {
+            signers.push(backup_state::signer_object(&fingerprint, &state.devices));
+        }
+        let state = serde_json::to_value(&state).map_err(|e| e.to_string())?;
+        states.insert(fingerprint, state);
+    }
+    if !names.is_empty() {
+        document.accounts[0].keys = names.into();
+    }
+    if !signers.is_empty() {
+        document.signers = signers.into();
+    }
+    Ok(states)
+}
+
+/// The keys of `entries`, as an account lists what it has in one of the wallet's objects.
+fn ids(entries: &serde_json::Map<String, Value>) -> Value {
+    entries.keys().map(String::as_str).collect()
+}
+
+/// Adds the account's transactions and saved PSBTs to `document`, on its first account.
+fn add_transactions(
+    document: &mut WalletBackup,
+    transactions: &[AccountTx],
+    psbts: &[SavedPsbtRecord],
+) -> Result<(), String> {
+    let transactions = backup_state::transactions_object(transactions);
+    if !transactions.is_empty() {
+        document.accounts[0].transactions = ids(&transactions);
+        document.transactions = transactions.into();
+    }
+    let psbts = backup_state::psbts_object(psbts)?;
+    if !psbts.is_empty() {
+        document.accounts[0].psbts = ids(&psbts);
+        document.psbts = psbts.into();
+    }
+    Ok(())
 }
 
 /// The BIP139 document of the account `config` describes: an SP account first, its
-/// sub-accounts after it, or a Multikey account's policy. Every label goes on the first,
-/// scanned from `first_block` and synced to `last_height`.
+/// sub-accounts after it, or a Multikey account's policy. Every label, transaction and PSBT
+/// goes on the first.
 fn document(
     config: &Config,
     backend: &BackupBackend,
-    first_block: Option<u32>,
-    last_height: Option<u32>,
-    tips: &[Tip],
-    labels: Vec<Label>,
+    state: AccountState,
 ) -> Result<WalletBackup, String> {
+    let AccountState {
+        first_block,
+        last_height,
+        tips,
+        labels,
+        transactions,
+        psbts,
+    } = state;
     let tip = |kind: &str| tips.iter().find(|tip| tip.kind == kind);
     let mut accounts = if config.plugin_id == MUSIG_PLUGIN_ID {
         vec![bip139::Account {
@@ -596,16 +692,23 @@ fn document(
                 .collect(),
         );
     }
-    let names = key_names(config);
-    if !names.is_empty() {
-        accounts[0].keys = Value::Object(names);
-    }
-    let settings = serde_json::to_value(settings_of(config, backend)).map_err(|e| e.to_string())?;
-    Ok(WalletBackup {
+    let mut document = WalletBackup {
         name: Some(config.account_name.clone()),
-        proprietary: Some(serde_json::json!({ PROPRIETARY_KEY: settings })),
         ..WalletBackup::new(network_name(config.network).into(), accounts)
-    })
+    };
+    let psbts = backup_state::saved_for_backup(&psbts);
+    add_transactions(&mut document, &transactions, &psbts)?;
+    let mut settings =
+        serde_json::to_value(settings_of(config, backend)).map_err(|e| e.to_string())?;
+    let keys = add_keys(&mut document, config)?;
+    if !keys.is_empty() {
+        settings[KEYS_ENTRY] = keys.into();
+    }
+    if !psbts.is_empty() {
+        settings[SAVED_PSBTS_ENTRY] = serde_json::to_value(psbts).map_err(|e| e.to_string())?;
+    }
+    document.proprietary = Some(serde_json::json!({ PROPRIETARY_KEY: settings }));
+    Ok(document)
 }
 
 /// The backup of the account `config` describes, synced from `backend`, with the state the
@@ -614,12 +717,9 @@ fn document(
 pub(crate) fn backup(
     config: &Config,
     backend: &BackupBackend,
-    first_block: Option<u32>,
-    last_height: Option<u32>,
-    tips: Vec<Tip>,
-    labels: Vec<Label>,
+    state: AccountState,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let document = document(config, backend, first_block, last_height, &tips, labels)?;
+    let document = document(config, backend, state)?;
     let json = Zeroizing::new(serde_json::to_vec(&document).map_err(|e| e.to_string())?);
     let keying = keying(config)?;
     let bytes = encrypt_document(&json, keying.keys.to_vec(), &keying.paths)?;
@@ -807,10 +907,13 @@ struct Restorable {
     scan_start: Option<u32>,
     /// The first block that can pay a Multikey account.
     birthday_height: Option<u32>,
-    tips: Vec<Tip>,
-    labels: Vec<Label>,
+    state: RestoredState,
+    /// How many of its PSBTs cannot be read.
+    unread_psbts: u32,
     /// The names of the keys, by fingerprint.
     key_names: Vec<(String, String)>,
+    /// The devices and registrations of the keys, by fingerprint.
+    key_states: BTreeMap<String, KeyState>,
     dropped: BackupDropped,
 }
 
@@ -873,7 +976,8 @@ fn sp_accounts(document: &WalletBackup, restorable: &mut Restorable) -> Result<(
             ));
         }
         *slot = descriptor.into();
-        restorable.tips.extend(account_tip(account, descriptor));
+        let tip = account_tip(account, descriptor);
+        restorable.state.tips.extend(tip);
     }
     Ok(())
 }
@@ -889,17 +993,19 @@ fn multikey_account(document: &WalletBackup, restorable: &mut Restorable) -> Res
     parse_musig_descriptor(descriptor).map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
     restorable.descriptor = (*descriptor).into();
     restorable.birthday_height = account.birth_block;
-    restorable.tips.extend(account_tip(account, descriptor));
+    restorable
+        .state
+        .tips
+        .extend(account_tip(account, descriptor));
     Ok(())
 }
 
 fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
-    let settings = document
+    let own = document
         .proprietary
         .as_ref()
-        .and_then(|proprietary| proprietary.get(PROPRIETARY_KEY))
-        .map(Settings::read)
-        .unwrap_or_default();
+        .and_then(|proprietary| proprietary.get(PROPRIETARY_KEY));
+    let settings = own.map(Settings::read).unwrap_or_default();
     let plugin_id = if settings.plugin_id.is_empty() {
         let any_sp = descriptors(&document)?
             .iter()
@@ -922,16 +1028,25 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
             .unwrap_or_default(),
         settings,
         dropped: BackupDropped {
-            devices: document.has_devices(),
             registrations: document.has_registrations(),
-            transactions: document.has_transactions(),
-            psbts: document.has_psbts(),
+            psbts: false,
         },
+        key_states: backup_state::key_states(&document, own.and_then(|own| own.get(KEYS_ENTRY))),
         ..Default::default()
     };
     match restorable.plugin_id.as_str() {
-        SP_PLUGIN_ID => sp_accounts(&document, &mut restorable)?,
-        MUSIG_PLUGIN_ID => multikey_account(&document, &mut restorable)?,
+        SP_PLUGIN_ID => {
+            sp_accounts(&document, &mut restorable)?;
+            // A silent payment account saves no PSBT.
+            restorable.dropped.psbts = document.has_psbts();
+        }
+        MUSIG_PLUGIN_ID => {
+            multikey_account(&document, &mut restorable)?;
+            (restorable.state.psbts, restorable.unread_psbts) = backup_state::backup_psbts(
+                &document,
+                own.and_then(|own| own.get(SAVED_PSBTS_ENTRY)),
+            );
+        }
         other => {
             return Err(Failure::Unsupported(format!(
                 "This backup is of a '{other}' account, which Reckless has not"
@@ -944,6 +1059,7 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
         ));
     }
     restorable.network = Some(network_of(&document.network)?);
+    restorable.state.transactions = backup_state::confirmed_transactions(&document);
     // BIP139 asks to keep what is supported: labels of other BIP329 types are dropped.
     for account in &document.accounts {
         for (fingerprint, alias) in account.key_aliases() {
@@ -953,7 +1069,7 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
         }
         for label in account.labels.iter().flatten() {
             if let (Some(_), Some(text)) = (label_kind(&label.kind), &label.label) {
-                restorable.labels.push(Label {
+                restorable.state.labels.push(Label {
                     kind: label.kind.clone(),
                     id: label.reference.clone(),
                     text: text.clone(),
@@ -1057,6 +1173,7 @@ fn contents(restorable: &Restorable) -> BackupContents {
             .map(BackendSettings::contents)
             .unwrap_or_default(),
         tips: restorable
+            .state
             .tips
             .iter()
             .map(|tip| BackupTip {
@@ -1066,9 +1183,20 @@ fn contents(restorable: &Restorable) -> BackupContents {
             })
             .collect(),
         scan_start: restorable.scan_start.unwrap_or(0),
-        labels: restorable.labels.len() as u32,
+        labels: restorable.state.labels.len() as u32,
+        transactions: restorable.state.transactions.len() as u32,
+        devices: restorable
+            .key_states
+            .values()
+            .map(|state| state.devices.len() as u32)
+            .sum(),
+        psbts: restorable.state.psbts.len() as u32 + restorable.unread_psbts,
+        musig_restarted: restorable
+            .state
+            .psbts
+            .iter()
+            .any(BackupPsbt::restarts_musig),
         signers: signers(&config),
-        saved_psbts_excluded: config.plugin_id == MUSIG_PLUGIN_ID,
         dropped: restorable.dropped.clone(),
         derivation_paths: vec![],
     }
@@ -1088,8 +1216,11 @@ fn contents_failed(failure: Failure) -> BackupContents {
         tips: vec![],
         scan_start: 0,
         labels: 0,
+        transactions: 0,
+        devices: 0,
+        psbts: 0,
+        musig_restarted: false,
         signers: vec![],
-        saved_psbts_excluded: false,
         dropped: BackupDropped::default(),
         derivation_paths: failure.derivation_paths(),
     }
@@ -1108,19 +1239,19 @@ pub fn inspect_account_backup(bytes: &[u8], keys: Vec<String>, mnemonic: String)
 
 // ===== Restore =====
 
-/// Opens the restored account offline, puts the backup's indexes and labels in it,
-/// then closes it, flushing its stores.
-fn apply_state(config: &Config, tips: &[Tip], labels: &[Label]) -> Result<(), String> {
+/// Opens the restored account offline, puts the backup's state in it, then closes it,
+/// flushing its stores. Returns how many PSBTs it did not take.
+fn apply_state(config: &Config, state: &RestoredState) -> Result<u32, String> {
     if config.plugin_id == MUSIG_PLUGIN_ID {
         let mut account = crate::musig::new_musig_account_offline(config);
         if !account.is_ok() {
             return Err(account.get_error());
         }
-        let applied = account.restore_state(tips, labels);
+        let applied = account.restore_state(state);
         let flushed = account.shutdown_backend();
-        applied?;
+        let refused = applied?;
         return if flushed.is_empty() {
-            Ok(())
+            Ok(refused)
         } else {
             Err(flushed)
         };
@@ -1129,26 +1260,27 @@ fn apply_state(config: &Config, tips: &[Tip], labels: &[Label]) -> Result<(), St
     if !account.is_ok() {
         return Err(account.get_error());
     }
-    let applied = account.restore_state(tips, labels);
+    let applied = account.restore_state(state);
     let flushed = account.shutdown_backend();
     applied?;
     if flushed.is_empty() {
-        Ok(())
+        Ok(0)
     } else {
         Err(flushed)
     }
 }
 
-/// Names the keys of the account as the backup does, in Keys or for when they are added. The
-/// account is restored whatever fails here.
-fn restore_key_names(config: &Config, names: &[(String, String)]) {
-    if names.is_empty() {
+/// Names the keys of the account as the backup does and gives them their devices and
+/// registrations, in Keys or for when they are added. The account is restored whatever fails
+/// here.
+fn restore_keys(config: &Config, names: &[(String, String)], states: &BTreeMap<String, KeyState>) {
+    if names.is_empty() && states.is_empty() {
         return;
     }
     let mut manager = match KeyManager::new(key_store(config), config.network.into()) {
         Ok(manager) => manager,
         Err(e) => {
-            log::error!("restore: the keys are not named: {e}");
+            log::error!("restore: the keys are not restored: {e}");
             return;
         }
     };
@@ -1167,6 +1299,29 @@ fn restore_key_names(config: &Config, names: &[(String, String)]) {
             });
         if let Err(e) = named {
             log::warn!("restore: key {fingerprint} is not named '{alias}': {e}");
+        }
+    }
+    let descriptors = account_descriptors(config);
+    for (fingerprint, state) in states {
+        if !signers.contains(fingerprint) {
+            continue;
+        }
+        // Nor does it register another account's descriptor.
+        let registrations: Vec<_> = state
+            .registrations
+            .iter()
+            .filter(|entry| descriptors.contains(&entry.descriptor.as_str()))
+            .cloned()
+            .collect();
+        let restored = Fingerprint::from_str(fingerprint)
+            .map_err(|e| e.to_string())
+            .and_then(|parsed| {
+                manager
+                    .restore_devices(parsed, &state.devices, &registrations)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = restored {
+            log::warn!("restore: the devices of key {fingerprint} are not restored: {e}");
         }
     }
 }
@@ -1196,7 +1351,7 @@ fn restore(
     mnemonic: &str,
     name: String,
     network: Network,
-) -> Result<String, Failure> {
+) -> Result<(String, u32), Failure> {
     let restorable = restorable(open(bytes, keys, mnemonic)?)?;
     if restorable.plugin_id != plugin_id {
         return Err(Failure::Unsupported(format!(
@@ -1225,16 +1380,23 @@ fn restore(
             Failure::Other(created.error)
         });
     }
-    if let Err(error) = apply_state(&config, &restorable.tips, &restorable.labels) {
-        // Nothing partial stays: the account created goes.
-        if let Err(removal) = crate::account_storage::delete_owned(plugin_id, &config.account_name)
-        {
-            log::error!("restore: removing the partial account failed: {removal}");
+    let refused_psbts = match apply_state(&config, &restorable.state) {
+        Ok(refused) => refused,
+        Err(error) => {
+            // Nothing partial stays: the account created goes.
+            if let Err(removal) =
+                crate::account_storage::delete_owned(plugin_id, &config.account_name)
+            {
+                log::error!("restore: removing the partial account failed: {removal}");
+            }
+            return Err(Failure::Other(error));
         }
-        return Err(Failure::Other(error));
-    }
-    restore_key_names(&config, &restorable.key_names);
-    Ok(config.account_name.clone())
+    };
+    restore_keys(&config, &restorable.key_names, &restorable.key_states);
+    Ok((
+        config.account_name.clone(),
+        restorable.unread_psbts + refused_psbts,
+    ))
 }
 
 /// Restores the `plugin_id` account the backup `bytes` holds, an encrypted one opened
@@ -1250,17 +1412,19 @@ pub fn restore_account_backup(
 ) -> BackupRestore {
     let mnemonic = Zeroizing::new(mnemonic);
     match restore(plugin_id, bytes, &keys, &mnemonic, name, network) {
-        Ok(account) => BackupRestore {
+        Ok((account, psbts_left)) => BackupRestore {
             is_ok: true,
             error: String::new(),
             failure: BackupFailure::None,
             account,
+            psbts_left,
         },
         Err(failure) => BackupRestore {
             is_ok: false,
             error: failure.message(),
             failure: failure.kind(),
             account: String::new(),
+            psbts_left: 0,
         },
     }
 }

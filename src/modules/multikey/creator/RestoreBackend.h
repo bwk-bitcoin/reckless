@@ -67,6 +67,8 @@ protected:
     // The picker over the backends on, the backup's selected.
     void listBackends(const QList<PluginRegistry::BlockchainBackend> &backends);
     void showNotice(const QString &text);
+    // Tells how many of the backup's PSBTs the restored account did not take, if any.
+    void showPsbtsLeft(int count);
     // Restores the account over `backend`, as extension::RESTORE_BACKEND takes it, null for
     // Electrum.
     void choose(const QJsonValue &backend);
@@ -111,6 +113,7 @@ private:
     catalog::Label *m_settings_text = nullptr;
     qontrol::Column *m_endpoints = nullptr;
     catalog::Notice *m_notice = nullptr;
+    catalog::Notice *m_psbts_notice = nullptr;
 };
 
 } // namespace musig

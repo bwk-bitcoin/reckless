@@ -96,11 +96,13 @@ backup-failed
 => "The backup could not be made: %1"
 => "Die Sicherung konnte nicht erstellt werden: %1";;
 backup-file-filter => "Account backup (*.bip138)" => "Kontosicherung (*.bip138)"
+backup-includes-devices => "Signing devices: %1" => "Signiergeräte: %1"
 backup-includes-endpoint => "Server: %1" => "Server: %1"
 backup-includes-labels => "Labels: %1" => "Bezeichnungen: %1"
 backup-includes-policy
 => "The spending policy (descriptor)"
 => "Die Ausgaberichtlinie (Deskriptor)";;
+backup-includes-psbts => "PSBTs: %1" => "PSBTs: %1"
 backup-includes-scan-start
 => "Scanning starts at block %1"
 => "Der Scan beginnt bei Block %1";;
@@ -110,6 +112,7 @@ backup-includes-sp-descriptor
 backup-includes-tip
 => "%1 addresses handed out: %2 receive, %3 change"
 => "%1 ausgegebene Adressen: %2 Empfang, %3 Wechselgeld";;
+backup-includes-transactions => "Transactions: %1" => "Transaktionen: %1"
 backup-kind-segwit => "Segwit" => "Segwit"
 backup-kind-taproot => "Taproot" => "Taproot"
 backup-malformed
@@ -147,27 +150,21 @@ backup-saved
 => "The backup is saved to %1"
 => "Die Sicherung ist unter %1 gespeichert";;
 backup-text-multikey
-=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup."
-=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes und Bezeichnungen des Kontos. Sie ist für die Schlüssel der Richtlinie verschlüsselt: Jeder davon öffnet sie, über sein Signiergerät, seinen Xpub oder seine Mnemonic, und sie enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
+=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes, labels, transactions, saved PSBTs and signing devices. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup."
+=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes, Bezeichnungen, Transaktionen, gespeicherten PSBTs und Signiergeräte des Kontos. Sie ist für die Schlüssel der Richtlinie verschlüsselt: Jeder davon öffnet sie, über sein Signiergerät, seinen Xpub oder seine Mnemonic, und sie enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
 backup-text-sp
-=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
-=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes und Bezeichnungen des Kontos sowie seinen Scan-Schlüssel, für den sie verschlüsselt ist: Nur dieser Schlüssel öffnet sie, über den Schlüssel unter Schlüssel oder dessen Mnemonic, und wer sie öffnet, sieht die Zahlungen des Kontos. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
+=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes, labels, transactions and signing devices, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
+=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes, Bezeichnungen, Transaktionen und Signiergeräte des Kontos sowie seinen Scan-Schlüssel, für den sie verschlüsselt ist: Nur dieser Schlüssel öffnet sie, über den Schlüssel unter Schlüssel oder dessen Mnemonic, und wer sie öffnet, sieht die Zahlungen des Kontos. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
 backup-title => "Backup Account" => "Konto sichern"
-backup-warning-devices
-=> "The signing devices the backup lists are not restored: connect them again to sign."
-=> "Die in der Sicherung aufgeführten Signiergeräte werden nicht wiederhergestellt: Schließen Sie sie zum Signieren erneut an.";;
+backup-warning-musig-restarted
+=> "A PSBT still being signed with MuSig2 starts over once restored: each of its signers signs it again."
+=> "Eine PSBT, die noch mit MuSig2 signiert wird, beginnt nach der Wiederherstellung von vorn: Jeder ihrer Unterzeichner signiert sie erneut.";;
 backup-warning-psbts
 => "The PSBTs the backup holds are not restored: a transaction being signed is prepared again."
 => "Die PSBTs in der Sicherung werden nicht wiederhergestellt: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
 backup-warning-registrations
 => "The proofs that a device registered the descriptor are not restored: register it on the device again."
 => "Die Nachweise, dass ein Gerät den Deskriptor registriert hat, werden nicht wiederhergestellt: Registrieren Sie ihn erneut auf dem Gerät.";;
-backup-warning-saved-psbts
-=> "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again."
-=> "Gespeicherte PSBTs und Signiersitzungen sind nicht in der Sicherung: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
-backup-warning-transactions
-=> "The transactions the backup holds are not restored: the history is found again by scanning."
-=> "Die Transaktionen in der Sicherung werden nicht wiederhergestellt: Der Verlauf wird durch Scannen wiedergefunden.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Unbestätigt"
 btn-add-a-key => "+ Add a Key" => "+ Schlüssel"
@@ -1321,6 +1318,9 @@ musig-restore-backend-off
 musig-restore-backend-unsaved
 => "The account's blockchain backend could not be saved: it uses Electrum. Pick the backend in the account's Settings."
 => "Das Blockchain-Backend des Kontos konnte nicht gespeichert werden: Es verwendet Electrum. Wählen Sie das Backend in den Einstellungen des Kontos.";;
+musig-restore-psbts-left
+=> "PSBTs of the backup this account could not take: %1. Import or prepare them again."
+=> "PSBTs der Sicherung, die dieses Konto nicht übernehmen konnte: %1. Importieren oder erstellen Sie sie erneut.";;
 musig-restore-settings-failed
 => "The settings of %1 were not saved: %2. Set them in the account's Settings."
 => "Die Einstellungen von %1 wurden nicht gespeichert: %2. Legen Sie sie in den Einstellungen des Kontos fest.";;
@@ -1857,11 +1857,11 @@ server-refuted-title
 settings-backend-info => "Backend Info:" => "Backend-Info:"
 settings-backup => "Backup" => "Sicherung"
 settings-backup-text-multikey
-=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
-=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes und Bezeichnungen. Sie lässt sich mit jedem der Schlüssel der Richtlinie öffnen und enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
+=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes, labels, transactions, saved PSBTs and signing devices. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
+=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes, Bezeichnungen, Transaktionen, gespeicherten PSBTs und Signiergeräte. Sie lässt sich mit jedem der Schlüssel der Richtlinie öffnen und enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
 settings-backup-text-sp
-=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys."
-=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes und Bezeichnungen. Sie enthält den Scan-Schlüssel des Kontos und lässt sich nur mit ihm öffnen, über den Schlüssel unter Schlüssel oder dessen Mnemonic. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
+=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes, labels, transactions and signing devices. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys."
+=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes, Bezeichnungen, Transaktionen und Signiergeräte. Sie enthält den Scan-Schlüssel des Kontos und lässt sich nur mit ihm öffnen, über den Schlüssel unter Schlüssel oder dessen Mnemonic. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
 settings-blindbit-address => "BlindBit URL" => "BlindBit-URL"
 settings-blindbit-url => "BlindBit URL:" => "BlindBit-URL:"
 settings-block-height => "Block Height:" => "Blockhöhe:"

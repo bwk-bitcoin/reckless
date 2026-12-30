@@ -378,7 +378,7 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
             contents.network_known,
             contents.scan_start,
             contents.labels,
-            contents.saved_psbts_excluded,
+            contents.musig_restarted,
         ),
         ("sp", name.as_str(), Network::Regtest, true, 1, 2, false),
         "an SP backup's account, network, scan start and labels"
@@ -430,7 +430,7 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
 }
 
 #[test]
-fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
+fn a_multikey_backup_restores_its_indexes_and_labels() {
     let name = test_account_name();
     let signers = create_multikey(&name);
     let config = config_from_file(name.clone());
@@ -493,10 +493,10 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
             contents.plugin_id.as_str(),
             contents.scan_start,
             contents.labels,
-            contents.saved_psbts_excluded,
+            contents.psbts,
         ),
-        (MUSIG_PLUGIN_ID, 0, 1, true),
-        "a Multikey backup scans nothing from a block and leaves its saved PSBTs out"
+        (MUSIG_PLUGIN_ID, 0, 1, 0),
+        "a Multikey backup scans nothing from a block, and has no PSBT saved"
     );
     assert_eq!(contents.signers, signers, "every key of the policy");
     assert_eq!(contents.endpoints, vec![ELECTRUM.to_string()], "its server");
@@ -1417,10 +1417,15 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         ["28645006", "73c5da0a", "b8688df1"],
         "the keys of its policy"
     );
+    assert_eq!(
+        (contents.transactions, contents.psbts, contents.devices),
+        (3, 1, 4),
+        "its confirmed transactions, its PSBT and the devices of its signers"
+    );
     let dropped = &contents.dropped;
     assert!(
-        dropped.devices && dropped.registrations && dropped.transactions && dropped.psbts,
-        "its devices, proofs of registration, transactions and PSBTs are told: {dropped:?}"
+        dropped.registrations && !dropped.psbts,
+        "its proofs of registration, of Liana's wallet name, are told dropped: {dropped:?}"
     );
 
     let mut keys = new_keys_module(Network::Testnet);
@@ -1459,6 +1464,39 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         account.receive_addresses().len(),
         4,
         "receive addresses 1 to 4 handed out"
+    );
+    let devices: Vec<_> = keys
+        .key_devices("73c5da0a")
+        .into_iter()
+        .map(|device| (device.kind, device.module, device.capabilities))
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            ("ledger".to_string(), "hwi".to_string(), 0),
+            ("test vendor".to_string(), "qr".to_string(), 3),
+        ],
+        "the key in Keys has the devices Liana lists"
+    );
+    assert!(
+        keys.key_descriptors("73c5da0a")
+            .iter()
+            .all(|entry| entry.hmac.is_empty()),
+        "never Liana's proof: it does not hold for Reckless's wallet name"
+    );
+    let saved = account.saved_psbts(true);
+    assert!(saved.is_ok, "saved PSBTs: {}", saved.error);
+    assert_eq!(
+        saved.entries.len() as u32 + restored.psbts_left,
+        1,
+        "its PSBT is saved, or told left"
+    );
+    let mut coins: Vec<_> = account.coins().into_iter().map(|coin| coin.value).collect();
+    coins.sort_unstable();
+    assert_eq!(
+        coins,
+        [49_594, 50_000, 2_441_406],
+        "the coins of its confirmed transactions, before any scan"
     );
     let labels: Vec<_> = labels_of(account.labels())
         .into_iter()

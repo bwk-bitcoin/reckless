@@ -39,7 +39,7 @@ inline const QString RESTORE_BACKEND = QStringLiteral("reckless.restoreBackend")
 
 // A built-in restore target's (IAccountBackend) valueEvent(), before restored(): the account
 // made, as {"account": id, "backendSaved": bool (the backend set through RESTORE_BACKEND is
-// the account's)}.
+// the account's), "psbtsLeft": how many of the backup's PSBTs the account did not take}.
 inline const QString RESTORED_ACCOUNT = QStringLiteral("reckless.restoredAccount");
 
 } // namespace account::extension

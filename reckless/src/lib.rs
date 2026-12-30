@@ -7,6 +7,7 @@ pub mod account_backup;
 mod account_storage;
 pub mod app_state;
 pub mod backup;
+mod backup_state;
 pub mod bbqr;
 pub mod bip139;
 pub mod camera;
@@ -657,11 +658,10 @@ mod ffi {
     /// What a BIP139 document of another wallet holds that a restore does not bring back.
     #[derive(Debug, Clone, Default)]
     pub struct BackupDropped {
-        /// The devices of its signers.
-        pub devices: bool,
-        /// The proofs that a device registered the account's descriptor.
+        /// The proofs that a device registered the account's descriptor: they hold for the
+        /// name the other wallet registered it under.
         pub registrations: bool,
-        pub transactions: bool,
+        /// The PSBTs of a silent payment account, which saves none.
         pub psbts: bool,
     }
 
@@ -708,10 +708,14 @@ mod ffi {
         pub scan_start: u32,
         /// How many labels it holds.
         pub labels: u32,
+        /// How many confirmed transactions, signing devices and PSBTs it holds.
+        pub transactions: u32,
+        pub devices: u32,
+        pub psbts: u32,
+        /// A PSBT is still to sign with MuSig2: its signers start over.
+        pub musig_restarted: bool,
         /// The fingerprints of the keys that sign for the account: not in the backup.
         pub signers: Vec<String>,
-        /// The account keeps saved PSBTs and signing sessions, which it leaves out.
-        pub saved_psbts_excluded: bool,
         pub dropped: BackupDropped,
         /// A `Locked` backup: the paths of the xpubs that may open it, written m/...
         pub derivation_paths: Vec<String>,
@@ -725,6 +729,8 @@ mod ffi {
         pub failure: BackupFailure,
         /// The restored account's id.
         pub account: String,
+        /// How many of the backup's PSBTs the account did not take.
+        pub psbts_left: u32,
     }
 
     /// Coins, balance and history read together from the account's stores.

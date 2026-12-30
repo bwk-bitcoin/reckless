@@ -47,6 +47,8 @@ void RestoreBackend::init() {
     m_settings_text->setWordWrap(true);
     m_endpoints = new qontrol::Column;
     m_notice = new catalog::Notice(catalog::Notice::Tone::Warning);
+    m_psbts_notice = new catalog::Notice(catalog::Notice::Tone::Warning);
+    m_psbts_notice->setVisible(false);
     setVisible(false);
 }
 
@@ -67,6 +69,7 @@ void RestoreBackend::view() {
         ->push(m_settings_text)
         ->push(m_endpoints)
         ->push(m_notice)
+        ->push(m_psbts_notice)
         ->into(this);
 }
 
@@ -74,7 +77,9 @@ void RestoreBackend::onTargetEvent(const QString &operation, const QJsonValue &p
     if (operation == account::extension::RESTORE_BACKEND) {
         m_backup = payload.toObject();
     } else if (operation == account::extension::RESTORED_ACCOUNT) {
-        onAccountRestored(payload.toObject().value(QStringLiteral("backendSaved")).toBool());
+        auto restored = payload.toObject();
+        onAccountRestored(restored.value(QStringLiteral("backendSaved")).toBool());
+        showPsbtsLeft(restored.value(QStringLiteral("psbtsLeft")).toInt());
     }
 }
 
@@ -130,6 +135,14 @@ void RestoreBackend::listBackends(const QList<PluginRegistry::BlockchainBackend>
 void RestoreBackend::showNotice(const QString &text) {
     m_notice->setText(text);
     m_notice->setVisible(!text.isEmpty());
+}
+
+void RestoreBackend::showPsbtsLeft(int count) {
+    m_psbts_notice->setText(TR("musig-restore-psbts-left").arg(count));
+    m_psbts_notice->setVisible(count != 0);
+    if (count != 0) {
+        setVisible(true);
+    }
 }
 
 void RestoreBackend::choose(const QJsonValue &backend) {

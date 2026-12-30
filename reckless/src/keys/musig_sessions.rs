@@ -856,6 +856,35 @@ pub fn start_attempt(psbt: &mut Psbt) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an input of `psbt` is signed with MuSig2.
+pub(crate) fn is_musig(psbt: &Psbt) -> bool {
+    psbt.inputs.iter().any(|input| {
+        bwk::bwk_tx::bwk_psbt::musig::musig_input_participants_all(input)
+            .is_ok_and(|participants| !participants.is_empty())
+    })
+}
+
+/// Takes every MuSig2 nonce, partial signature and session out of `psbts`, PSBTs of one
+/// transaction, and gives them one fresh attempt id when they are signed with MuSig2: no
+/// session a signer took before is theirs. Their other signatures stay.
+pub(crate) fn start_over(psbts: &mut [&mut Psbt]) -> Result<(), String> {
+    let mut attempt = [0; 32];
+    getrandom::getrandom(&mut attempt).map_err(|e| e.to_string())?;
+    let musig = psbts.iter().any(|psbt| is_musig(psbt));
+    for psbt in psbts {
+        for input in &mut psbt.inputs {
+            bwk::bwk_tx::bwk_psbt::musig::remove_musig_input_pub_nonces(input);
+            bwk::bwk_tx::bwk_psbt::musig::remove_musig_input_partial_sigs(input);
+        }
+        psbt.proprietary.remove(&session_key());
+        psbt.proprietary.remove(&attempt_key());
+        if musig {
+            psbt.proprietary.insert(attempt_key(), attempt.to_vec());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn binding(
     real: &Psbt,
     policy: &WalletDescriptor,

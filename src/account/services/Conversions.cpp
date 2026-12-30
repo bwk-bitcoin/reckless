@@ -323,6 +323,15 @@ auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo {
         info.includes.append(TR("backup-includes-scan-start").arg(contents.scan_start));
     }
     info.includes.append(TR("backup-includes-labels").arg(contents.labels));
+    if (contents.transactions != 0) {
+        info.includes.append(TR("backup-includes-transactions").arg(contents.transactions));
+    }
+    if (contents.psbts != 0) {
+        info.includes.append(TR("backup-includes-psbts").arg(contents.psbts));
+    }
+    if (contents.devices != 0) {
+        info.includes.append(TR("backup-includes-devices").arg(contents.devices));
+    }
     QStringList signers;
     for (const auto &signer : contents.signers) {
         signers.append(toQString(signer));
@@ -342,19 +351,14 @@ auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo {
     if (contents.endpoints.empty()) {
         info.requirements.append(TR("backup-requires-servers"));
     }
-    if (contents.dropped.devices) {
-        info.warnings.append(TR("backup-warning-devices"));
-    }
     if (contents.dropped.registrations) {
         info.warnings.append(TR("backup-warning-registrations"));
     }
-    if (contents.dropped.transactions) {
-        info.warnings.append(TR("backup-warning-transactions"));
-    }
     if (contents.dropped.psbts) {
         info.warnings.append(TR("backup-warning-psbts"));
-    } else if (contents.saved_psbts_excluded) {
-        info.warnings.append(TR("backup-warning-saved-psbts"));
+    }
+    if (contents.musig_restarted) {
+        info.warnings.append(TR("backup-warning-musig-restarted"));
     }
     return info;
 }

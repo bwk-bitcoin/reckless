@@ -26,14 +26,14 @@ pub struct WalletBackup {
     pub accounts: Vec<Account>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The transactions by txid. Reckless finds its own again by scanning.
-    #[serde(default, skip_serializing)]
+    /// The transactions by txid.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub transactions: Value,
-    /// The PSBTs by the txid of their unsigned transaction. Reckless restores none.
-    #[serde(default, skip_serializing)]
+    /// The PSBTs by the txid of their unsigned transaction.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub psbts: Value,
-    /// The signers and their devices. Reckless restores none: its keys are in Keys.
-    #[serde(default, skip_serializing)]
+    /// The signers and their devices.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub signers: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proprietary: Option<Value>,
@@ -65,6 +65,11 @@ pub struct Account {
     /// How the account uses each key, by fingerprint: Reckless keeps their aliases.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub keys: Value,
+    /// The txids of its transactions and PSBTs. A restore reads them from the wallet's own.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub transactions: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub psbts: Value,
 }
 
 /// A BIP329 label.
@@ -122,15 +127,6 @@ impl WalletBackup {
         Ok(backup)
     }
 
-    /// Whether a signer lists a device.
-    pub fn has_devices(&self) -> bool {
-        self.signers
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|signer| holds_entries(&signer["devices"]))
-    }
-
     /// Whether a key of an account carries a proof that a device registered a descriptor.
     pub fn has_registrations(&self) -> bool {
         self.accounts
@@ -138,10 +134,6 @@ impl WalletBackup {
             .filter_map(|account| account.keys.as_object())
             .flat_map(|keys| keys.values())
             .any(|key| holds_entries(&key["proof_of_registration"]))
-    }
-
-    pub fn has_transactions(&self) -> bool {
-        holds_entries(&self.transactions)
     }
 
     pub fn has_psbts(&self) -> bool {
@@ -161,6 +153,8 @@ impl Account {
             last_height: None,
             labels: None,
             keys: Value::Null,
+            transactions: Value::Null,
+            psbts: Value::Null,
         }
     }
 

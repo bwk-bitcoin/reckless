@@ -391,6 +391,7 @@ public slots:
                         QJsonObject{
                             {QStringLiteral("account"), services::toQString(restored.account)},
                             {QStringLiteral("backendSaved"), *restore.backendSaved},
+                            {QStringLiteral("psbtsLeft"), static_cast<qint64>(restored.psbts_left)},
                         });
         emit this->restored(restore.request);
     }

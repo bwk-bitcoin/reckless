@@ -30,8 +30,9 @@ use bwk_sp::{
 };
 
 use crate::{
-    account_backup,
+    account_backup::{self, AccountState, RestoredState},
     account_storage::Factory,
+    backup_state::{self, AccountTx},
     config::Config,
     ffi::{
         AccountBackup, AddressVerifyInfo, BackendErrorKind, BackupBackend, BroadcastReport,
@@ -1680,27 +1681,43 @@ impl Account {
         // bwk keeps the scan start it persisted to itself: the config's only seeded a
         // fresh store.
         let scan_start = Some(inner.account.scan_start());
-        account_backup::backup(
-            &config,
-            &BackupBackend::default(),
-            scan_start,
-            inner.account.last_scanned_height(),
+        let mut transactions: Vec<_> = inner
+            .account
+            .tx_history()
+            .into_iter()
+            .filter_map(|entry| {
+                Some(AccountTx {
+                    height: entry.height(),
+                    time: entry.timestamp(),
+                    tx: entry.tx?,
+                })
+            })
+            .collect();
+        for scanner in inner.account.scanners() {
+            transactions.extend(backup_state::scanner_transactions(scanner));
+        }
+        let state = AccountState {
+            first_block: scan_start,
+            last_height: inner.account.last_scanned_height(),
             tips,
-            account_backup::labels_of(labels.labels),
-        )
+            labels: account_backup::labels_of(labels.labels),
+            transactions,
+            psbts: vec![],
+        };
+        account_backup::backup(&config, &BackupBackend::default(), state)
     }
 
-    /// Puts a backup's indexes and labels in this account, freshly restored.
-    pub(crate) fn restore_state(
-        &self,
-        tips: &[account_backup::Tip],
-        labels: &[account_backup::Label],
-    ) -> Result<(), String> {
+    /// Puts a backup's state in this account, freshly restored. The transactions of its
+    /// sub-accounts are: bwk keeps the silent payment ones to itself, its scan finds them.
+    pub(crate) fn restore_state(&self, state: &RestoredState) -> Result<(), String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         for scanner in inner.account.scanners() {
-            account_backup::restore_scanner_tip(scanner, tips)?;
+            account_backup::restore_scanner_tip(scanner, &state.tips)?;
+            backup_state::restore_transactions(scanner, &state.transactions)?;
         }
-        account_backup::restore_labels(labels, |kind, id, text| self.set_label(kind, id, text))
+        account_backup::restore_labels(&state.labels, |kind, id, text| {
+            self.set_label(kind, id, text)
+        })
     }
 }
 

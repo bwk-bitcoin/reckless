@@ -1840,16 +1840,16 @@ settings-plugin-state-read-failed-text => "Plugin controls are unavailable until
 
 # Account backup and restore
 settings-backup => "Backup"
-settings-backup-text-sp => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys."
-settings-backup-text-multikey => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
+settings-backup-text-sp => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes, labels, transactions and signing devices. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys."
+settings-backup-text-multikey => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes, labels, transactions, saved PSBTs and signing devices. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
 btn-backup-account => "Backup Account"
 btn-save-backup => "Save Backup"
 btn-choose-file => "Choose File…"
 btn-read-backup => "Read Backup"
 btn-restore-account => "Restore Account"
 backup-title => "Backup Account"
-backup-text-sp => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
-backup-text-multikey => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup."
+backup-text-sp => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes, labels, transactions and signing devices, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
+backup-text-multikey => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes, labels, transactions, saved PSBTs and signing devices. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup."
 backup-encrypting => "Encrypting the backup"
 backup-encrypting-sub => "This takes a moment."
 backup-save-title => "Save Account Backup"
@@ -1867,6 +1867,9 @@ backup-kind-taproot => "Taproot"
 backup-includes-tip => "%1 addresses handed out: %2 receive, %3 change"
 backup-includes-scan-start => "Scanning starts at block %1"
 backup-includes-labels => "Labels: %1"
+backup-includes-transactions => "Transactions: %1"
+backup-includes-psbts => "PSBTs: %1"
+backup-includes-devices => "Signing devices: %1"
 backup-requires-key => "The account's signing key, in Keys: the backup holds no secret"
 backup-requires-keys => "The signing keys %1, in Keys: the backup holds no secret"
 backup-requires-sp-key => "The account's signing key, in Keys, to spend: the backup holds the scan key, not the spending key"
@@ -1874,7 +1877,6 @@ backup-requires-sp-keys => "The signing keys %1, in Keys, to spend: the backup h
 backup-requires-sp-scan => "Its coins and history are found again by scanning from block %1"
 backup-requires-scan => "Its coins and history are found again from the blockchain"
 backup-requires-servers => "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings."
-backup-warning-saved-psbts => "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again."
 restore-title => "Restore Account"
 restore-file-text => "Choose the account's backup file: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not."
 restore-file-field => "Backup:"
@@ -2077,14 +2079,8 @@ flow-verify-shown-title => "Compare the Address"
 
 flow-verify-shown-body => "%1 shows an address on its screen. Is it this one?"
 
-backup-warning-devices
-=> "The signing devices the backup lists are not restored: connect them again to sign.";;
-
 backup-warning-registrations
 => "The proofs that a device registered the descriptor are not restored: register it on the device again.";;
-
-backup-warning-transactions
-=> "The transactions the backup holds are not restored: the history is found again by scanning.";;
 
 backup-warning-psbts
 => "The PSBTs the backup holds are not restored: a transaction being signed is prepared again.";;
@@ -2106,3 +2102,9 @@ musig-restore-settings-failed
 
 musig-restore-backend-unsaved
 => "The account's blockchain backend could not be saved: it uses Electrum. Pick the backend in the account's Settings.";;
+
+backup-warning-musig-restarted
+=> "A PSBT still being signed with MuSig2 starts over once restored: each of its signers signs it again.";;
+
+musig-restore-psbts-left
+=> "PSBTs of the backup this account could not take: %1. Import or prepare them again.";;

@@ -37,8 +37,9 @@ use crate::{
         broadcast_via_electrum, convert_notification, parse_outpoint, rust_txs,
         NotificationReceiver, Poll, PsbtResult, TemplateError,
     },
-    account_backup,
+    account_backup::{self, AccountState, RestoredState},
     account_storage::{AccountStorage, Factory},
+    backup_state::{self, BackupPsbt},
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
     ffi::{
@@ -2243,9 +2244,8 @@ impl MusigAccount {
         account_backup::backup_result(self.encrypted_backup(&backend))
     }
 
-    /// The config, the indexes the account handed out and every label, RAM edits
-    /// included. The saved PSBTs stay out: restoring them could not bring back the
-    /// nonces their signers already used.
+    /// The config, the indexes the account handed out, every label, RAM edits included, its
+    /// transactions and its saved PSBTs.
     fn encrypted_backup(&self, backend: &BackupBackend) -> Result<(Vec<u8>, Vec<String>), String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let labels = self.labels();
@@ -2253,17 +2253,19 @@ impl MusigAccount {
             return Err(labels.error);
         }
         let (first_coin, last_height) = self.chain_heights();
-        account_backup::backup(
-            &inner.config,
-            backend,
-            Some(account_backup::multikey_birth_block(
+        let scanner = inner.account.scanner();
+        let state = AccountState {
+            first_block: Some(account_backup::multikey_birth_block(
                 &inner.config,
                 first_coin,
             )),
             last_height,
-            vec![account_backup::scanner_tip(inner.account.scanner())],
-            account_backup::labels_of(labels.labels),
-        )
+            tips: vec![account_backup::scanner_tip(scanner)],
+            labels: account_backup::labels_of(labels.labels),
+            transactions: backup_state::scanner_transactions(scanner),
+            psbts: self.saved_store()?.records().to_vec(),
+        };
+        account_backup::backup(&inner.config, backend, state)
     }
 
     /// The height of the account's first coin, and the one it is synced to: from its
@@ -2291,15 +2293,38 @@ impl MusigAccount {
         (first_coin, tip)
     }
 
-    /// Puts a backup's indexes and labels in this account, freshly restored.
-    pub(crate) fn restore_state(
-        &self,
-        tips: &[account_backup::Tip],
-        labels: &[account_backup::Label],
-    ) -> Result<(), String> {
+    /// Puts a backup's state in this account, freshly restored. Returns how many of its PSBTs
+    /// are not saved: one the account cannot sign keeps no account from being restored.
+    pub(crate) fn restore_state(&self, state: &RestoredState) -> Result<u32, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
-        account_backup::restore_scanner_tip(inner.account.scanner(), tips)?;
-        account_backup::restore_labels(labels, |kind, id, text| self.set_label(kind, id, text))
+        let scanner = inner.account.scanner();
+        account_backup::restore_scanner_tip(scanner, &state.tips)?;
+        backup_state::restore_transactions(scanner, &state.transactions)?;
+        account_backup::restore_labels(&state.labels, |kind, id, text| {
+            self.set_label(kind, id, text)
+        })?;
+        let mut refused = 0;
+        for psbt in &state.psbts {
+            if let Err(e) = self.restore_psbt(psbt) {
+                log::warn!("restore: a PSBT is not saved: {e}");
+                refused += 1;
+            }
+        }
+        Ok(refused)
+    }
+
+    fn restore_psbt(&self, psbt: &BackupPsbt) -> Result<(), String> {
+        match psbt {
+            BackupPsbt::Saved(record) => self.saved_store()?.restore((**record).clone()),
+            BackupPsbt::Foreign(bytes) => {
+                let imported = self.imported_psbt(bytes)?;
+                if imported.save_error.is_empty() {
+                    Ok(())
+                } else {
+                    Err(imported.save_error)
+                }
+            }
+        }
     }
 }
 
@@ -2743,7 +2768,7 @@ pub(crate) fn decode_psbt(psbt_v2_hex: &str) -> Result<bitcoin::Psbt, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{str::FromStr, sync::Mutex};
+    use std::{collections::BTreeSet, str::FromStr, sync::Mutex};
 
     use bitcoin::{
         absolute::LockTime,
@@ -2754,15 +2779,16 @@ mod tests {
         secp256k1::{Message, Secp256k1},
         sighash::{EcdsaSighashType, SighashCache},
         transaction::Version,
-        Amount, OutPoint, Psbt, PublicKey, Transaction, TxIn, TxOut, Txid,
+        Amount, OutPoint, Psbt, PublicKey, ScriptBuf, Transaction, TxIn, TxOut, Txid,
     };
     use bwk::{
-        bwk_descriptor::descriptor::Descriptor, bwk_sign::hot_signer::HotSigner,
-        bwk_tx::bwk_psbt::PsbtV2,
+        bwk_coin::CoinStatus, bwk_descriptor::descriptor::Descriptor,
+        bwk_sign::hot_signer::HotSigner, bwk_tx::bwk_psbt::PsbtV2,
     };
     use temp_dir::TempDir;
 
     use crate::{
+        account_backup::RestoredState,
         config::Config,
         ffi::{
             ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigSpendLeaf, Network,
@@ -3421,6 +3447,51 @@ mod tests {
 
     /// A change index the backend reports used, past the scanner's look-ahead of 20.
     const CHAIN_USED_CHANGE: u32 = 60;
+
+    #[test]
+    fn a_restored_transaction_gives_its_coins_when_it_is_the_account_s() {
+        let (_directory, account) = chain_account();
+        let paying = |script_pubkey: ScriptBuf, previous_output: OutPoint| Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output,
+                ..TxIn::default()
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(60_000),
+                script_pubkey,
+            }],
+        };
+        let script = {
+            let scanner = account.inner.as_ref().expect("account").account.scanner();
+            scanner.recv_at(3).script_pubkey()
+        };
+        let elsewhere = ScriptBuf::new_op_return([1]);
+        let funding = paying(script, OutPoint::new(Txid::from_byte_array([1; 32]), 0));
+        let spend = paying(elsewhere.clone(), OutPoint::new(funding.compute_txid(), 0));
+        let foreign = paying(elsewhere, OutPoint::new(Txid::from_byte_array([2; 32]), 0));
+        let state = RestoredState {
+            transactions: vec![spend.clone(), foreign.clone(), funding.clone()],
+            ..RestoredState::default()
+        };
+        assert_eq!(account.restore_state(&state), Ok(0), "no PSBT is left");
+        let scanner = account.inner.as_ref().expect("account").account.scanner();
+        let known: BTreeSet<_> = scanner.tx_history().iter().map(|tx| tx.txid()).collect();
+        assert_eq!(
+            known,
+            BTreeSet::from([funding.compute_txid(), spend.compute_txid()]),
+            "the transactions paying the account and spending its coins, no other"
+        );
+        assert_eq!(account.coins().len(), 1, "its coin");
+        assert!(
+            scanner
+                .coins()
+                .values()
+                .all(|coin| coin.status() == CoinStatus::Spent),
+            "spent, whatever the order of the transactions"
+        );
+    }
 
     #[test]
     fn chain_view_adopts_change_past_the_scanner_look_ahead() {

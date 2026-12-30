@@ -6,7 +6,7 @@ use std::{
 };
 
 use bitcoin::{consensus::encode::deserialize_hex, Psbt, Transaction, Txid};
-use bwk::bwk_electrum::tx_store::TxEntry;
+use bwk::{bwk_electrum::tx_store::TxEntry, bwk_tx::bwk_psbt::PsbtV2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
         MusigSpendLeaf, SavedPsbtAttempt, SavedPsbtEntry, SavedPsbtInput, SavedPsbtMutation,
         SavedPsbtRecord, TransactionTemplate,
     },
-    keys::musig_sessions::attempt_id,
+    keys::musig_sessions::{attempt_id, start_over},
     musig::decode_psbt,
 };
 
@@ -205,6 +205,21 @@ impl SavedPsbtStore {
         Ok(self.saved(id))
     }
 
+    /// Adds `record`, one a backup holds, under its own id.
+    pub(crate) fn restore(&mut self, record: SavedPsbtRecord) -> Result<(), String> {
+        if record.id.is_empty() || self.get(&record.id).is_ok() {
+            return Err("empty or duplicate saved PSBT id".into());
+        }
+        validate_record(&record)?;
+        self.records.push(record);
+        let error = self.persist();
+        if error.is_empty() {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
     fn saved(&mut self, record_id: String) -> SavedPsbtMutation {
         SavedPsbtMutation {
             is_ok: true,
@@ -366,6 +381,34 @@ impl SavedPsbtStore {
         self.persist();
         Ok(())
     }
+}
+
+/// `record` with its MuSig2 round started over, the earlier attempts gone with their nonces:
+/// a finalized one, which no one signs any more, keeps its PSBT as it is.
+pub(crate) fn restarted(record: &SavedPsbtRecord) -> Result<SavedPsbtRecord, String> {
+    let mut next = SavedPsbtRecord {
+        archived_attempts: Vec::new(),
+        reset_pending: false,
+        ..record.clone()
+    };
+    if record.finalized_tx_hex.is_empty() {
+        let mut original = decode_psbt(&record.original_psbt_v2_hex)?;
+        let mut current = decode_psbt(&record.current_psbt_v2_hex)?;
+        start_over(&mut [&mut original, &mut current])?;
+        next.attempt_id = 0;
+        next.original_psbt_v2_hex = encode_psbt(original)?;
+        next.baseline_psbt_v2_hex = next.original_psbt_v2_hex.clone();
+        next.current_psbt_v2_hex = encode_psbt(current)?;
+    }
+    validate_record(&next)?;
+    Ok(next)
+}
+
+fn encode_psbt(psbt: Psbt) -> Result<String, String> {
+    PsbtV2::from_bitcoin_psbt(psbt)
+        .and_then(|psbt| psbt.serialize())
+        .map(hex::encode)
+        .map_err(|e| format!("{e:?}"))
 }
 
 fn timestamp() -> Result<u64, String> {
@@ -574,7 +617,8 @@ mod tests {
         bwk_electrum::tx_store::{Inclusion, TxEntry},
         bwk_tx::bwk_psbt::{
             musig::{
-                set_musig_input_partial_sig, set_musig_input_pub_nonce, MusigPartialSig,
+                musig_input_partial_sigs, musig_input_pub_nonces, set_musig_input_partial_sig,
+                set_musig_input_participants, set_musig_input_pub_nonce, MusigPartialSig,
                 MusigPubNonce,
             },
             PsbtV2,
@@ -584,8 +628,9 @@ mod tests {
 
     use crate::{
         ffi::{MusigSpendLeaf, Output, TransactionTemplate},
+        keys::musig_sessions::attempt_id,
         musig::decode_psbt,
-        saved_psbt::{apply_chain_state, frozen_entry, validate_record, SavedPsbtStore},
+        saved_psbt::{apply_chain_state, frozen_entry, restarted, validate_record, SavedPsbtStore},
         state_crypt,
     };
 
@@ -702,6 +747,78 @@ mod tests {
             vec![marker; 32],
         );
         v2(&psbt)
+    }
+
+    #[test]
+    fn a_restarted_record_keeps_no_musig_round_and_a_finalized_one_its_psbt() {
+        let tmp = TempDir::new().expect("temporary state directory");
+        let (template, spend, mut psbt) = fixture();
+        let key = PublicKey::from_secret_key(
+            &Secp256k1::new(),
+            &SecretKey::from_slice(&[1; 32]).expect("test key"),
+        );
+        set_musig_input_participants(&mut psbt.inputs[0], key, &[key]);
+        let mut store = SavedPsbtStore::load(tmp.path().join("saved_psbts.json"));
+        let id = store
+            .create(template, spend, v2(&psbt))
+            .expect("saved record")
+            .record_id;
+        store
+            .reset(&id, |_, _| Ok(next_attempt(&psbt, 2)))
+            .expect("second attempt");
+        let mut signing =
+            decode_psbt(&signing_progress(&psbt, 1)).expect("a round with a nonce and a share");
+        signing.proprietary = decode_psbt(&next_attempt(&psbt, 2))
+            .expect("the second attempt")
+            .proprietary;
+        store.update(&id, &v2(&signing)).expect("signing progress");
+        store.label(&id, "rent".into()).expect("label");
+
+        let record = store.get(&id).expect("record").clone();
+        let restarted = restarted(&record).expect("restart");
+        let current = decode_psbt(&restarted.current_psbt_v2_hex).expect("restarted PSBT");
+        let input = &current.inputs[0];
+        assert!(
+            musig_input_pub_nonces(input).expect("nonces").is_empty()
+                && musig_input_partial_sigs(input).expect("shares").is_empty(),
+            "no nonce and no partial signature is left"
+        );
+        assert!(
+            input.unknown.keys().any(|key| key.type_value == 0xfa),
+            "its other fields stay"
+        );
+        assert_ne!(
+            attempt_id(&current.proprietary).expect("attempt id"),
+            attempt_id(&signing.proprietary).expect("attempt id"),
+            "a fresh attempt: no session taken before is its own"
+        );
+        assert!(
+            restarted.archived_attempts.is_empty() && restarted.attempt_id == 0,
+            "the earlier attempts are gone"
+        );
+        assert_eq!(
+            (&restarted.id, restarted.label.as_str()),
+            (&id, "rent"),
+            "the same record"
+        );
+        let mut other = SavedPsbtStore::load(tmp.path().join("restored.json"));
+        other.restore(restarted.clone()).expect("restored record");
+        assert!(
+            other.restore(restarted).is_err(),
+            "a record is restored once"
+        );
+
+        let tx = signing.clone().extract_tx_unchecked_fee_rate();
+        store
+            .finalized(&v2(&signing), &v2(&signing), &serialize_hex(&tx))
+            .expect("finalize");
+        let finalized = store.get(&id).expect("record").clone();
+        let kept = crate::saved_psbt::restarted(&finalized).expect("a finalized record");
+        assert_eq!(
+            (&kept.current_psbt_v2_hex, &kept.finalized_tx_hex),
+            (&finalized.current_psbt_v2_hex, &finalized.finalized_tx_hex),
+            "a finalized record keeps its PSBT and transaction"
+        );
     }
 
     #[test]

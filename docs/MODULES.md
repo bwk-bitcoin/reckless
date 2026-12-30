@@ -1532,7 +1532,8 @@ account's `account::ServiceContext`, which the account controller owns:
 | `IAccountBackend`, a restore target | `reckless.restoreBackend` | module id | none: the blockchain backend the next `restore()` saves, empty for Electrum; also sent as a `valueEvent()` of that name before `backupInspected()`, with the backup's backend `{moduleId, pluginId, name, endpoints}`, null for Electrum |
 
 A restore target also sends `reckless.restoredAccount` as a `valueEvent()` before
-`restored()`: `{account, backendSaved}`.
+`restored()`: `{account, backendSaved, psbtsLeft}`, `psbtsLeft` counting the backup's PSBTs
+the account did not take.
 
 `finalize()` returns no reason: a built-in provider whose `finalize()` builds nothing logs why
 and reports it as `error()` with request id 0, during the call. The kinds' names are
@@ -1812,6 +1813,9 @@ payments. The document holds:
 | Height synced to         | `last_height` of the first account: the SP scan's, the blockchain backend plugin's tip, or the tip of the headers validated from its Electrum server; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Key names                | `keys` of the first account: `{fingerprint: {key, alias}}` for each of its keys Keys has a name for |
+| Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
+| Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
+| Signing devices          | `signers`: the devices of each of the account's keys; with the registrations of its descriptors in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
@@ -1819,9 +1823,11 @@ and leave out, as `BackupInfo` says:
 
 - the signing keys: they stay in Keys, which the restored account needs (`requirements`
   names their fingerprints);
-- coins and history: the restored account finds them again by scanning;
-- a Multikey account's saved PSBTs and signing sessions (`warnings`): restoring them could
-  bring back a signing round whose nonces a signer already used.
+- coins: the restored account finds them again by scanning;
+- signing sessions (`warnings`): restoring one could bring back a round whose nonces a
+  signer already used. A PSBT still to sign with MuSig2 starts over, at the backup and at the
+  restore: its nonces, partial signatures and earlier attempts are removed, its other
+  signatures stay.
 
 A backend's endpoint is written only when its plugin declares it fit for a backup (`backup` in
 its `IBackendSettings::endpointInfo()`) and its URL is an absolute path or holds neither
@@ -1831,7 +1837,15 @@ its `IBackendSettings::endpointInfo()`) and its URL is an absolute path or holds
 A restore names the account's keys as the backup's aliases do: a key in Keys is renamed,
 unless another key has that name; the name of one not in Keys is kept (a removed key's record,
 which makes no key), shown by the account and offered when that key is added. No key is
-created, and a name that cannot be set keeps no account from being restored.
+created, and a name that cannot be set keeps no account from being restored. The keys take the
+backup's devices, and its registrations of the account's descriptors, the same way: what Keys
+already has stays.
+
+The confirmed transactions that pay the account or spend its coins are put in its Electrum
+scanners, unconfirmed until the server proves them. An unconfirmed one is not: it may have been
+replaced since, and would mark its inputs spent. bwk gives no access to the store of an SP
+account's silent payment transactions: its scan finds them again. A saved PSBT the account
+cannot take is counted (`psbtsLeft`) and keeps no account from being restored.
 
 A restore never waits for the blockchain backend (`musig::RestoreBackend`, under the review):
 
@@ -1848,8 +1862,10 @@ A restore reads, from the file's contents and in this order: BIP138(BIP139),
 BIP138(descriptor), a plain BIP139 document, a plain descriptor, and restores what each
 carries: a descriptor alone restores the account scanning from the network's default start,
 on the servers the network's last account used; a BIP139 document from another wallet keeps
-the BIP329 labels Reckless has (`addr`, `output`, `tx`), and the review warns of what it
-holds that is not restored: signing devices, proofs of registration, transactions, PSBTs. A
+the BIP329 labels Reckless has (`addr`, `output`, `tx`), its confirmed transactions, its
+signing devices and, for a Multikey account, its PSBTs, imported as from a file. The review
+warns of what it holds that is not restored: proofs of registration, which only hold for the
+wallet name they were registered under and BIP139 does not record, and an SP account's PSBTs. A
 document needs the fields BIP139 makes mandatory and the version `BIP139-1`; an account of
 type `multi_bip380` or `bip388`, or the networks `testnet4` and `mutinynet`, are
 `Unsupported`. Anything else is refused as `Unknown`,
@@ -1859,7 +1875,7 @@ the error naming the formats read. An encrypted backup none of the keys given op
 `UnsupportedContent`, a descriptor no Reckless account takes `InvalidDescriptor`; another
 kind of account or a network Reckless has not `Unsupported`. A restore never replaces an
 account: one of the same name refuses it (`Exists`). It creates the account as account
-creation does, then puts the indexes and labels in it; when that fails, the account it created
+creation does, then puts the indexes, transactions, labels and PSBTs in it; when that fails, the account it created
 is removed, so nothing partial is listed. A backup records the scan start bwk persisted for
 the account (`Account::scan_start()`), and a restored SP account scans from it: the config's
 `scan_start` seeds its fresh store.
