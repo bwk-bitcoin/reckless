@@ -34,9 +34,14 @@ constexpr auto SERVICE_KINDS = static_cast<std::size_t>(backend::ServiceKind::Se
 // data and every request answers error().
 struct Unsupported {};
 
-// Where one assembled service comes from: a provider module, or explicitly no provider.
-// Left unset (std::monostate), the assembly is refused.
-using ServiceSource = std::variant<std::monostate, Unsupported, IModule *>;
+// A provider module that may not supply the service: Unsupported stands in for it then.
+struct IfSupplied {
+    IModule *provider = nullptr;
+};
+
+// Where one assembled service comes from: a provider module, one that may not supply it, or
+// explicitly no provider. Left unset (std::monostate), the assembly is refused.
+using ServiceSource = std::variant<std::monostate, Unsupported, IfSupplied, IModule *>;
 
 // The services one account UI uses, each from its own source. Every provider is asked for
 // this account on this network.

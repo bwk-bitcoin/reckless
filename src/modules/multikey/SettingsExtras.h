@@ -26,7 +26,7 @@ class Column;
 
 namespace musig {
 
-// What a shared wallet's Settings shows below its Electrum server: its blockchain backend,
+// What a shared wallet's Settings shows below its servers: its blockchain backend,
 // with a rescan from a height while a plugin supplies it, its policy, with Register
 // Descriptor under it, and its descriptor, each key named by its alias.
 class SettingsExtras : public QWidget {

@@ -186,6 +186,8 @@ protected:
     auto supplyService(host::ServiceAssembly &assembly, backend::ServiceKind kind,
                        const host::ServiceSource &source,
                        const std::optional<backend::AccountWatch> &watch) -> QString;
+    // The host's own implementation of `kind`.
+    static void supplyUnsupported(host::ServiceAssembly &assembly, backend::ServiceKind kind);
 
 private:
     struct TabEntry {

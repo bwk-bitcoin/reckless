@@ -764,6 +764,15 @@ auto backendChoices(const musig::SettingsExtras *extras) -> QStringList {
     return choices;
 }
 
+// The ids of the servers Settings shows.
+auto shownServers(MusigAccountWidget *widget) -> QStringList {
+    QStringList ids;
+    for (const auto &endpoint : widget->shell()->services().settings->settings().endpoints) {
+        ids.append(endpoint.id);
+    }
+    return ids;
+}
+
 // The shell's blockchain, once assembled.
 auto assembledBlockchain(MusigAccountWidget *widget) -> backend::IBlockchain * {
     return widget->shell()->services().blockchain;
@@ -778,7 +787,7 @@ auto unsupportedBlockchain(MusigAccountWidget *widget) -> bool {
 }
 
 // Settings shows the chosen backend `CHAIN_MODULE` as missing, by its id, and the account
-// opens no funds panel.
+// opens no funds panel. No server shows: Electrum's is not the one it syncs from.
 void requireMissingBackend(MusigAccountWidget *widget, const char *message) {
     auto *extras = backendExtras(widget);
     require(widget->controller()->blockchainBackendMissing() && unsupportedBlockchain(widget) &&
@@ -791,7 +800,7 @@ void requireMissingBackend(MusigAccountWidget *widget, const char *message) {
                 extras->m_backend_error->text() == TR("musig-backend-missing").arg(CHAIN_MODULE) &&
                 extras->m_backend_picker->currentData().toString() == CHAIN_MODULE &&
                 backendChoices(extras) == QStringList({QString(), CHAIN_MODULE}) &&
-                extras->m_rescan->isHidden(),
+                extras->m_rescan->isHidden() && shownServers(widget).isEmpty(),
             message);
 }
 
@@ -828,6 +837,8 @@ void requireChainBackend(MusigAccountWidget *widget, IModule *chain, int watches
                 !widget->controller()->blockchainBackendMissing() &&
                 backendExtras(widget)->m_backend_error->isHidden(),
             "the blockchain alone comes from the chain plugin");
+    require(shownServers(widget).isEmpty(),
+            "a backend supplying no settings shows no server, Electrum's neither");
 }
 
 auto savedBackend() -> QString {
@@ -1516,6 +1527,14 @@ void blockchainBackendSmoke() {
     require(savedBackend() == CHAIN_MODULE, "the plugin choice is saved");
     createdAccountBirthday(window, multikeyModule, chain, widget, 3);
     restoredAccountBirthday(window, multikeyModule, chain, widget, 4);
+
+    chooseBackend(widget, QString());
+    require(shownServers(widget) == QStringList{QStringLiteral("electrum")},
+            "Electrum chosen, Settings shows its server");
+    chain->setProperty("fixtureSettings", true);
+    chooseBackend(widget, CHAIN_MODULE);
+    require(shownServers(widget) == QStringList{CHAIN},
+            "Settings shows the chosen backend's own endpoint, not Electrum's");
 
     require(registry->setEnabled(CHAIN, false), "the chain plugin disable is admitted");
     waitFor(

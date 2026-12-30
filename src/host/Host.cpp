@@ -94,6 +94,17 @@ auto implementsKind(backend::IService *service, backend::ServiceKind kind) -> bo
     return false;
 }
 
+// The module `source` asks, none for an unset or unsupported one.
+auto sourceModule(const host::ServiceSource &source) -> std::optional<IModule *> {
+    if (const auto *optional = std::get_if<host::IfSupplied>(&source)) {
+        return optional->provider;
+    }
+    if (auto *const *module = std::get_if<IModule *>(&source)) {
+        return *module;
+    }
+    return std::nullopt;
+}
+
 class HostI18nImpl final : public HostI18n {
 public:
     auto registerPluginTranslations(const QString &plugin_id, const QString &dir) -> bool override {
@@ -805,9 +816,9 @@ auto HostImpl::assembleServices(const host::AssemblyRequest &request) -> host::A
     }
     auto *registry = AppController::get()->pluginRegistry();
     for (const auto &[kind, source] : sources) {
-        auto *const *module = std::get_if<IModule *>(&source);
-        if (module != nullptr && (registry == nullptr || !registry->caller(*module).has_value() ||
-                                  m_closing_callers.contains(*module))) {
+        auto module = sourceModule(source);
+        if (module.has_value() && (registry == nullptr || !registry->caller(*module).has_value() ||
+                                   m_closing_callers.contains(*module))) {
             return {.error = QStringLiteral("The %1 provider stopped during assembly")
                                  .arg(serviceName(kind))};
         }
@@ -822,12 +833,12 @@ auto HostImpl::supplyService(host::ServiceAssembly &assembly, backend::ServiceKi
     if (std::holds_alternative<std::monostate>(source)) {
         return QStringLiteral("No source was chosen for the %1 service").arg(name);
     }
-    if (std::holds_alternative<host::Unsupported>(source)) {
-        assembly.supply(kind, {.service = host::unsupportedService(kind, assembly.account(),
-                                                                   assembly.network(), &assembly)});
+    auto provided = sourceModule(source);
+    if (!provided.has_value()) {
+        supplyUnsupported(assembly, kind);
         return {};
     }
-    auto *module = std::get<IModule *>(source);
+    auto *module = *provided;
     auto *registry = AppController::get()->pluginRegistry();
     auto known = registry == nullptr ? std::nullopt : registry->caller(module);
     if (!known.has_value() || m_closing_callers.contains(module)) {
@@ -840,6 +851,10 @@ auto HostImpl::supplyService(host::ServiceAssembly &assembly, backend::ServiceKi
     enterFrame(module);
     auto frame = qScopeGuard([this, module] { leaveFrame(module); });
     auto *service = provider->service(assembly.account(), assembly.network(), kind, watch);
+    if (service == nullptr && std::holds_alternative<host::IfSupplied>(source)) {
+        supplyUnsupported(assembly, kind);
+        return {};
+    }
     if (service == nullptr) {
         return QStringLiteral("Module %1 supplies no %2 service for this account")
             .arg(known->moduleId, name);
@@ -859,6 +874,11 @@ auto HostImpl::supplyService(host::ServiceAssembly &assembly, backend::ServiceKi
         }
     }
     return {};
+}
+
+void HostImpl::supplyUnsupported(host::ServiceAssembly &assembly, backend::ServiceKind kind) {
+    assembly.supply(kind, {.service = host::unsupportedService(kind, assembly.account(),
+                                                               assembly.network(), &assembly)});
 }
 
 auto HostImpl::servicesReleased(IModule *module) const -> bool {

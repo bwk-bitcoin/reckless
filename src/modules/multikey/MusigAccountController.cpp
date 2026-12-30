@@ -191,9 +191,12 @@ auto MusigAccountController::serviceRequest() -> host::AssemblyRequest {
     auto watch = accountWatch();
     if (chain == nullptr || !watch.has_value()) {
         request.blockchain = host::Unsupported{};
+        request.settings = host::Unsupported{};
         return request;
     }
     request.blockchain = chain;
+    // Settings shows the endpoints of the backend chosen, never Electrum's.
+    request.settings = host::IfSupplied{chain};
     request.watch = watch;
     return request;
 }

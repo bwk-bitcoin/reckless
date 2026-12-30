@@ -1,6 +1,7 @@
 // An account service provider built against the published SDK only. Built twice:
 // services.full supplies every service, services.chain (RECKLESS_SERVICE_CHAIN_FIXTURE)
-// only the blockchain and labels, and deletes a service it is handed back only a while
+// only the blockchain and labels, its settings too once a test sets its fixtureSettings
+// property, and deletes a service it is handed back only a while
 // later. Every getter answers this plugin's id so a consumer
 // can tell which provider served it. Payloads are heap copies: they outlive no unload.
 // The module records the last AccountWatch it was given in its properties, and its
@@ -52,11 +53,13 @@ auto refusal() -> QString {
     return pluginId() + QString::fromLatin1(" refuses this request");
 }
 
-auto supplies(backend::ServiceKind kind) -> bool {
+auto supplies(backend::ServiceKind kind, bool settings) -> bool {
 #ifdef RECKLESS_SERVICE_CHAIN_FIXTURE
-    return kind == backend::ServiceKind::Blockchain || kind == backend::ServiceKind::Labels;
+    return kind == backend::ServiceKind::Blockchain || kind == backend::ServiceKind::Labels ||
+           (settings && kind == backend::ServiceKind::Settings);
 #else
     Q_UNUSED(kind);
+    Q_UNUSED(settings);
     return true;
 #endif
 }
@@ -403,7 +406,7 @@ public:
                                backend::ServiceKind kind,
                                const std::optional<backend::AccountWatch> &watch)
         -> backend::IService * override {
-        if (!supplies(kind)) {
+        if (!supplies(kind, property("fixtureSettings").toBool())) {
             return nullptr;
         }
         if (watch.has_value()) {

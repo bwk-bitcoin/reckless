@@ -1389,15 +1389,16 @@ The host assembles the services of one account UI with `HostImpl::assembleServic
 request names the account, its network and, for each of the five services, its source: a
 provider module, or `host::Unsupported`, the host's explicit implementation whose getters
 answer empty data (the account id and network for identity) and whose requests answer
-`error()`. Sources are independent: the account from its own module, the blockchain from
+`error()`, or `host::IfSupplied`, a provider module the unsupported implementation stands in
+for when it supplies no service of that kind. Sources are independent: the account from its own module, the blockchain from
 another plugin, the settings from a built-in module. The request's optional `watch` is
 handed to the blockchain provider only; every other provider is asked with none.
 
 Assembly is all or nothing. It is refused, handing back every service already obtained, when a
 source is not an active module or is stopping, does not implement the facet, supplies no
 service of that kind or one of another interface version, or when the account service reports
-another account id or network. A missing provider is never replaced, neither by another one
-nor by the unsupported implementation.
+another account id or network. A missing provider is never replaced by another one, nor by
+the unsupported implementation unless the request says `host::IfSupplied`.
 
 The result attributes each service to its supplier: `supplier(kind)` gives the plugin id,
 module id, external flag and library hash the registry holds, empty for the unsupported
@@ -1594,7 +1595,9 @@ name.
 
 - The choice is saved in the account's config as `blockchain_backend`, the module's `meta()`
   id; absent means Electrum.
-- With a plugin chosen, every service but the blockchain still comes from Multikey; the
+- With a plugin chosen, the settings come from that module too, so Settings shows its
+  endpoints and no Electrum server: a module that supplies no settings shows none. The
+  account, transaction and labels services still come from Multikey; the
   blockchain comes from that module, its `AccountWatch` holding the account's descriptor
   (checksummed, multipath) and its `birthdayTime` when the account records one. A Multikey
   account created from now on records its creation time, in unix seconds, as
@@ -1611,7 +1614,7 @@ name.
 - Changing the choice saves it, then the controller releases the shell and assembles again
   over the new backend, the old services handed back.
 - A chosen module no enabled plugin supplies leaves the blockchain the host's unsupported
-  implementation, never Electrum: the account opens on Settings, which names the module
+  implementation, never Electrum, and Settings without a server: the account opens on Settings, which names the module
   id, and opens no funds panel. Once a plugin supplying it is enabled, or it is disabled
   while in use, the services are assembled again.
 
@@ -1658,7 +1661,7 @@ With a plugin chosen, the account syncs from that plugin's blockchain alone:
   probes it as at load. The status bar shows the plugin's first `Connection` (name and
   state, its error as tooltip, toggled from the plugin itself), the plugin's name when it
   reports none, and that it is not installed when it is missing. The Electrum endpoint
-  stays in Settings, saved for when Electrum is chosen again.
+  stays saved, back in Settings when Electrum is chosen again.
 - The labels stay Multikey's `ILabels`.
 - `spend_leaves()`, adoption, export and `import_psbt()` resolve the spend paths of the
   reported coins and restrict a PSBT to one through bwk's `spend_leaves_for()` and
