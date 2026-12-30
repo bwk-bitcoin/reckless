@@ -8,8 +8,9 @@ lint_base_commit := "401356d"
 # Build Linux
 build: (_nix-build "linux")
 
-# Build all targets (Linux + Windows + macOS)
-build-all: build build-win build-apple
+# Build the release assets of all targets (Linux + Windows + macOS) into release_assets/
+build-all: (_nix-cache "linux") (_nix-cache "windows") (_nix-cache "aarch64-apple-darwin") (_nix-cache "x86_64-apple-darwin")
+    ./contrib/release/release.sh
 
 # Build Windows (MinGW cross-compilation)
 build-win: (_nix-build "windows")
@@ -23,10 +24,12 @@ build-apple-arm: (_nix-build "aarch64-apple-darwin")
 # Build macOS x86_64 only
 build-apple-x86: (_nix-build "x86_64-apple-darwin")
 
-# Build a target, its Qt and Rust dependencies rooted in .cache/nix against `nix store gc`
-_nix-build target:
+# Build the Qt and Rust dependencies of a target, rooted in .cache/nix against `nix store gc`
+_nix-cache target:
     mkdir -p .cache/nix
     {{nix}} {{nix_flags}} build .#{{target}}-cache --out-link .cache/nix/{{target}}
+
+_nix-build target: (_nix-cache target)
     {{nix}} {{nix_flags}} build .#{{target}}
 
 # Fetch and build qontrol into lib/qontrol

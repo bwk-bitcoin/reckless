@@ -35,6 +35,7 @@ mkdir "$RELEASE_DIR" "$BUILD_DIR"
 
 "${NIX[@]}" build .#release --out-link "$BUILD_DIR/nix"
 NIX_BUILD_DIR="$BUILD_DIR/nix"
+LICENSE="$PWD/LICENSE"
 README="$PWD/README.md"
 
 cd "$BUILD_DIR"
@@ -43,7 +44,7 @@ cd "$BUILD_DIR"
 LINUX_DIR="$PREFIX-x86_64-linux-gnu"
 mkdir "$LINUX_DIR"
 install -m 755 "$NIX_BUILD_DIR/linux/bin/reckless" "$LINUX_DIR"
-install -m 644 "$README" "$LINUX_DIR"
+install -m 644 "$LICENSE" "$README" "$LINUX_DIR"
 tar --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --sort=name \
     -cf - "$LINUX_DIR" | gzip -n > "$RELEASE_DIR/$LINUX_DIR.tar.gz"
 
@@ -55,6 +56,7 @@ sed -e "s/VERSION_PLACEHOLDER/$VERSION/" \
     "$CONTRIB/debian/control" > "$DEB_DIR/DEBIAN/control"
 install -m 755 "$NIX_BUILD_DIR/linux/bin/reckless" "$DEB_DIR/usr/bin"
 cp -r "$NIX_BUILD_DIR/linux/share" "$DEB_DIR/usr/share"
+install -D -m 644 "$LICENSE" "$DEB_DIR/usr/share/doc/reckless/copyright"
 chmod -R u=rwX,go=rX "$DEB_DIR"
 dpkg-deb -Zxz --build --root-owner-group "$DEB_DIR" "$RELEASE_DIR/$DEB_DIR.deb"
 

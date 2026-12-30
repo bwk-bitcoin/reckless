@@ -865,6 +865,7 @@ TOOLCHAIN
         inherit pkgs version;
         exe = "${windows}/bin/reckless.exe";
         icon = ./src/resources/brand/reckless.ico;
+        license = ./LICENSE;
         readme = ./README.md;
         script = ./contrib/release/windows/installer.nsi;
       };

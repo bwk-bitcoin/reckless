@@ -20,8 +20,9 @@ without its `v`.
 2. Tag the commit `vA.B.C` (`vA.B.C-rc1` for a release candidate) and push the tag.
 3. Build the assets into `release_assets/`:
    ```
-   ./contrib/release/release.sh
+   just build-all
    ```
+   It runs `contrib/release/release.sh`.
 4. Codesign, each step only if you have its certificate:
    ```
    ./contrib/release/sign.sh rcodesign <cert_path> <key_path> <apikey_json_path>

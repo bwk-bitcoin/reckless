@@ -102,3 +102,7 @@ crates.io and git as usual.
 
 - Do not vendor git dependencies unless explicitly decided for the project.
 - If vendoring strategy changes, update `reckless/.cargo/config.toml` and `reckless/vendor/` together.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

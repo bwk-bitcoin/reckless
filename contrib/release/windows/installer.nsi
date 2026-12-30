@@ -98,6 +98,7 @@ Section "-Install"
   SetOutPath "$INSTDIR"
   ClearErrors
   File "/oname=${EXE_NAME}" "${STAGE_DIR}/${EXE_NAME}"
+  File "/oname=LICENSE" "${STAGE_DIR}/LICENSE"
   File "/oname=README.md" "${STAGE_DIR}/README.md"
   ${If} ${Errors}
     MessageBox MB_ICONSTOP "${PRODUCT_NAME} could not be installed. Close ${PRODUCT_NAME} and run the installer again." /SD IDOK
@@ -141,6 +142,7 @@ Section "Uninstall"
     MessageBox MB_ICONSTOP "${PRODUCT_NAME} is running. Close it and try again." /SD IDOK
     Abort
   ${EndIf}
+  Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\${UNINSTALLER}"
   RMDir "$INSTDIR"

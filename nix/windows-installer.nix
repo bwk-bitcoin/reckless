@@ -1,6 +1,6 @@
 # Wrap the cross-compiled Windows executable into an NSIS installer (docs/RELEASE.md).
 # The files are touched to a fixed date, the only one makensis records.
-{ pkgs, version, exe, icon, readme, script }:
+{ pkgs, version, exe, icon, license, readme, script }:
 
 pkgs.runCommand "reckless-windows-setup-${version}" {
   nativeBuildInputs = [ pkgs.nsis pkgs._7zz ];
@@ -8,6 +8,7 @@ pkgs.runCommand "reckless-windows-setup-${version}" {
 } ''
   mkdir stage
   cp ${exe} stage/reckless.exe
+  cp ${license} stage/LICENSE
   cp ${readme} stage/README.md
   cp ${icon} stage/reckless.ico
   chmod u+w stage/*
