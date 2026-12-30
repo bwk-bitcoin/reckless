@@ -405,9 +405,10 @@ void KeysTab::onDeviceClicked() {
         return;
     }
     m_register_instance = entry->instanceId;
-    auto *modal = new modal::RegisterDevice(deviceName(*entry->signer),
-                                            host::ask(entry->signer, &ISigner::fingerprint),
-                                            networkLabel(KeysModule::network()), aliases);
+    auto fingerprint = host::ask(entry->signer, &ISigner::fingerprint);
+    auto *modal = new modal::RegisterDevice(deviceName(*entry->signer), fingerprint,
+                                            networkLabel(KeysModule::network()), aliases,
+                                            m_module->savedName(fingerprint));
     connect(modal, &modal::RegisterDevice::registerConfirmed, this, &KeysTab::onRegisterConfirmed,
             qontrol::UNIQUE);
     AppController::execModal(modal);

@@ -1807,6 +1807,7 @@ payments. The document holds:
 | Multikey birthday        | the Multikey account's `birth_block`: its birthday height (its Electrum server's tip as it was created, or a restored backup's `birth_block`), else on mainnet and testnet3 its creation time as a height, estimated from the genesis block at ten minutes a block; its first coin's height when lower or when it records neither, else 0 |
 | Height synced to         | `last_height` of the first account: the SP scan's, the blockchain backend plugin's tip, or the tip of the headers validated from its Electrum server; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
+| Key names                | `keys` of the first account: `{fingerprint: {key, alias}}` for each of its keys Keys has a name for |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
@@ -1822,6 +1823,11 @@ A backend's endpoint is written only when its plugin declares it fit for a backu
 its `reckless.endpointPresentation` answer) and its URL is an absolute path or holds neither
 `@` nor `?`, where credentials go: nothing else of the plugin's settings is. In
 `proprietary.silent`, an entry missing, malformed or unknown is ignored.
+
+A restore names the account's keys as the backup's aliases do: a key in Keys is renamed,
+unless another key has that name; the name of one not in Keys is kept (a removed key's record,
+which makes no key), shown by the account and offered when that key is added. No key is
+created, and a name that cannot be set keeps no account from being restored.
 
 A restore never waits for the blockchain backend (`musig::RestoreBackend`, under the review):
 

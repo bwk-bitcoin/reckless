@@ -229,6 +229,22 @@ pub fn descriptor_registration_recorded(
     }
 }
 
+/// See the bridge declaration.
+pub fn saved_key_name(network: ffi::Network, fingerprint: &str) -> String {
+    let Ok(fp) = parse_fingerprint(fingerprint) else {
+        log::error!("saved_key_name: invalid fingerprint '{fingerprint}'");
+        return String::new();
+    };
+    match KeyStore::new(datadir().join(KEYS_DIR_NAME), network.into()).load(fp) {
+        Ok(record) => record.alias,
+        Err(Error::NotFound(_)) => String::new(),
+        Err(e) => {
+            log::warn!("saved_key_name: key {fp}: {e}");
+            String::new()
+        }
+    }
+}
+
 fn build_module(network: ffi::Network) -> KeysModule {
     let (inner, error) = match open_manager(network) {
         Ok(manager) => (Some(manager), String::new()),
@@ -292,6 +308,16 @@ impl KeysModule {
                 ffi::Network::Regtest
             }
         }
+    }
+
+    pub fn reload(&mut self) -> bool {
+        let Some(manager) = self.inner.as_mut() else {
+            return false;
+        };
+        manager.reload().unwrap_or_else(|e| {
+            log::error!("KeysModule::reload(): {e}");
+            false
+        })
     }
 
     pub fn keys(&self) -> Vec<ffi::KeyInfo> {

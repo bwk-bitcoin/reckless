@@ -254,8 +254,11 @@ void QrFlow::onQrXpubs(const QString &fingerprint, const QList<qr::QrXpub> &xpub
     for (const auto &entry : xpubs) {
         pathXpubs.append({.path = entry.path, .xpub = entry.xpub});
     }
-    // The device as people know it ("Coldcard Mk4"), a default the user can change.
-    m_review->setKey(fingerprint, pathXpubs, deviceName(device.vendor, device.model));
+    // The name the key had, or the device as people know it ("Coldcard Mk4"), a default the
+    // user can change.
+    auto saved = m_module->savedName(fingerprint);
+    m_review->setKey(fingerprint, pathXpubs,
+                     saved.isEmpty() ? deviceName(device.vendor, device.model) : saved);
     showReview();
 }
 

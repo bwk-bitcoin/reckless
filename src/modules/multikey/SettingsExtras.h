@@ -61,7 +61,7 @@ protected:
     // The height to rescan from, shown only while the chosen plugin supplies the blockchain.
     void initRescan();
     // The alias of each key the keys module knows on the account's network.
-    [[nodiscard]] static auto keyAliases(const QList<KeyEntry> &entries) -> QHash<QString, QString>;
+    [[nodiscard]] auto keyAliases(const QList<KeyEntry> &keys) const -> QHash<QString, QString>;
 
 private:
     MusigAccountController *m_controller = nullptr;

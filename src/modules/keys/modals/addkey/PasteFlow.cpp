@@ -137,6 +137,10 @@ void PasteFlow::onPasteChanged() {
     m_paste_duplicate->setText(
         TR("keys-duplicate-body").arg(key.has_value() ? key->fingerprint : QString(), duplicate));
     m_paste_duplicate->setVisible(!duplicate.isEmpty());
+    if (key.has_value() && duplicate.isEmpty() && sender() == m_paste->input() &&
+        m_paste_alias->text().isEmpty()) {
+        m_paste_alias->setText(m_module->savedName(key->fingerprint));
+    }
     QString reason;
     if (key.has_value()) {
         reason = duplicate.isEmpty() ? aliasReason(m_module, m_paste_alias->text().trimmed())

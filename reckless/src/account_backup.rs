@@ -19,7 +19,7 @@ use std::{path::Path, str::FromStr};
 
 use bip138::{descriptor::dpk_to_root_pk, Content};
 use bitcoin::{
-    bip32::{ChildNumber, DerivationPath},
+    bip32::{ChildNumber, DerivationPath, Fingerprint},
     blockdata::constants::genesis_block,
     secp256k1::{PublicKey, Secp256k1},
     NetworkKind,
@@ -49,6 +49,7 @@ use crate::{
         AccountBackup, BackendServer, BackupBackend, BackupContents, BackupDropped, BackupEndpoint,
         BackupFailure, BackupRestore, BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
     },
+    keys::{Error, KeyManager, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
 };
@@ -524,6 +525,31 @@ fn bip380_account(descriptor: &str, tip: Option<&Tip>) -> bip139::Account {
     }
 }
 
+fn key_store(config: &Config) -> KeyStore {
+    KeyStore::new(config.data_dir.join(KEYS_DIR_NAME), config.network.into())
+}
+
+/// The keys of the account Reckless has a name for, as BIP139 lists them. One that cannot be
+/// read is left out: it keeps no account from being backed up.
+fn key_names(config: &Config) -> serde_json::Map<String, Value> {
+    let store = key_store(config);
+    let mut names = serde_json::Map::new();
+    for fingerprint in signers(config) {
+        let Ok(parsed) = Fingerprint::from_str(&fingerprint) else {
+            continue;
+        };
+        match store.load(parsed) {
+            Ok(record) => {
+                let key = serde_json::json!({ "key": fingerprint, "alias": record.alias });
+                names.insert(fingerprint, key);
+            }
+            Err(Error::NotFound(_)) => {}
+            Err(e) => log::warn!("backup: the name of key {fingerprint} is left out: {e}"),
+        }
+    }
+    names
+}
+
 /// The BIP139 document of the account `config` describes: an SP account first, its
 /// sub-accounts after it, or a Multikey account's policy. Every label goes on the first,
 /// scanned from `first_block` and synced to `last_height`.
@@ -569,6 +595,10 @@ fn document(
                 })
                 .collect(),
         );
+    }
+    let names = key_names(config);
+    if !names.is_empty() {
+        accounts[0].keys = Value::Object(names);
     }
     let settings = serde_json::to_value(settings_of(config, backend)).map_err(|e| e.to_string())?;
     Ok(WalletBackup {
@@ -779,6 +809,8 @@ struct Restorable {
     birthday_height: Option<u32>,
     tips: Vec<Tip>,
     labels: Vec<Label>,
+    /// The names of the keys, by fingerprint.
+    key_names: Vec<(String, String)>,
     dropped: BackupDropped,
 }
 
@@ -914,6 +946,11 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
     restorable.network = Some(network_of(&document.network)?);
     // BIP139 asks to keep what is supported: labels of other BIP329 types are dropped.
     for account in &document.accounts {
+        for (fingerprint, alias) in account.key_aliases() {
+            restorable
+                .key_names
+                .push((fingerprint.to_lowercase(), alias.trim().into()));
+        }
         for label in account.labels.iter().flatten() {
             if let (Some(_), Some(text)) = (label_kind(&label.kind), &label.label) {
                 restorable.labels.push(Label {
@@ -1102,6 +1139,38 @@ fn apply_state(config: &Config, tips: &[Tip], labels: &[Label]) -> Result<(), St
     }
 }
 
+/// Names the keys of the account as the backup does, in Keys or for when they are added. The
+/// account is restored whatever fails here.
+fn restore_key_names(config: &Config, names: &[(String, String)]) {
+    if names.is_empty() {
+        return;
+    }
+    let mut manager = match KeyManager::new(key_store(config), config.network.into()) {
+        Ok(manager) => manager,
+        Err(e) => {
+            log::error!("restore: the keys are not named: {e}");
+            return;
+        }
+    };
+    let signers = signers(config);
+    for (fingerprint, alias) in names {
+        // A backup names no key but its account's.
+        if !signers.contains(fingerprint) {
+            continue;
+        }
+        let named = Fingerprint::from_str(fingerprint)
+            .map_err(|e| e.to_string())
+            .and_then(|parsed| {
+                manager
+                    .restore_name(parsed, alias)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = named {
+            log::warn!("restore: key {fingerprint} is not named '{alias}': {e}");
+        }
+    }
+}
+
 /// The servers a backup names, else the ones the last account of `network` used, as
 /// account creation offers them.
 fn fill_endpoints(config: &mut Config) -> Result<(), Failure> {
@@ -1164,6 +1233,7 @@ fn restore(
         }
         return Err(Failure::Other(error));
     }
+    restore_key_names(&config, &restorable.key_names);
     Ok(config.account_name.clone())
 }
 

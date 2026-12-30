@@ -62,8 +62,8 @@ pub struct Account {
     /// The BIP329 labels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<Vec<Label>>,
-    /// How the account uses each key, by fingerprint. Reckless restores none.
-    #[serde(default, skip_serializing)]
+    /// How the account uses each key, by fingerprint: Reckless keeps their aliases.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub keys: Value,
 }
 
@@ -162,6 +162,15 @@ impl Account {
             labels: None,
             keys: Value::Null,
         }
+    }
+
+    /// The aliases of its keys, by fingerprint.
+    pub fn key_aliases(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.keys
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(fingerprint, key)| Some((fingerprint.as_str(), key["alias"].as_str()?)))
     }
 
     /// The descriptor as text, refused for an account of a type Reckless has not.

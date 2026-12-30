@@ -351,11 +351,16 @@ void SettingsExtras::view() {
     setLayout(col->layout());
 }
 
-auto SettingsExtras::keyAliases(const QList<KeyEntry> &entries) -> QHash<QString, QString> {
+auto SettingsExtras::keyAliases(const QList<KeyEntry> &keys) const -> QHash<QString, QString> {
+    QHash<QString, KeyEntry> entries;
+    for (const auto &entry : keys) {
+        entries.insert(entry.fingerprint.toLower(), entry);
+    }
+    m_controller->nameAbsentKeys(entries);
     QHash<QString, QString> aliases;
-    for (const auto &entry : entries) {
-        if (!entry.alias.isEmpty()) {
-            aliases.insert(entry.fingerprint.toLower(), entry.alias);
+    for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+        if (!it->alias.isEmpty()) {
+            aliases.insert(it.key(), it->alias);
         }
     }
     return aliases;

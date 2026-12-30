@@ -306,6 +306,19 @@ auto MusigAccountController::cosignerFingerprints() -> QStringList {
     return out;
 }
 
+void MusigAccountController::nameAbsentKeys(QHash<QString, KeyEntry> &entries) {
+    for (const auto &fingerprint : cosignerFingerprints()) {
+        if (entries.contains(fingerprint.toLower())) {
+            continue;
+        }
+        auto key = fingerprint.toStdString();
+        auto name = toQString(::saved_key_name(network(), rust::Str(key)));
+        if (!name.isEmpty()) {
+            entries.insert(fingerprint.toLower(), {.fingerprint = fingerprint, .alias = name});
+        }
+    }
+}
+
 auto MusigAccountController::endpoints() -> QList<Endpoint> {
     return {Endpoint::Electrum};
 }

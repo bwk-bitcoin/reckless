@@ -449,8 +449,8 @@ KeysModule::KeysModule(QObject *parent) : IModule(parent) {
     connect(this, &KeysModule::keysChanged, this, &KeysModule::updateSignerPolling,
             qontrol::UNIQUE);
     // Every account created, by any creator, lists the accounts again.
-    connect(AppController::get(), &AppController::accountList, this,
-            &KeysModule::markAccountXpubsUsed, qontrol::UNIQUE);
+    connect(AppController::get(), &AppController::accountList, this, &KeysModule::onAccountList,
+            qontrol::UNIQUE);
     bindHwiModule();
     refreshLiveDevices();
     updateSignerPolling();
@@ -540,6 +540,17 @@ void KeysModule::setNetwork(Network network) {
     emit keysChanged();
 }
 
+void KeysModule::onAccountList() {
+    auto changed = false;
+    for (auto &[network, opened] : m_handles) {
+        changed = opened->reload() || changed;
+    }
+    if (changed) {
+        emit keysChanged();
+    }
+    markAccountXpubsUsed();
+}
+
 void KeysModule::markAccountXpubsUsed() {
     ++m_xpub_revision;
     if (m_xpub_discovery == nullptr) {
@@ -604,6 +615,11 @@ QList<KeyInfo> KeysModule::tabKeys() const {
         keys.append(key);
     }
     return keys;
+}
+
+auto KeysModule::savedName(const QString &fingerprint) const -> QString {
+    auto key = fingerprint.toStdString();
+    return toQt(::saved_key_name(activeNetwork(), rust::Str(key)));
 }
 
 bool KeysModule::hasKey(const QString &fingerprint) const {

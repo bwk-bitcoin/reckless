@@ -160,6 +160,7 @@ auto RegisterDescriptor::refreshKeys() -> bool {
     for (const auto &entry : result.entries) {
         m_key_entries.insert(entry.fingerprint.toLower(), entry);
     }
+    m_controller->nameAbsentKeys(m_key_entries);
     return true;
 }
 

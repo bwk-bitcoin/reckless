@@ -399,6 +399,40 @@ impl KeyManager {
         changed
     }
 
+    /// Names the key `fingerprint` as a restored backup does. One not in the keys gets no
+    /// key: its name is kept on disk in a removed key's record, for when it is added.
+    pub(crate) fn restore_name(
+        &mut self,
+        fingerprint: Fingerprint,
+        alias: &str,
+    ) -> Result<(), Error> {
+        let taken = self
+            .records
+            .values()
+            .any(|record| record.fingerprint != fingerprint && record.alias == alias);
+        if alias.is_empty() || taken {
+            return Err(Error::InvalidAlias(
+                "key alias must be nonempty and unused".into(),
+            ));
+        }
+        if self.records.contains_key(&fingerprint) {
+            return self.set_alias(fingerprint, alias.into());
+        }
+        let saved = if self.deleted.contains_key(&fingerprint) {
+            self.store.update(fingerprint, |record| {
+                record.alias = alias.into();
+                Ok(())
+            })?
+        } else {
+            let mut record = KeyRecord::new(fingerprint, self.network, alias.into());
+            record.deleted = true;
+            self.store.insert(&record)?;
+            record
+        };
+        self.deleted.insert(fingerprint, saved);
+        Ok(())
+    }
+
     pub(crate) fn import_portable(&mut self, record: KeyRecord) -> Result<KeyRecord, Error> {
         let record = self.store.import_portable(record)?;
         self.accept_imported(record.clone())?;
@@ -635,9 +669,12 @@ impl KeyManager {
     }
 
     /// Re-reads every record from the store, for when another process wrote one.
-    pub fn reload(&mut self) -> Result<(), Error> {
-        (self.records, self.deleted) = split_deleted(self.store.list()?);
-        Ok(())
+    /// Whether one changed.
+    pub fn reload(&mut self) -> Result<bool, Error> {
+        let (records, deleted) = split_deleted(self.store.list()?);
+        let changed = records != self.records || deleted != self.deleted;
+        (self.records, self.deleted) = (records, deleted);
+        Ok(changed)
     }
 
     /// Writes through to the store before committing the change to memory, so memory
@@ -1773,6 +1810,43 @@ mod tests {
             "the cached xpub came back, still used: {:?}",
             back.xpubs
         );
+    }
+
+    #[test]
+    fn restore_name_renames_a_key_and_keeps_the_name_of_an_absent_one() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut manager = manager_over(tmp.path(), Network::Regtest);
+        for (seed, alias) in [(1, "one"), (2, "two")] {
+            let record = KeyRecord::new(fingerprint(seed), Network::Regtest, alias.to_string());
+            manager.add_key(record).expect("add key");
+        }
+        manager.restore_name(fingerprint(1), "Alice").expect("name");
+        assert!(
+            matches!(
+                manager.restore_name(fingerprint(2), "Alice"),
+                Err(Error::InvalidAlias(_))
+            ),
+            "a name another key has is refused"
+        );
+        manager.restore_name(fingerprint(3), "Carol").expect("name");
+        manager.restore_name(fingerprint(3), "Carl").expect("name");
+
+        let mut reopened = manager_over(tmp.path(), Network::Regtest);
+        let names: Vec<_> = reopened.keys().into_iter().map(|key| key.alias).collect();
+        assert_eq!(names, ["Alice", "two"], "no key is made of an absent one");
+        assert_eq!(
+            KeyStore::new(tmp.path().to_path_buf(), Network::Regtest)
+                .load(fingerprint(3))
+                .expect("the absent key's record")
+                .alias,
+            "Carl",
+            "its name is kept"
+        );
+        let added = KeyRecord::new(fingerprint(3), Network::Regtest, "Carl".to_string());
+        reopened.add_key(added).expect("the key can still be added");
+        assert!(!manager.keys().iter().any(|key| key.alias == "Carl"));
+        assert!(manager.reload().expect("reload"), "another manager wrote");
+        assert!(!manager.reload().expect("reload"), "nothing changed since");
     }
 
     #[test]

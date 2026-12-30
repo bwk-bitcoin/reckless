@@ -2918,6 +2918,13 @@ mod ffi {
         /// Callers MUST check `is_ok()` before trusting this value.
         fn network(self: &KeysModule) -> Network;
 
+        /// Reads the records again, for the ones an account's restore named. Whether one
+        /// changed.
+        fn reload(self: &mut KeysModule) -> bool;
+        /// The name of a key, in Keys or not: a removed key's, or the one a restored backup
+        /// gives a key not added yet. Empty when none is known. Reads its record from disk.
+        fn saved_key_name(network: Network, fingerprint: &str) -> String;
+
         fn keys(self: &KeysModule) -> Vec<KeyInfo>;
         fn key(self: &KeysModule, fingerprint: &str) -> KeyInfoResult;
         fn add_key(self: &mut KeysModule, fingerprint: &str, alias: &str) -> KeyInfoResult;
@@ -4182,9 +4189,9 @@ pub use keys::{
         ledger_nonce_refresh, ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt,
         musig_session_count, musig_session_limit, musig_session_plan, musig_session_refresh,
         musig_session_restart, new_keys_module, qr_musig_accept, qr_musig_prepare_material,
-        qr_musig_sign_material, usb_bound_request, usb_merge_signed, usb_sign_payload,
-        AccountXpubUsage, HotMaterial, KeyFileCommit, KeyFilePreview, KeysModule, LedgerNonceFetch,
-        QrMusigPrepare, QrMusigSign, QrResponse, SealedHotKey,
+        qr_musig_sign_material, saved_key_name, usb_bound_request, usb_merge_signed,
+        usb_sign_payload, AccountXpubUsage, HotMaterial, KeyFileCommit, KeyFilePreview, KeysModule,
+        LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse, SealedHotKey,
     },
     capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };

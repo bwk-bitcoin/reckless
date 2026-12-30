@@ -182,6 +182,9 @@ public:
     // The keys of the Keys tab's network, whatever request runs.
     [[nodiscard]] QList<KeyInfo> tabKeys() const;
     [[nodiscard]] bool hasKey(const QString &fingerprint) const;
+    // The name to offer for a key about to be added: the one it had before it was removed,
+    // or a restored backup's. Empty when none.
+    [[nodiscard]] auto savedName(const QString &fingerprint) const -> QString;
     // Shared by RouteSigner and OfflineSigner's info() answer: the number of a key's
     // descriptors the Rust side has registered, or 0 while the handle isn't built yet.
     [[nodiscard]] auto countRegisteredDescriptors(const QString &fingerprint) const -> int;
@@ -376,6 +379,9 @@ private slots:
     // used once its account is deleted. The account configs are read on a worker, see
     // startXpubDiscovery().
     void markAccountXpubsUsed();
+    // An account may have been restored, its backup naming keys: their records are read
+    // again.
+    void onAccountList();
     // Marks the xpubs of the scan's descriptors, or scans again when a newer
     // markAccountXpubsUsed() came while it ran.
     void onXpubDiscoveryFinished();

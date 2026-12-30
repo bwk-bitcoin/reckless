@@ -22,11 +22,13 @@ using catalog::Label;
 using catalog::LabelRole;
 
 RegisterDevice::RegisterDevice(const QString &name, const QString &fingerprint,
-                               const QString &network, const QStringList &aliases)
+                               const QString &network, const QStringList &aliases,
+                               const QString &alias)
     : m_name(name),
       m_fingerprint(fingerprint),
       m_network(network),
-      m_aliases(aliases) {
+      m_aliases(aliases),
+      m_offered(alias) {
     init();
     doConnect();
     view();
@@ -35,6 +37,7 @@ RegisterDevice::RegisterDevice(const QString &name, const QString &fingerprint,
 
 void RegisterDevice::init() {
     m_alias = new catalog::Input;
+    m_alias->setText(m_offered);
     m_alias->setPlaceholderText(TR("keys-register-alias-placeholder").arg(m_name));
     m_taken = new catalog::FieldNote(QString(), catalog::FieldNote::Tone::Error);
     m_taken->setVisible(false);

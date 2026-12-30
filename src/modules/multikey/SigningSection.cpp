@@ -208,6 +208,7 @@ auto SigningSection::keyEntries() -> QHash<QString, KeyEntry> {
     for (const auto &entry : result.entries) {
         entries.insert(entry.fingerprint.toLower(), entry);
     }
+    m_controller->nameAbsentKeys(entries);
     return entries;
 }
 

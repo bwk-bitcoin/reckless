@@ -3,6 +3,7 @@
 #include "account/ElectrumReconnect.h"
 #include "host/ServiceAssembly.h"
 #include "interfaces/backend/types.h"
+#include "interfaces/keys.h"
 #include "interfaces/types.h"
 #include "modules/shared/AccountLifecycle.h"
 
@@ -91,6 +92,9 @@ public:
     // services again over it, the old ones handed back. blockchainBackendFailed() answers a
     // refusal or a failed save.
     void chooseBlockchainBackend(const QString &module_id);
+    // Adds to `entries`, the keys in Keys by lowercase fingerprint, an entry holding its name
+    // alone for each key of the policy not in Keys that has one, a restored backup's.
+    void nameAbsentKeys(QHash<QString, KeyEntry> &entries);
     // The chosen blockchain backend plugin's service once assembled, null for Electrum or a
     // missing plugin.
     [[nodiscard]] auto blockchainBackendService() const -> backend::IBlockchain *;

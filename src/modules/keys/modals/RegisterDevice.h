@@ -15,13 +15,13 @@ class ModalActions;
 namespace keys::modal {
 
 // Registers a connected device as a key: the device, the network, and an optional
-// alias that falls back to the device name.
+// alias, `alias` offered, that falls back to the device name.
 class RegisterDevice final : public catalog::Modal {
     Q_OBJECT
 
 public:
     RegisterDevice(const QString &name, const QString &fingerprint, const QString &network,
-                   const QStringList &aliases);
+                   const QStringList &aliases, const QString &alias);
     ~RegisterDevice() override = default;
 
 signals:
@@ -43,6 +43,7 @@ private:
     QString m_fingerprint;
     QString m_network;
     QStringList m_aliases;
+    QString m_offered;
     catalog::Input *m_alias = nullptr;
     catalog::FieldNote *m_taken = nullptr;
     catalog::Button *m_register = nullptr;

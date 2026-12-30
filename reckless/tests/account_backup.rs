@@ -25,9 +25,10 @@ use reckless::{
     backup::{encrypt_descriptor, Encrypted},
     bip139::WalletBackup,
     config_from_file, create_musig_account, create_sp_account, inspect_account_backup,
-    new_account_offline, new_musig_account_offline, restore_account_backup, segwit_descriptor_for,
-    BackendServer, BackupBackend, BackupContents, BackupEndpoint, BackupFailure, BackupRestore,
-    LabelKind, LabelSnapshot, MusigCreationRequest, Network, SpCreationRequest, MUSIG_PLUGIN_ID,
+    new_account_offline, new_keys_module, new_musig_account_offline, restore_account_backup,
+    saved_key_name, segwit_descriptor_for, BackendServer, BackupBackend, BackupContents,
+    BackupEndpoint, BackupFailure, BackupRestore, LabelKind, LabelSnapshot, MusigCreationRequest,
+    Network, SpCreationRequest, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -1391,6 +1392,9 @@ fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
     );
 }
 
+/// The xpub of the key 28645006 of the Liana export.
+const LIANA_XPUB: &str = "tpubDEwqCvJxKwKWX9xvRe48uofWJn1Y89Jn8UeH1Efrjb1UEVjUDy3URYTiqWaVCW7WdvHrL8XrSihHEhTwv5H3VDJoakjuCHiAnr6xcF2Xm4s";
+
 #[test]
 fn a_liana_export_restores_and_names_what_it_drops() {
     let name = test_account_name();
@@ -1419,6 +1423,13 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         "its devices, proofs of registration, transactions and PSBTs are told: {dropped:?}"
     );
 
+    let mut keys = new_keys_module(Network::Testnet);
+    let added = keys.add_key("73c5da0a", "Ledger");
+    assert!(
+        added.is_ok,
+        "a key of its policy is in Keys: {}",
+        added.error
+    );
     let restored = restore_account_backup(
         MUSIG_PLUGIN_ID,
         bytes,
@@ -1428,6 +1439,14 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         Network::Regtest,
     );
     assert!(restored.is_ok, "restore it: {}", restored.error);
+    assert!(keys.reload(), "the restore named keys");
+    let names: Vec<_> = keys.keys().into_iter().map(|key| key.alias).collect();
+    assert_eq!(names, ["Alice"], "the key in Keys takes its alias");
+    assert_eq!(
+        ["28645006", "b8688df1"].map(|key| saved_key_name(Network::Testnet, key)),
+        ["Carol", ""],
+        "a key not in Keys has its alias kept, one without an alias has none"
+    );
     let config = config_from_file(name.clone());
     assert_eq!(
         (config.network, config.birthday_height),
@@ -1449,6 +1468,18 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         labels.len(),
         3,
         "its transaction, address and output labels: {labels:?}"
+    );
+    let backup = account.backup();
+    assert!(backup.is_ok, "back it up: {}", backup.error);
+    let bytes: Vec<u8> = backup.bytes.into_iter().collect();
+    let document = document_of(&bytes, xpub_key(LIANA_XPUB));
+    assert_eq!(
+        document["accounts"][0]["keys"],
+        serde_json::json!({
+            "28645006": { "key": "28645006", "alias": "Carol" },
+            "73c5da0a": { "key": "73c5da0a", "alias": "Alice" },
+        }),
+        "its own backup holds the aliases"
     );
     assert!(account.shutdown_backend().is_empty(), "close the account");
     cleanup_test_account(&name);
