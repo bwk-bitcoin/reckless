@@ -22,7 +22,7 @@ use bwk_sp::{
     },
     bwk_tx::bwk_psbt::sp::sp_v0_output,
     core::SpVersion,
-    receiver::RecipientAddress,
+    receiver::{OutputSpendStatus, RecipientAddress},
 };
 
 use crate::{
@@ -538,6 +538,7 @@ impl Account {
             .map(|scanner| SubAccountScript::of(&scanner.descriptor()))
             .collect();
         let history = inner.account.payment_history();
+        let sp_coins = inner.account.coins();
         inner
             .account
             .all_coins()
@@ -564,7 +565,11 @@ impl Account {
                         .and_then(|payment| payment.timestamp)
                         .unwrap_or(0),
                     label: coin.label.unwrap_or_default(),
-                    spent: !coin.spendable,
+                    // bwk also holds a silent payment coin whose proof failed as not spendable.
+                    spent: match sp_coins.get(&coin.outpoint) {
+                        Some(entry) => *entry.status() != OutputSpendStatus::Unspent,
+                        None => !coin.spendable,
+                    },
                     account_type,
                 }
             })
@@ -845,7 +850,8 @@ impl Account {
                 let outpoint = parse_outpoint(outpoint_str)?;
                 // Try SP coins first
                 if let Some(entry) = sp_coins.get(&outpoint) {
-                    if !entry.is_spendable() {
+                    // A coin whose proof failed can still be spent.
+                    if *entry.status() != OutputSpendStatus::Unspent {
                         return Err(TemplateError::NotSpendable(outpoint_str.clone()));
                     }
                     let status = coin_status(entry.inclusion(), header_scanner);
