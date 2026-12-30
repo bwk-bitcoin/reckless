@@ -1921,7 +1921,6 @@ impl MusigAccount {
         let (receive, _) = inner.account.scanner().generated_addresses();
         receive
             .into_iter()
-            .filter(|entry| entry.index >= FIRST_RECEIVE_INDEX)
             .map(|entry| {
                 let verify = verify_info(&descriptor, KeyChain::Receive, entry.index);
                 ReceiveAddress {
@@ -2101,7 +2100,10 @@ impl MusigAccount {
             Err(error) => return failed(error),
         };
         let handed_out = branch_tip(inner.account.scanner(), KeyChain::Receive);
-        let index = chain.branch_tip(KeyChain::Receive, handed_out) + 1;
+        let index = chain
+            .last_used(KeyChain::Receive)
+            .max(handed_out)
+            .map_or(FIRST_RECEIVE_INDEX, |last| last + 1);
         ChainReceive {
             is_ok: true,
             error: String::new(),
@@ -2161,7 +2163,10 @@ impl MusigAccount {
         };
         let scanner = inner.account.scanner();
         // The chain may have used it meanwhile.
-        if index <= chain.branch_tip(KeyChain::Receive, 0) {
+        if chain
+            .last_used(KeyChain::Receive)
+            .is_some_and(|used| index <= used)
+        {
             return services::address_failed(format!(
                 "The receive address {index} is used already: ask for a new one"
             ));
@@ -2259,16 +2264,17 @@ fn wallet_history(history: Vec<RustTx>) -> Vec<RustTx> {
         .collect()
 }
 
-/// The last change index registered: the next PSBT pays change to the one after.
+/// The last change index registered, 0 when none is: the next PSBT pays change to the one
+/// after, so change index 0 is never paid.
 fn change_tip(scanner: &ElectrumScanner) -> u32 {
-    branch_tip(scanner, KeyChain::Change)
+    branch_tip(scanner, KeyChain::Change).unwrap_or(0)
 }
 
-/// The last index of `keychain` the account handed out.
-fn branch_tip(scanner: &ElectrumScanner, keychain: KeyChain) -> u32 {
+/// The last index of `keychain` the account handed out, None when it handed out none.
+fn branch_tip(scanner: &ElectrumScanner, keychain: KeyChain) -> Option<u32> {
     generated(scanner.generated_addresses(), keychain)
         .last()
-        .map_or(0, |entry| entry.index)
+        .map(|entry| entry.index)
 }
 
 /// The addresses of `keychain` among the generated receive and change ones: none on a
@@ -2609,8 +2615,8 @@ fn advance_branch_tip(
         let mut addresses = addresses.lock().map_err(|e| e.to_string())?;
         let tip = generated(addresses.get_generated_addresses(), keychain)
             .last()
-            .map_or(0, |entry| entry.index);
-        if index <= tip {
+            .map(|entry| entry.index);
+        if tip.is_some_and(|tip| index <= tip) {
             return Ok(false);
         }
         match keychain {

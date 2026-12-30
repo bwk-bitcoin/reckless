@@ -30,8 +30,8 @@ pub(crate) const SP_KIND: &str = "sp";
 pub(crate) const SEGWIT_KIND: &str = "segwit";
 pub(crate) const TAPROOT_KIND: &str = "taproot";
 
-/// The receive index a scanner hands out first: bwk moves its tip off 0 before use.
-pub(crate) const FIRST_RECEIVE_INDEX: u32 = 1;
+/// The receive index a scanner hands out first.
+pub(crate) const FIRST_RECEIVE_INDEX: u32 = 0;
 
 /// The template checked against its own inputs: none given leaves it incomplete.
 pub(crate) fn craft(

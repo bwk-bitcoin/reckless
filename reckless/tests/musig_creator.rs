@@ -216,8 +216,8 @@ fn musig_first_receive_address_matches_the_account() {
         receive.address
     );
     assert_eq!(
-        receive.path, "0/1",
-        "a new account hands out receive index 1 first"
+        receive.path, "0/0",
+        "a new account hands out receive index 0 first"
     );
 
     let account_name = test_account_name();

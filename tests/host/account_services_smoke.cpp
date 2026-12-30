@@ -995,9 +995,9 @@ constexpr quint64 CHAIN_COIN_SATS = 100000;
 // The backend's tip, and the height confirming its coin.
 constexpr quint64 CHAIN_TIP = 200;
 constexpr quint64 CHAIN_COIN_HEIGHT = 150;
-// Receive index 1, the first receive address, is the backend's used one: with the default
-// gap limit of 20 it watches up to index 21, and 22 needs a reveal.
-constexpr quint32 FIRST_UNWATCHED = 22;
+// Receive index 0, the first receive address, is the backend's used one: with the default
+// gap limit of 20 it watches up to index 20, and 21 needs a reveal.
+constexpr quint32 FIRST_UNWATCHED = 21;
 // The change index the backend reports used, past the account scanner's look-ahead of 20:
 // the spend's change goes to the one after, which adoption must take as change.
 constexpr quint32 CHAIN_USED_CHANGE = 60;
@@ -1213,12 +1213,12 @@ auto statusLabel(MusigAccountWidget *widget) -> QString {
     return bar->m_electrum_item->m_label->text();
 }
 
-// The backend reports one coin at receive index 1, the first receive address of
+// The backend reports one coin at receive index 0, the first receive address of
 // `descriptor`, that index and change index CHAIN_USED_CHANGE used, and its tip.
 void reportChainCoin(backend::IBlockchain *chain, const QString &descriptor) {
     auto first =
         ::musig_first_receive_address(rust::String(descriptor.toStdString()), Network::Regtest);
-    require(first.is_ok && std::string(first.path) == "0/1", "the first receive address derives");
+    require(first.is_ok && std::string(first.path) == "0/0", "the first receive address derives");
     chain->setProperty(
         "fixtureOutputs",
         QVariantList{QVariantMap{{QStringLiteral("outpoint"), CHAIN_COIN},
@@ -1226,11 +1226,11 @@ void reportChainCoin(backend::IBlockchain *chain, const QString &descriptor) {
                                  {QStringLiteral("script"),
                                   segwitScript(QString::fromStdString(std::string(first.address)))},
                                  {QStringLiteral("keychain"), 0},
-                                 {QStringLiteral("index"), 1},
+                                 {QStringLiteral("index"), 0},
                                  {QStringLiteral("height"), CHAIN_COIN_HEIGHT}}});
     chain->setProperty(
         "fixtureUsed",
-        QVariantList{QVariantMap{{QStringLiteral("keychain"), 0}, {QStringLiteral("last"), 1}},
+        QVariantList{QVariantMap{{QStringLiteral("keychain"), 0}, {QStringLiteral("last"), 0}},
                      QVariantMap{{QStringLiteral("keychain"), 1},
                                  {QStringLiteral("last"), CHAIN_USED_CHANGE}}});
     chain->setProperty("fixtureTip", CHAIN_TIP);
@@ -1301,7 +1301,7 @@ void spendThroughHotLeaf(MusigAccountController *account, backend::IBlockchain *
 // one alone, before it is handed out.
 void receiveThroughReveal(backend::IAccountBackend *account, backend::IBlockchain *chain,
                           ChainReplies &replies) {
-    for (quint32 index = 2; index <= FIRST_UNWATCHED; ++index) {
+    for (quint32 index = 1; index <= FIRST_UNWATCHED; ++index) {
         require(!chain->property("revealed").isValid(), "no index the backend watches is revealed");
         auto count = replies.addresses.size();
         account->newAddress(account::nextRequestId(), QStringLiteral("taproot"));

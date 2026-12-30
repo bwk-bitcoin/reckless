@@ -66,8 +66,9 @@ const BIP329_TRANSACTION: &str = "tx";
 pub struct Tip {
     /// The receive kind of its addresses (`SEGWIT_KIND`, `TAPROOT_KIND`).
     pub kind: String,
-    pub receive: u32,
-    pub change: u32,
+    /// The last index handed out, None when none is.
+    pub receive: Option<u32>,
+    pub change: Option<u32>,
 }
 
 /// A label, its kind the BIP329 type.
@@ -207,13 +208,18 @@ fn tip_kind(descriptor: &str) -> String {
     }
 }
 
+/// How many addresses a branch handed out, `last` the last of them: it starts at index 0.
+fn handed_out(last: Option<u32>) -> u32 {
+    last.map_or(0, |index| index.saturating_add(1))
+}
+
 /// The indexes `scanner` handed out.
 pub(crate) fn scanner_tip(scanner: &ElectrumScanner) -> Tip {
     let (receive, change) = scanner.generated_addresses();
     Tip {
         kind: tip_kind(&scanner.descriptor().to_string()),
-        receive: receive.last().map_or(0, |entry| entry.index),
-        change: change.last().map_or(0, |entry| entry.index),
+        receive: receive.last().map(|entry| entry.index),
+        change: change.last().map(|entry| entry.index),
     }
 }
 
@@ -228,8 +234,12 @@ pub(crate) fn restore_scanner_tip(scanner: &ElectrumScanner, tips: &[Tip]) -> Re
     let persisted = {
         let addresses = coins.address_store();
         let mut addresses = addresses.lock().map_err(|e| e.to_string())?;
-        addresses.update_recv(tip.receive);
-        addresses.update_change(tip.change);
+        if let Some(index) = tip.receive {
+            addresses.update_recv(index);
+        }
+        if let Some(index) = tip.change {
+            addresses.update_change(index);
+        }
         addresses.try_persist()
     };
     // The coin view follows the new address entries.
@@ -371,8 +381,8 @@ fn bip380_account(descriptor: &str, tip: Option<&Tip>) -> bip139::Account {
     bip139::Account {
         kind: Some(bip139::TYPE_BIP380.into()),
         descriptor: Some(serde_json::Value::String(descriptor.into())),
-        receive_index: tip.map(|tip| tip.receive),
-        change_index: tip.map(|tip| tip.change),
+        receive_index: tip.and_then(|tip| tip.receive),
+        change_index: tip.and_then(|tip| tip.change),
         ..Default::default()
     }
 }
@@ -666,8 +676,8 @@ fn account_tip(account: &bip139::Account, descriptor: &str) -> Option<Tip> {
     }
     Some(Tip {
         kind: tip_kind(descriptor),
-        receive: account.receive_index.unwrap_or(0),
-        change: account.change_index.unwrap_or(0),
+        receive: account.receive_index,
+        change: account.change_index,
     })
 }
 
@@ -878,8 +888,8 @@ fn contents(restorable: &Restorable) -> BackupContents {
             .iter()
             .map(|tip| BackupTip {
                 kind: tip.kind.clone(),
-                receive: tip.receive,
-                change: tip.change,
+                receive: handed_out(tip.receive),
+                change: handed_out(tip.change),
             })
             .collect(),
         scan_start: restorable.scan_start.unwrap_or(0),

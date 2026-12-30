@@ -40,7 +40,7 @@ use crate::{
         TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
-    services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
+    services::{self, Undelivered, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
 
@@ -1546,10 +1546,7 @@ impl Account {
                 continue;
             };
             let (receive, _) = scanner.generated_addresses();
-            for entry in receive
-                .into_iter()
-                .filter(|entry| entry.index >= FIRST_RECEIVE_INDEX)
-            {
+            for entry in receive {
                 addresses.push(ReceiveAddress {
                     kind: script.kind().into(),
                     address: entry.address.assume_checked().to_string(),

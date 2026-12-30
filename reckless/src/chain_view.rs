@@ -178,7 +178,7 @@ impl ChainView {
 
     /// The highest used index of `keychain`, none on a custom branch, which the account
     /// does not have.
-    fn last_used(&self, keychain: KeyChain) -> Option<u32> {
+    pub(crate) fn last_used(&self, keychain: KeyChain) -> Option<u32> {
         match keychain {
             KeyChain::Receive => self.used[0],
             KeyChain::Change => self.used[1],
