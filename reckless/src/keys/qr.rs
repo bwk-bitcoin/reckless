@@ -466,9 +466,11 @@ impl QrSession {
             response::Body::AddressUri(address_uri) => {
                 validate_address_uri(address_uri, outstanding.expected_address.clone())?
             }
-            // Never asked for: Get Info answers no request this session sends, and
-            // nonce preparations are answered to the host above.
-            response::Body::Info(_) | response::Body::NoncesPrepared(_) => {
+            // Never asked for: Get Info and Get SP Descriptor answer no request this
+            // session sends, and nonce preparations are answered to the host above.
+            response::Body::Info(_)
+            | response::Body::SpDescriptor(_)
+            | response::Body::NoncesPrepared(_) => {
                 return Err(Error::ResponseKindMismatch {
                     expected: expected_type,
                     got: got_type,
