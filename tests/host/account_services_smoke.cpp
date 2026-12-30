@@ -100,14 +100,13 @@ constexpr quint64 OUTPUT_SATS = 50000;
 const QString MULTIKEY = QStringLiteral("services-multikey");
 // A Multikey account created as the creator does, recording its birthday.
 const QString CREATED_MULTIKEY = QStringLiteral("services-multikey-created");
-// A Multikey account restored from a backup telling its birthday height and time.
+// A Multikey account restored from a backup telling its birthday height.
 const QString RESTORED_MULTIKEY = QStringLiteral("services-multikey-restored");
 constexpr quint64 RESTORED_BIRTHDAY_HEIGHT = 812345;
 // The window size of a Settings shot, and how long it settles before it is taken.
 constexpr int SHOT_WIDTH = 1440;
 constexpr int SHOT_HEIGHT = 1000;
 constexpr int SHOT_SETTLE_MS = 500;
-constexpr qint64 RESTORED_BIRTHDAY_TIME = 1700000000;
 // The height the rescan is asked from.
 constexpr quint64 RESCAN_HEIGHT = 150;
 // The chain fixture's module id: the backend the Multikey account chooses.
@@ -963,20 +962,20 @@ void createdAccountBirthday(MainWindow &window, account::AccountModule *module, 
     closeAndDelete(module, CREATED_MULTIKEY);
 }
 
-// A Multikey account restored from a BIP139 backup with a block height and a timestamp, the
-// chain plugin its backend, hands the plugin a watch carrying both, and its Settings rescan
+// A Multikey account restored from a BIP139 backup with a birth block, the
+// chain plugin its backend, hands the plugin a watch carrying it, and its Settings rescan
 // field starts at that height. With RECKLESS_RESCAN_SHOT set, the whole window showing that
 // Settings is saved there.
 void restoredAccountBirthday(MainWindow &window, account::AccountModule *module, IModule *chain,
                              MusigAccountWidget *opened, int watches) {
     auto document = QJsonDocument(QJsonObject{
+        {QStringLiteral("version"), QStringLiteral("BIP139-1")},
         {QStringLiteral("network"), QStringLiteral("regtest")},
         {QStringLiteral("accounts"),
          QJsonArray{QJsonObject{
-             {QStringLiteral("type"), QStringLiteral("bip_380")},
+             {QStringLiteral("type"), QStringLiteral("bip380")},
              {QStringLiteral("descriptor"), QString::fromLatin1(MULTIKEY_DESCRIPTOR)},
-             {QStringLiteral("timestamp"), RESTORED_BIRTHDAY_TIME},
-             {QStringLiteral("block_height"), static_cast<qint64>(RESTORED_BIRTHDAY_HEIGHT)}}}}});
+             {QStringLiteral("birth_block"), static_cast<qint64>(RESTORED_BIRTHDAY_HEIGHT)}}}}});
     auto bytes = document.toJson();
     auto restored = ::restore_account_backup(
         rust::Str("musig"),
@@ -986,10 +985,8 @@ void restoredAccountBirthday(MainWindow &window, account::AccountModule *module,
     require(restored.is_ok, "the Multikey backup restores");
     auto *widget = openChainAccount(window, module, RESTORED_MULTIKEY, opened);
     requireWatch(chain,
-                 {.descriptors = {watchedDescriptor()},
-                  .birthdayHeight = RESTORED_BIRTHDAY_HEIGHT,
-                  .birthdayTime = RESTORED_BIRTHDAY_TIME},
-                 watches, "the restored account's watch carries its birthday height and time");
+                 {.descriptors = {watchedDescriptor()}, .birthdayHeight = RESTORED_BIRTHDAY_HEIGHT},
+                 watches, "the restored account's watch carries its birthday height, no time");
     auto *extras = backendExtras(widget);
     require(extras->m_rescan_input->input()->text() == QString::number(RESTORED_BIRTHDAY_HEIGHT) &&
                 extras->m_rescan_btn->isEnabled(),

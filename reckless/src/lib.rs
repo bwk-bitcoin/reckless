@@ -652,6 +652,17 @@ mod ffi {
         pub change: u32,
     }
 
+    /// What a BIP139 document of another wallet holds that a restore does not bring back.
+    #[derive(Debug, Clone, Default)]
+    pub struct BackupDropped {
+        /// The devices of its signers.
+        pub devices: bool,
+        /// The proofs that a device registered the account's descriptor.
+        pub registrations: bool,
+        pub transactions: bool,
+        pub psbts: bool,
+    }
+
     /// What an opened account backup holds, and what restoring it needs.
     #[derive(Debug, Clone)]
     pub struct BackupContents {
@@ -677,6 +688,7 @@ mod ffi {
         pub signers: Vec<String>,
         /// The account keeps saved PSBTs and signing sessions, which it leaves out.
         pub saved_psbts_excluded: bool,
+        pub dropped: BackupDropped,
         /// A `Locked` backup: the paths of the xpubs that may open it, written m/...
         pub derivation_paths: Vec<String>,
     }

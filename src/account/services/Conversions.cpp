@@ -338,7 +338,18 @@ auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo {
     if (contents.endpoints.empty()) {
         info.requirements.append(TR("backup-requires-servers"));
     }
-    if (contents.saved_psbts_excluded) {
+    if (contents.dropped.devices) {
+        info.warnings.append(TR("backup-warning-devices"));
+    }
+    if (contents.dropped.registrations) {
+        info.warnings.append(TR("backup-warning-registrations"));
+    }
+    if (contents.dropped.transactions) {
+        info.warnings.append(TR("backup-warning-transactions"));
+    }
+    if (contents.dropped.psbts) {
+        info.warnings.append(TR("backup-warning-psbts"));
+    } else if (contents.saved_psbts_excluded) {
         info.warnings.append(TR("backup-warning-saved-psbts"));
     }
     return info;

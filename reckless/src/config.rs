@@ -115,11 +115,11 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blockchain_backend: Option<String>,
     /// When a Multikey account was created, in unix seconds: None for an account created
-    /// before it was recorded, or restored from a backup that does not tell it.
+    /// before it was recorded, or restored from a backup, which tells a height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub birthday_time: Option<u64>,
     /// The height of the first block that can pay a Multikey account, a restored backup's
-    /// BIP139 `block_height`: None when unknown.
+    /// BIP139 `birth_block`: None when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub birthday_height: Option<u32>,
     /// The names typed for a Multikey account's spend paths, in the order `review_policy`

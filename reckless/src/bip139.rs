@@ -1,59 +1,70 @@
-//! BIP139 wallet backup documents: the fields Reckless writes and reads.
+//! BIP139 wallet exports: the fields Reckless writes and reads.
 //!
-//! Every field but `accounts` is optional, and a reader ignores the fields it does not
-//! know (BIP139, Backwards Compatibility): only what Reckless uses is modelled here.
+//! A reader ignores the fields it does not know (BIP139, Backwards Compatibility): only
+//! what Reckless uses is modelled here, and what it cannot restore, to warn about it.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-/// The number of this BIP, in a document's `bip` field.
-pub const BIP: u32 = 139;
-/// The version of the format BIP139 defines.
-pub const VERSION: u32 = 1;
+const VERSION_PREFIX: &str = "BIP139-";
+/// The version of the format Reckless reads and writes. A later one is not backward
+/// compatible.
+const VERSION: u32 = 1;
 
 /// The `type` of an account holding a BIP380 output descriptor.
-pub const TYPE_BIP380: &str = "bip_380";
+pub const TYPE_BIP380: &str = "bip380";
 /// The `type` of an account holding a BIP392 silent payment descriptor.
-pub const TYPE_BIP392: &str = "bip_392";
+pub const TYPE_BIP392: &str = "bip392";
 
-/// A BIP139 wallet backup: a wallet and its accounts.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// A BIP139 wallet export: a wallet and its accounts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WalletBackup {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bip: Option<u32>,
-    #[serde(default, alias = "alias", skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    /// `BIP139-<version>`.
+    pub version: String,
+    /// `bitcoin`, `testnet3`, `testnet4`, `signet`, `mutinynet` or `regtest`.
+    pub network: String,
     pub accounts: Vec<Account>,
-    /// `bitcoin`, `testnet3`, `testnet4`, `signet` or `regtest`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub network: Option<String>,
+    pub name: Option<String>,
+    /// The transactions by txid. Reckless finds its own again by scanning.
+    #[serde(default, skip_serializing)]
+    pub transactions: Value,
+    /// The PSBTs by the txid of their unsigned transaction. Reckless restores none.
+    #[serde(default, skip_serializing)]
+    pub psbts: Value,
+    /// The signers and their devices. Reckless restores none: its keys are in Keys.
+    #[serde(default, skip_serializing)]
+    pub signers: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proprietary: Option<serde_json::Value>,
+    pub proprietary: Option<Value>,
 }
 
-/// One account of a wallet backup.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// One account of a wallet export.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Account {
-    #[serde(default, alias = "alias", skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
-    /// A string or an object, as `kind` defines it.
+    /// `bip380`, `multi_bip380`, `bip388` or `bip392`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// A string, or what `kind` defines.
+    pub descriptor: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub descriptor: Option<serde_json::Value>,
+    pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receive_index: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_index: Option<u32>,
-    /// The account's creation time, in unix seconds.
+    /// The account's creation time, as a block height at or before the true one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<u64>,
-    /// The account's creation time, in block height.
+    pub birth_block: Option<u32>,
+    /// The height the account was synced to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub block_height: Option<u32>,
-    #[serde(default, alias = "labels", skip_serializing_if = "Option::is_none")]
-    pub bip329_labels: Option<Vec<Label>>,
+    pub last_height: Option<u32>,
+    /// The BIP329 labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<Label>>,
+    /// How the account uses each key, by fingerprint. Reckless restores none.
+    #[serde(default, skip_serializing)]
+    pub keys: Value,
 }
 
 /// A BIP329 label.
@@ -68,24 +79,101 @@ pub struct Label {
     pub label: Option<String>,
 }
 
+/// Whether an array or an object holds an entry.
+fn holds_entries(value: &Value) -> bool {
+    match value {
+        Value::Array(entries) => !entries.is_empty(),
+        Value::Object(entries) => !entries.is_empty(),
+        _ => false,
+    }
+}
+
 impl WalletBackup {
-    /// The document `bytes` holds, refused without an account as BIP139 requires.
+    pub fn new(network: String, accounts: Vec<Account>) -> Self {
+        Self {
+            version: format!("{VERSION_PREFIX}{VERSION}"),
+            network,
+            accounts,
+            name: None,
+            transactions: Value::Null,
+            psbts: Value::Null,
+            signers: Value::Null,
+            proprietary: None,
+        }
+    }
+
+    /// The document `bytes` holds, refused without its mandatory fields, without an account
+    /// or of another version, as BIP139 requires.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let backup: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let version = backup
+            .version
+            .strip_prefix(VERSION_PREFIX)
+            .and_then(|version| version.parse::<u32>().ok());
+        if version != Some(VERSION) {
+            return Err(format!(
+                "a wallet backup of version '{}', only {VERSION_PREFIX}{VERSION} is read",
+                backup.version
+            ));
+        }
         if backup.accounts.is_empty() {
             return Err("a BIP139 wallet backup holds at least one account".into());
         }
         Ok(backup)
     }
+
+    /// Whether a signer lists a device.
+    pub fn has_devices(&self) -> bool {
+        self.signers
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|signer| holds_entries(&signer["devices"]))
+    }
+
+    /// Whether a key of an account carries a proof that a device registered a descriptor.
+    pub fn has_registrations(&self) -> bool {
+        self.accounts
+            .iter()
+            .filter_map(|account| account.keys.as_object())
+            .flat_map(|keys| keys.values())
+            .any(|key| holds_entries(&key["proof_of_registration"]))
+    }
+
+    pub fn has_transactions(&self) -> bool {
+        holds_entries(&self.transactions)
+    }
+
+    pub fn has_psbts(&self) -> bool {
+        holds_entries(&self.psbts)
+    }
 }
 
 impl Account {
-    /// The descriptor as text: Reckless's account types all hold a string.
-    pub fn descriptor_text(&self) -> Result<Option<&str>, String> {
-        match &self.descriptor {
-            None => Ok(None),
-            Some(serde_json::Value::String(text)) => Ok(Some(text)),
-            Some(_) => Err("an account descriptor that is not a string".into()),
+    pub fn new(kind: &str, descriptor: &str) -> Self {
+        Self {
+            kind: kind.into(),
+            descriptor: Value::String(descriptor.into()),
+            name: None,
+            receive_index: None,
+            change_index: None,
+            birth_block: None,
+            last_height: None,
+            labels: None,
+            keys: Value::Null,
         }
+    }
+
+    /// The descriptor as text, refused for an account of a type Reckless has not.
+    pub fn descriptor_text(&self) -> Result<&str, String> {
+        if ![TYPE_BIP380, TYPE_BIP392].contains(&self.kind.as_str()) {
+            return Err(format!(
+                "This backup holds an account of type '{}', which Reckless does not restore",
+                self.kind
+            ));
+        }
+        self.descriptor
+            .as_str()
+            .ok_or_else(|| "An account descriptor of the backup is not a text".into())
     }
 }

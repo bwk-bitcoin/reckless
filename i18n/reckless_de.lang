@@ -153,9 +153,21 @@ backup-text-sp
 => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
 => "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes und Bezeichnungen des Kontos sowie seinen Scan-Schlüssel, für den sie verschlüsselt ist: Nur dieser Schlüssel öffnet sie, über den Schlüssel unter Schlüssel oder dessen Mnemonic, und wer sie öffnet, sieht die Zahlungen des Kontos. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
 backup-title => "Backup Account" => "Konto sichern"
+backup-warning-devices
+=> "The signing devices the backup lists are not restored: connect them again to sign."
+=> "Die in der Sicherung aufgeführten Signiergeräte werden nicht wiederhergestellt: Schließen Sie sie zum Signieren erneut an.";;
+backup-warning-psbts
+=> "The PSBTs the backup holds are not restored: a transaction being signed is prepared again."
+=> "Die PSBTs in der Sicherung werden nicht wiederhergestellt: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
+backup-warning-registrations
+=> "The proofs that a device registered the descriptor are not restored: register it on the device again."
+=> "Die Nachweise, dass ein Gerät den Deskriptor registriert hat, werden nicht wiederhergestellt: Registrieren Sie ihn erneut auf dem Gerät.";;
 backup-warning-saved-psbts
 => "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again."
 => "Gespeicherte PSBTs und Signiersitzungen sind nicht in der Sicherung: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
+backup-warning-transactions
+=> "The transactions the backup holds are not restored: the history is found again by scanning."
+=> "Die Transaktionen in der Sicherung werden nicht wiederhergestellt: Der Verlauf wird durch Scannen wiedergefunden.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Unbestätigt"
 btn-add-a-key => "+ Add a Key" => "+ Schlüssel"

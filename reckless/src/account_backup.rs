@@ -3,8 +3,8 @@
 //! to an SP account's scan secret.
 //!
 //! The document holds the account's descriptors, the receive and change indexes each one
-//! handed out, the block SP scanning starts from, when a Multikey account was created and
-//! every label, and in its `proprietary` object the servers and settings only Reckless
+//! handed out, the block SP scanning starts from or a Multikey account was created at, the
+//! height it was synced to and every label, and in its `proprietary` object the servers and settings only Reckless
 //! reads. It holds no signer secret: the keys stay in Keys. Coins and history are not in
 //! it either: a restored account finds them again by scanning. A Multikey account's saved
 //! PSBTs and signing sessions are left out, so a restore never brings back nonces a signer
@@ -20,6 +20,7 @@ use std::str::FromStr;
 use bip138::{descriptor::dpk_to_root_pk, Content};
 use bitcoin::{
     bip32::{ChildNumber, DerivationPath},
+    blockdata::constants::genesis_block,
     secp256k1::{PublicKey, Secp256k1},
     NetworkKind,
 };
@@ -44,8 +45,8 @@ use crate::{
     bip139::{self, WalletBackup},
     config::{Config, DEFAULT_DUST_LIMIT},
     ffi::{
-        AccountBackup, BackendServer, BackupContents, BackupFailure, BackupRestore, BackupTip,
-        LabelEditResult, LabelEntry, LabelKind, Network,
+        AccountBackup, BackendServer, BackupContents, BackupDropped, BackupFailure, BackupRestore,
+        BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
     },
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
@@ -60,6 +61,9 @@ const PROPRIETARY_KEY: &str = "silent";
 const BIP329_ADDRESS: &str = "addr";
 const BIP329_OUTPUT: &str = "output";
 const BIP329_TRANSACTION: &str = "tx";
+
+/// The time between two blocks the proof of work aims at.
+const BLOCK_SECONDS: u64 = 600;
 
 /// The receive and change indexes the descriptor of one receive kind handed out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,6 +293,17 @@ fn network_of(name: &str) -> Result<Network, Failure> {
     }
 }
 
+/// The height of a block at or before `time`, estimated from the network's genesis block at
+/// ten minutes a block, as BIP139 allows for `birth_block`. None on a network whose blocks
+/// do not keep ahead of that pace: the estimate could be past the true height.
+fn birth_block(network: Network, time: u64) -> Option<u32> {
+    if ![Network::Bitcoin, Network::Testnet].contains(&network) {
+        return None;
+    }
+    let genesis = genesis_block(bitcoin::Network::from(network)).header.time;
+    u32::try_from(time.checked_sub(u64::from(genesis))? / BLOCK_SECONDS).ok()
+}
+
 /// The network a descriptor's keys are of, when they tell it: only mainnet keys name
 /// their network, test keys are the same on every test network.
 fn network_of_keys(descriptor: &str) -> Option<Network> {
@@ -382,35 +397,38 @@ fn settings_of(config: &Config) -> Settings {
 /// An account of the document holding a BIP380 descriptor, with the indexes of its tip.
 fn bip380_account(descriptor: &str, tip: Option<&Tip>) -> bip139::Account {
     bip139::Account {
-        kind: Some(bip139::TYPE_BIP380.into()),
-        descriptor: Some(serde_json::Value::String(descriptor.into())),
         receive_index: tip.and_then(|tip| tip.receive),
         change_index: tip.and_then(|tip| tip.change),
-        ..Default::default()
+        ..bip139::Account::new(bip139::TYPE_BIP380, descriptor)
     }
 }
 
 /// The BIP139 document of the account `config` describes: an SP account first, its
-/// sub-accounts after it, or a Multikey account's policy. Every label goes on the first.
+/// sub-accounts after it, or a Multikey account's policy. Every label goes on the first,
+/// synced to `last_height`.
 fn document(
     config: &Config,
     scan_start: Option<u32>,
+    last_height: Option<u32>,
     tips: &[Tip],
     labels: Vec<Label>,
 ) -> Result<WalletBackup, String> {
     let tip = |kind: &str| tips.iter().find(|tip| tip.kind == kind);
     let mut accounts = if config.plugin_id == MUSIG_PLUGIN_ID {
         vec![bip139::Account {
-            timestamp: config.birthday_time,
-            block_height: config.birthday_height,
+            birth_block: config.birthday_height.or_else(|| {
+                config
+                    .birthday_time
+                    .and_then(|time| birth_block(config.network, time))
+            }),
+            last_height,
             ..bip380_account(&config.descriptor, tip(TAPROOT_KIND))
         }]
     } else {
         let mut accounts = vec![bip139::Account {
-            kind: Some(bip139::TYPE_BIP392.into()),
-            descriptor: Some(serde_json::Value::String(config.descriptor.clone())),
-            block_height: scan_start,
-            ..Default::default()
+            birth_block: scan_start,
+            last_height,
+            ..bip139::Account::new(bip139::TYPE_BIP392, &config.descriptor)
         }];
         for (descriptor, kind) in [
             (&config.segwit_descriptor, SEGWIT_KIND),
@@ -423,7 +441,7 @@ fn document(
         accounts
     };
     if !labels.is_empty() {
-        accounts[0].bip329_labels = Some(
+        accounts[0].labels = Some(
             labels
                 .into_iter()
                 .map(|label| bip139::Label {
@@ -436,12 +454,9 @@ fn document(
     }
     let settings = serde_json::to_value(settings_of(config)).map_err(|e| e.to_string())?;
     Ok(WalletBackup {
-        version: Some(bip139::VERSION),
-        bip: Some(bip139::BIP),
         name: Some(config.account_name.clone()),
-        accounts,
-        network: Some(network_name(config.network).into()),
         proprietary: Some(serde_json::json!({ PROPRIETARY_KEY: settings })),
+        ..WalletBackup::new(network_name(config.network).into(), accounts)
     })
 }
 
@@ -450,10 +465,11 @@ fn document(
 pub(crate) fn backup(
     config: &Config,
     scan_start: Option<u32>,
+    last_height: Option<u32>,
     tips: Vec<Tip>,
     labels: Vec<Label>,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let document = document(config, scan_start, &tips, labels)?;
+    let document = document(config, scan_start, last_height, &tips, labels)?;
     let json = Zeroizing::new(serde_json::to_vec(&document).map_err(|e| e.to_string())?);
     let keying = keying(config)?;
     let bytes = encrypt_document(&json, keying.keys.to_vec(), &keying.paths)?;
@@ -639,12 +655,11 @@ struct Restorable {
     taproot_descriptor: String,
     settings: Settings,
     scan_start: Option<u32>,
-    /// When a Multikey account was created, in unix seconds.
-    birthday_time: Option<u64>,
     /// The first block that can pay a Multikey account.
     birthday_height: Option<u32>,
     tips: Vec<Tip>,
     labels: Vec<Label>,
+    dropped: BackupDropped,
 }
 
 /// The kind of account `descriptor` is of.
@@ -661,14 +676,7 @@ fn descriptors(document: &WalletBackup) -> Result<Vec<&str>, Failure> {
     document
         .accounts
         .iter()
-        .map(|account| {
-            account
-                .descriptor_text()
-                .map_err(Failure::Unsupported)?
-                .ok_or_else(|| {
-                    Failure::Unsupported("An account of the backup has no descriptor".into())
-                })
-        })
+        .map(|account| account.descriptor_text().map_err(Failure::Unsupported))
         .collect()
 }
 
@@ -695,7 +703,7 @@ fn sp_accounts(document: &WalletBackup, restorable: &mut Restorable) -> Result<(
                 ));
             }
             restorable.descriptor = descriptor.into();
-            restorable.scan_start = account.block_height;
+            restorable.scan_start = account.birth_block;
             continue;
         }
         let slot = match Descriptor::<DescriptorPublicKey>::from_str(descriptor) {
@@ -728,8 +736,7 @@ fn multikey_account(document: &WalletBackup, restorable: &mut Restorable) -> Res
     };
     parse_musig_descriptor(descriptor).map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
     restorable.descriptor = (*descriptor).into();
-    restorable.birthday_time = account.timestamp;
-    restorable.birthday_height = account.block_height;
+    restorable.birthday_height = account.birth_block;
     restorable.tips.extend(account_tip(account, descriptor));
     Ok(())
 }
@@ -765,6 +772,12 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
             .or_else(|| document.accounts[0].name.clone())
             .unwrap_or_default(),
         settings,
+        dropped: BackupDropped {
+            devices: document.has_devices(),
+            registrations: document.has_registrations(),
+            transactions: document.has_transactions(),
+            psbts: document.has_psbts(),
+        },
         ..Default::default()
     };
     match restorable.plugin_id.as_str() {
@@ -781,13 +794,10 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
             "This backup holds no silent payment account".into(),
         ));
     }
-    restorable.network = match &document.network {
-        Some(name) => Some(network_of(name)?),
-        None => network_of_keys(&restorable.descriptor),
-    };
+    restorable.network = Some(network_of(&document.network)?);
     // BIP139 asks to keep what is supported: labels of other BIP329 types are dropped.
     for account in &document.accounts {
-        for label in account.bip329_labels.iter().flatten() {
+        for label in account.labels.iter().flatten() {
             if let (Some(_), Some(text)) = (label_kind(&label.kind), &label.label) {
                 restorable.labels.push(Label {
                     kind: label.kind.clone(),
@@ -834,7 +844,6 @@ impl Restorable {
         if self.plugin_id == SP_PLUGIN_ID {
             config.scan_start = self.scan_start;
         }
-        config.birthday_time = self.birthday_time;
         config.birthday_height = self.birthday_height;
         config.path_names = self.settings.path_names.clone();
         config
@@ -900,6 +909,7 @@ fn contents(restorable: &Restorable) -> BackupContents {
         labels: restorable.labels.len() as u32,
         signers: signers(&config),
         saved_psbts_excluded: config.plugin_id == MUSIG_PLUGIN_ID,
+        dropped: restorable.dropped.clone(),
         derivation_paths: vec![],
     }
 }
@@ -919,6 +929,7 @@ fn contents_failed(failure: Failure) -> BackupContents {
         labels: 0,
         signers: vec![],
         saved_psbts_excluded: false,
+        dropped: BackupDropped::default(),
         derivation_paths: failure.derivation_paths(),
     }
 }

@@ -157,9 +157,21 @@ backup-text-sp
 => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
 => "La copia es una copia de seguridad de cartera BIP139 cifrada con BIP138. Contiene los descriptores, servidores, índices de direcciones y etiquetas de la cuenta, y su clave de escaneo, para la que está cifrada: solo esa clave la abre, desde su clave en Claves o su mnemónico, y quien la abre ve los pagos de la cuenta. Las claves de gasto nunca están en una copia.";;
 backup-title => "Backup Account" => "Respaldar cuenta"
+backup-warning-devices
+=> "The signing devices the backup lists are not restored: connect them again to sign."
+=> "Los dispositivos de firma que lista la copia no se restauran: vuelva a conectarlos para firmar.";;
+backup-warning-psbts
+=> "The PSBTs the backup holds are not restored: a transaction being signed is prepared again."
+=> "Los PSBT que contiene la copia no se restauran: una transacción en curso de firma se prepara de nuevo.";;
+backup-warning-registrations
+=> "The proofs that a device registered the descriptor are not restored: register it on the device again."
+=> "Las pruebas de que un dispositivo registró el descriptor no se restauran: vuelva a registrarlo en el dispositivo.";;
 backup-warning-saved-psbts
 => "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again."
 => "Los PSBT guardados y las sesiones de firma no están en la copia: una transacción en curso de firma se prepara de nuevo.";;
+backup-warning-transactions
+=> "The transactions the backup holds are not restored: the history is found again by scanning."
+=> "Las transacciones que contiene la copia no se restauran: el historial se recupera al escanear.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Sin confirmar"
 btn-add-a-key => "+ Add a Key" => "+ Nueva clave"

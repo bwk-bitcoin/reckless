@@ -287,18 +287,16 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
     let config = config_from_file(name.clone());
     assert_eq!(
         (
-            &document["bip"],
             &document["version"],
             &document["name"],
             &document["network"]
         ),
         (
-            &serde_json::json!(139),
-            &serde_json::json!(1),
+            &serde_json::json!("BIP139-1"),
             &serde_json::json!(name),
             &serde_json::json!("regtest")
         ),
-        "the wallet's BIP, version, name and network"
+        "the format's version, the wallet's name and its network"
     );
     let accounts = document["accounts"].as_array().expect("accounts");
     assert_eq!(
@@ -310,17 +308,17 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
         (
             &accounts[0]["type"],
             &accounts[0]["descriptor"],
-            &accounts[0]["block_height"]
+            &accounts[0]["birth_block"]
         ),
         (
-            &serde_json::json!("bip_392"),
+            &serde_json::json!("bip392"),
             &serde_json::json!(config.descriptor),
             &serde_json::json!(1)
         ),
         "the SP account: its full sp() descriptor and the block scanning starts from"
     );
     let txid = Txid::from_byte_array([9; 32]).to_string();
-    let mut labels: Vec<_> = accounts[0]["bip329_labels"]
+    let mut labels: Vec<_> = accounts[0]["labels"]
         .as_array()
         .expect("labels")
         .iter()
@@ -349,7 +347,7 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
             &accounts[1]["change_index"]
         ),
         (
-            &serde_json::json!("bip_380"),
+            &serde_json::json!("bip380"),
             &serde_json::json!(config.segwit_descriptor),
             &serde_json::json!(2),
             &serde_json::Value::Null
@@ -476,23 +474,15 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
         ),
         (
             1,
-            &serde_json::json!("bip_380"),
+            &serde_json::json!("bip380"),
             &serde_json::json!(config.descriptor),
             &serde_json::json!(1)
         ),
         "one account: the policy and its receive index"
     );
     assert!(
-        accounts[0].get("block_height").is_none(),
-        "a Multikey account scans from no block"
-    );
-    let birthday = config
-        .birthday_time
-        .expect("a created account records its birthday");
-    assert_eq!(
-        accounts[0]["timestamp"],
-        serde_json::json!(birthday),
-        "the account's creation time is its BIP139 timestamp"
+        config.birthday_time.is_some() && accounts[0].get("birth_block").is_none(),
+        "on Regtest, whose blocks keep no pace, a creation time gives no birth block"
     );
     let contents = inspect_account_backup(&bytes, vec![keys[0].1.clone()], String::new());
     assert!(contents.is_ok, "inspect the backup: {}", contents.error);
@@ -545,9 +535,9 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
     );
     assert_eq!(labels_of(account.labels()), labels, "the labels came back");
     assert_eq!(
-        config.birthday_time,
-        Some(birthday),
-        "the restored account keeps the backup's birthday"
+        (config.birthday_time, config.birthday_height),
+        (None, None),
+        "a backup with no birth block restores no birthday"
     );
     assert_eq!(
         config.get_path_names(),
@@ -720,12 +710,13 @@ fn a_bip138_descriptor_restores_the_multikey_account_it_holds() {
 fn a_multikey_backup_keeps_its_birthday_height() {
     let name = test_account_name();
     let document = serde_json::json!({
+        "version": "BIP139-1",
         "network": "regtest",
         "accounts": [{
-            "type": "bip_380",
+            "type": "bip380",
             "descriptor": multikey_descriptor(),
-            "timestamp": 1_700_000_000u64,
-            "block_height": 500,
+            "birth_block": 500,
+            "last_height": 700,
         }],
     });
     let bytes = serde_json::to_vec_pretty(&document).expect("json");
@@ -741,8 +732,8 @@ fn a_multikey_backup_keeps_its_birthday_height() {
     let config = config_from_file(name.clone());
     assert_eq!(
         (config.birthday_height, config.birthday_time),
-        (Some(500), Some(1_700_000_000)),
-        "the restored account keeps the backup's block height and timestamp as its birthday"
+        (Some(500), None),
+        "the restored account keeps the backup's birth block as its birthday"
     );
 
     let mut account = new_musig_account_offline(&config);
@@ -757,14 +748,10 @@ fn a_multikey_backup_keeps_its_birthday_height() {
     let bytes: Vec<u8> = backup.bytes.into_iter().collect();
     let keys = multikey_keys();
     let document = document_of(&bytes, xpub_key(keys[2].1.split(']').nth(1).expect("xpub")));
-    let account = &document["accounts"][0];
     assert_eq!(
-        (&account["block_height"], &account["timestamp"]),
-        (
-            &serde_json::json!(500),
-            &serde_json::json!(1_700_000_000u64)
-        ),
-        "its backup writes the birthday back as block_height and timestamp"
+        document["accounts"][0]["birth_block"],
+        serde_json::json!(500),
+        "its backup writes the birthday back as birth_block"
     );
     cleanup_test_account(&name);
 }
@@ -775,20 +762,21 @@ fn a_plain_bip139_document_restores_what_it_carries() {
     let (fingerprint, xpub) = key(7, SEGWIT_PATH);
     let segwit = segwit_descriptor_for(fingerprint, xpub.to_string(), Network::Regtest);
     let document = serde_json::json!({
+        "version": "BIP139-1",
         "name": "from another wallet",
         "network": "regtest",
         "accounts": [
             {
-                "type": "bip_392",
+                "type": "bip392",
                 "descriptor": descriptor_from_mnemonic(TEST_MNEMONIC, Network::Regtest),
-                "block_height": 500,
-                "bip329_labels": [
+                "birth_block": 500,
+                "labels": [
                     { "type": "tx", "ref": Txid::from_byte_array([3; 32]).to_string(),
                       "label": "rent" },
                     { "type": "xpub", "ref": xpub.to_string(), "label": "not kept" },
                 ],
             },
-            { "type": "bip_380", "descriptor": segwit, "receive_index": 4, "change_index": 2 },
+            { "type": "bip380", "descriptor": segwit, "receive_index": 4, "change_index": 2 },
         ],
         "proprietary": { "silent": { "blindbit_url": BLINDBIT } },
     });
@@ -928,7 +916,10 @@ fn a_file_in_none_of_the_formats_is_refused_naming_them() {
     for (what, bytes) in [
         ("random bytes", vec![0xff, 0x00, 0x13, 0x37]),
         ("text", b"not a backup at all".to_vec()),
-        ("JSON with no account", br#"{"accounts": []}"#.to_vec()),
+        (
+            "JSON with no account",
+            br#"{"version": "BIP139-1", "network": "regtest", "accounts": []}"#.to_vec(),
+        ),
         (
             "a password-sealed backup",
             b"SILENT-ACCOUNT-BACKUP\n{}".to_vec(),
@@ -1011,9 +1002,12 @@ fn a_restore_never_replaces_an_account_or_takes_another_kind() {
 fn a_restore_failing_after_creation_leaves_no_account() {
     let name = test_account_name();
     let document = serde_json::json!({
+        "version": "BIP139-1",
+        "network": "regtest",
         "accounts": [{
+            "type": "bip380",
             "descriptor": multikey_descriptor(),
-            "bip329_labels": [{ "type": "addr", "ref": "not an address", "label": "y" }],
+            "labels": [{ "type": "addr", "ref": "not an address", "label": "y" }],
         }],
     });
     let restored = restore_account_backup(
@@ -1047,7 +1041,7 @@ fn an_sp_backup_records_the_scan_start_bwk_persisted() {
 
     let document = document_of(&sp_backup(&name), scan_secret());
     assert_eq!(
-        document["accounts"][0]["block_height"],
+        document["accounts"][0]["birth_block"],
         serde_json::json!(1),
         "the backup records the persisted start"
     );
@@ -1055,21 +1049,230 @@ fn an_sp_backup_records_the_scan_start_bwk_persisted() {
 }
 
 #[test]
-fn a_bip139_document_parses_with_its_aliases() {
-    let document = WalletBackup::parse(
-        br#"{"alias": "w", "accounts": [{"alias": "a", "labels": [{"type": "tx", "ref": "r"}]}]}"#,
-    )
-    .expect("parse");
+fn a_bip139_document_needs_its_mandatory_fields_and_a_version_read_here() {
+    let document = |fields: &str| WalletBackup::parse(format!("{{{fields}}}").as_bytes());
+    let account = r#""accounts": [{"type": "bip380", "descriptor": "d"}]"#;
+    assert!(
+        document(&format!(
+            r#""version": "BIP139-1", "network": "signet", {account}"#
+        ))
+        .is_ok(),
+        "the mandatory fields alone are a document"
+    );
+    for (missing, fields) in [
+        ("version", format!(r#""network": "signet", {account}"#)),
+        ("network", format!(r#""version": "BIP139-1", {account}"#)),
+        (
+            "type",
+            r#""version": "BIP139-1", "network": "signet", "accounts": [{"descriptor": "d"}]"#
+                .to_string(),
+        ),
+        (
+            "descriptor",
+            r#""version": "BIP139-1", "network": "signet", "accounts": [{"type": "bip380"}]"#
+                .to_string(),
+        ),
+    ] {
+        let error = document(&fields).expect_err("a mandatory field is missing");
+        assert!(error.contains(missing), "{missing} is named: {error}");
+    }
+    for version in ["BIP139-2", "BIP139-", "139", "1"] {
+        let error = document(&format!(
+            r#""version": "{version}", "network": "signet", {account}"#
+        ))
+        .expect_err("a version not read");
+        assert!(
+            error.contains(&format!("'{version}'")),
+            "{version} is refused by name: {error}"
+        );
+    }
+}
+
+/// A plain BIP139 document of one Multikey account, of type `kind` on `network`.
+fn plain_multikey(kind: &str, network: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "version": "BIP139-1",
+        "network": network,
+        "accounts": [{ "type": kind, "descriptor": multikey_descriptor() }],
+    }))
+    .expect("json")
+}
+
+#[test]
+fn a_network_or_an_account_type_reckless_has_not_is_refused_by_name() {
+    for (kind, network, named) in [
+        ("bip380", "testnet4", "'testnet4'"),
+        ("bip380", "mutinynet", "'mutinynet'"),
+        ("multi_bip380", "regtest", "'multi_bip380'"),
+        ("bip388", "regtest", "'bip388'"),
+    ] {
+        let contents =
+            inspect_account_backup(&plain_multikey(kind, network), vec![], String::new());
+        assert_refused(&contents, BackupFailure::Unsupported, named);
+        assert!(
+            contents.error.contains(named),
+            "the refusal names {named}: {}",
+            contents.error
+        );
+    }
+}
+
+// ===== Other Wallets =====
+
+/// The keys of `object`, sorted.
+fn fields(object: &serde_json::Value) -> Vec<&str> {
+    let mut fields: Vec<_> = object
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort_unstable();
+    fields
+}
+
+#[test]
+fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
+    let name = test_account_name();
+    let keys = multikey_keys();
+    let created = create_musig_account(MusigCreationRequest {
+        account_name: name.clone(),
+        network: Network::Testnet,
+        descriptor: format!(
+            "tr({}/<0;1>/*,and_v(v:pk({}/<0;1>/*),older(144)))",
+            keys[0].1, keys[1].1
+        ),
+        electrum_url: ELECTRUM.into(),
+        verify_certificate: true,
+        path_names: vec![],
+    });
+    assert!(created.is_ok, "create the account: {}", created.error);
+    let mut config = config_from_file(name.clone());
+    // 1000 blocks of ten minutes after the genesis block of testnet3, and a second.
+    config.birthday_time = Some(1_296_688_602 + 1000 * 600 + 1);
+    let mut account = new_musig_account_offline(&config);
+    assert!(account.is_ok(), "open it: {}", account.get_error());
+    let handed = account.new_receive_address("taproot");
+    assert!(handed.is_ok, "hand out an address: {}", handed.error);
+    let saved = account.set_label(
+        LabelKind::Address,
+        handed.address.address.clone(),
+        "invoice".into(),
+    );
+    assert!(saved.is_ok, "label the address: {}", saved.error);
+    let backup = account.backup();
+    assert!(backup.is_ok, "back it up: {}", backup.error);
+    assert!(account.shutdown_backend().is_empty(), "close the account");
+    cleanup_test_account(&name);
+
+    let bytes: Vec<u8> = backup.bytes.into_iter().collect();
+    let document = document_of(&bytes, xpub_key(keys[0].1.split(']').nth(1).expect("xpub")));
+    assert_eq!(
+        fields(&document),
+        ["accounts", "name", "network", "proprietary", "version"],
+        "the wallet holds registered fields only"
+    );
+    assert_eq!(
+        (&document["version"], &document["network"]),
+        (
+            &serde_json::json!("BIP139-1"),
+            &serde_json::json!("testnet3")
+        ),
+        "the version and network BIP139 spells"
+    );
+    let account = &document["accounts"][0];
+    assert_eq!(
+        fields(account),
+        [
+            "birth_block",
+            "descriptor",
+            "labels",
+            "receive_index",
+            "type"
+        ],
+        "the account holds registered fields only"
+    );
+    assert_eq!(
+        (&account["type"], &account["descriptor"]),
+        (
+            &serde_json::json!("bip380"),
+            &serde_json::json!(config.descriptor)
+        ),
+        "its BIP380 descriptor"
+    );
+    assert_eq!(
+        account["birth_block"],
+        serde_json::json!(1000),
+        "its creation time as a height estimated from the genesis block, rounded down"
+    );
+    assert_eq!(
+        account["labels"],
+        serde_json::json!([
+            { "type": "addr", "ref": handed.address.address, "label": "invoice" }
+        ]),
+        "its BIP329 labels"
+    );
+}
+
+#[test]
+fn a_liana_export_restores_and_names_what_it_drops() {
+    let name = test_account_name();
+    let bytes = include_bytes!("fixtures/liana.bip139");
+    let contents = inspect_account_backup(bytes, vec![], String::new());
+    assert!(contents.is_ok, "inspect it: {}", contents.error);
     assert_eq!(
         (
-            document.name.as_deref(),
-            document.accounts[0].name.as_deref(),
-            document.accounts[0]
-                .bip329_labels
-                .as_ref()
-                .map(|labels| labels.len())
+            contents.plugin_id.as_str(),
+            contents.account.as_str(),
+            contents.network,
+            contents.network_known,
+            contents.labels,
         ),
-        (Some("w"), Some("a"), Some(1)),
-        "alias names the wallet and an account, labels are the BIP329 labels"
+        (MUSIG_PLUGIN_ID, "Savings", Network::Testnet, true, 3),
+        "Liana's wallet name, network and labels"
     );
+    assert_eq!(
+        contents.signers,
+        ["28645006", "73c5da0a", "b8688df1"],
+        "the keys of its policy"
+    );
+    let dropped = &contents.dropped;
+    assert!(
+        dropped.devices && dropped.registrations && dropped.transactions && dropped.psbts,
+        "its devices, proofs of registration, transactions and PSBTs are told: {dropped:?}"
+    );
+
+    let restored = restore_account_backup(
+        MUSIG_PLUGIN_ID,
+        bytes,
+        vec![],
+        String::new(),
+        name.clone(),
+        Network::Regtest,
+    );
+    assert!(restored.is_ok, "restore it: {}", restored.error);
+    let config = config_from_file(name.clone());
+    assert_eq!(
+        (config.network, config.birthday_height),
+        (Network::Testnet, Some(672_185)),
+        "on its network, from its birth block"
+    );
+    let mut account = new_musig_account_offline(&config);
+    assert!(account.is_ok(), "open it: {}", account.get_error());
+    assert_eq!(
+        account.receive_addresses().len(),
+        4,
+        "receive addresses 1 to 4 handed out"
+    );
+    let labels: Vec<_> = labels_of(account.labels())
+        .into_iter()
+        .map(|(_, _, text)| text)
+        .collect();
+    assert_eq!(
+        labels.len(),
+        3,
+        "its transaction, address and output labels: {labels:?}"
+    );
+    assert!(account.shutdown_backend().is_empty(), "close the account");
+    cleanup_test_account(&name);
 }

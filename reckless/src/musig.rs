@@ -2248,9 +2248,12 @@ impl MusigAccount {
         if !labels.is_ok {
             return Err(labels.error);
         }
+        // bwk does not tell the height its Electrum scanner is at.
+        let last_height = self.chain_view().ok().flatten().and_then(|view| view.tip());
         account_backup::backup(
             &inner.config,
             None,
+            last_height,
             vec![account_backup::scanner_tip(inner.account.scanner())],
             account_backup::labels_of(labels.labels),
         )

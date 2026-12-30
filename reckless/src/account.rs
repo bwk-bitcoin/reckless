@@ -1683,6 +1683,7 @@ impl Account {
         account_backup::backup(
             &config,
             scan_start,
+            inner.account.last_scanned_height(),
             tips,
             account_backup::labels_of(labels.labels),
         )

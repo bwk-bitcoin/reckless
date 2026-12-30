@@ -4,9 +4,10 @@
 // restore target, asks for a key to open it: it lists a fake signing device, fetches its
 // xpubs at the backup's paths and opens the backup with them, and its other options take
 // a pasted xpub and refuse an invalid xpub or mnemonic. It refuses another kind of account
-// and an existing account, and restores one that is gone, which the module then lists. The
-// launcher's Account Type picker lists the account types only, and offers Create or Restore for SP
-// and Multikey, each opening that type's flow; a type with a create entry only starts it.
+// and an existing account, and restores one that is gone, which the module then lists. It
+// warns of what another wallet's document holds and a restore drops. The launcher's Account
+// Type picker lists the account types only, and offers Create or Restore for SP and Multikey,
+// each opening that type's flow; a type with a create entry only starts it.
 // Also the labels shown on the coins of a blockchain backend plugin.
 
 #include <QApplication>
@@ -15,6 +16,9 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -777,6 +781,56 @@ void restoreFlow(account::AccountModule *module, QWidget &window, const QString 
     closeAccount(module, id);
 }
 
+// The review of a plain BIP139 document of another wallet, holding `entries` beside a
+// Multikey account of `keys`: every text it shows.
+auto foreignReview(const QJsonObject &entries, const QJsonObject &keys) -> QStringList {
+    auto document = entries;
+    document.insert(QStringLiteral("version"), QStringLiteral("BIP139-1"));
+    document.insert(QStringLiteral("network"), QStringLiteral("regtest"));
+    document.insert(QStringLiteral("accounts"),
+                    QJsonArray{QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("bip380")},
+                        {QStringLiteral("descriptor"), QString::fromLatin1(MULTIKEY_DESCRIPTOR)},
+                        {QStringLiteral("keys"), keys},
+                    }});
+    auto modal = restoreModal(QStringLiteral("musig"), QJsonDocument(document).toJson());
+    modal->onNextClicked();
+    waitFor([&modal] { return modal->m_view != account::view::RestoreAccount::View::Busy; },
+            "the plain document is read");
+    require(modal->m_view == account::view::RestoreAccount::View::Review &&
+                modal->m_restore->isEnabled() != modal->m_name_input->text().isEmpty(),
+            "a plain document is reviewed, its restore waiting for a name alone");
+    QStringList texts;
+    for (auto *label : modal->m_review_lists->findChildren<QLabel *>()) {
+        texts.append(label->text());
+    }
+    return texts;
+}
+
+// The restore of another wallet's document warns of what it holds and Reckless does not
+// restore, and of nothing it does not hold.
+void droppedDataWarned() {
+    auto entry = QJsonObject{{QString(64, QLatin1Char('1')), QJsonObject{}}};
+    auto full = foreignReview(
+        {{QStringLiteral("signers"),
+          QJsonArray{QJsonObject{
+              {QStringLiteral("fingerprints"), QJsonArray{QStringLiteral("73c5da0a")}},
+              {QStringLiteral("devices"),
+               QJsonArray{QJsonObject{{QStringLiteral("vendor"), QStringLiteral("ledger")}}}}}}},
+         {QStringLiteral("transactions"), entry},
+         {QStringLiteral("psbts"), entry}},
+        {{QStringLiteral("73c5da0a"),
+          QJsonObject{{QStringLiteral("key"), QStringLiteral("73c5da0a")},
+                      {QStringLiteral("proof_of_registration"),
+                       QJsonArray{QJsonArray{QStringLiteral("d"), QStringLiteral("00")}}}}}});
+    auto bare = foreignReview({}, {});
+    for (const auto &warning : {TR("backup-warning-devices"), TR("backup-warning-registrations"),
+                                TR("backup-warning-transactions"), TR("backup-warning-psbts")}) {
+        require(full.contains(warning) && !bare.contains(warning),
+                "the review warns of dropped data the backup holds only");
+    }
+}
+
 // Runs `step` on the modal exec() shows next, a T, then closes it.
 template <typename T>
 void onNextModal(const std::function<void(T &)> &step, bool *ran, const char *message) {
@@ -966,6 +1020,7 @@ void builtinBackups() {
     decryptWithScanKey(spBackup, createOnlyModule);
     decryptWithDevice(QStringLiteral("musig"), multikeyBackup, MULTIKEY_PATH, MULTIKEY_XPUB,
                       SP_XPUB, createOnlyModule);
+    droppedDataWarned();
     restoreFlow(spModule, window, QStringLiteral("sp"), QStringLiteral("musig"), SP_ACCOUNT,
                 spBackup, {.mnemonic = SP_MNEMONIC});
     restoreFlow(multikeyModule, window, QStringLiteral("musig"), QStringLiteral("sp"),

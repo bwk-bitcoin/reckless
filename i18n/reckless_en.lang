@@ -2076,3 +2076,15 @@ musig-create-verify-differs
 flow-verify-shown-title => "Compare the Address"
 
 flow-verify-shown-body => "%1 shows an address on its screen. Is it this one?"
+
+backup-warning-devices
+=> "The signing devices the backup lists are not restored: connect them again to sign.";;
+
+backup-warning-registrations
+=> "The proofs that a device registered the descriptor are not restored: register it on the device again.";;
+
+backup-warning-transactions
+=> "The transactions the backup holds are not restored: the history is found again by scanning.";;
+
+backup-warning-psbts
+=> "The PSBTs the backup holds are not restored: a transaction being signed is prepared again.";;

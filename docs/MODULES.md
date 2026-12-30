@@ -1636,10 +1636,9 @@ name, listed again when a plugin is enabled or disabled.
   blockchain comes from that module, its `AccountWatch` holding the account's descriptor
   (checksummed, multipath) and its `birthdayTime` when the account records one. A Multikey
   account created from now on records its creation time, in unix seconds, as
-  `birthday_time` in its config; a restored one takes it from the backup's `timestamp`, and
-  an older or restored one without it has none. A restored one also keeps the backup's
-  `block_height` as `birthday_height`, handed as `birthdayHeight` and written back as
-  `block_height` in its backups; a created one records none.
+  `birthday_time` in its config; an older or restored one has none. A restored one keeps
+  the backup's `birth_block` as `birthday_height`, handed as `birthdayHeight` and written
+  back as `birth_block` in its backups; a created one records none.
 - While the chosen plugin supplies the blockchain, Settings shows "Rescan from height" under
   the picker: a block height field, starting at the account's birthday height, empty
   when it records none, and
@@ -1657,8 +1656,8 @@ name, listed again when a plugin is enabled or disabled.
 fixture (which advertises watching descriptors, `services.full` does not) before it is
 installed, then installs it, switches to Electrum and back, and disables it. Its watch has
 no birthday; a second account, created as the creator does, hands the fixture its
-birthday time, its rescan field empty; a third, restored from a backup with a block height
-and a timestamp, hands it both, its rescan field starting at that height. Settings offers the rescan with the fixture chosen alone: a rescan reaches
+birthday time, its rescan field empty; a third, restored from a backup with a birth
+block, hands it that height, its rescan field starting at that height. Settings offers the rescan with the fixture chosen alone: a rescan reaches
 the fixture's blockchain with the height entered, and its refusal shows.
 
 With a plugin chosen, the account syncs from that plugin's blockchain alone:
@@ -1797,12 +1796,12 @@ payments. The document holds:
 
 | Covered                  | In the document                                                    |
 |--------------------------|--------------------------------------------------------------------|
-| Descriptors              | `accounts`: the sp() one (`bip_392`), its sub-accounts or the policy (`bip_380`) |
+| Descriptors              | `accounts`: the sp() one (`bip392`), its sub-accounts or the policy (`bip380`) |
 | Derivation state         | each sub-account's or policy's `receive_index` and `change_index`  |
-| SP scan start            | the SP account's `block_height`                                    |
-| Multikey creation time   | the Multikey account's `timestamp`, in unix seconds, when it records one |
-| Multikey birthday height | the Multikey account's `block_height`, when it records one         |
-| Labels                   | `bip329_labels` of the first account, RAM edits included           |
+| SP scan start            | the SP account's `birth_block`                                     |
+| Multikey birthday        | the Multikey account's `birth_block`: its birthday height, else on mainnet and testnet3 its creation time as a height, estimated from the genesis block at ten minutes a block; left out when it records neither |
+| Height synced to         | `last_height` of the first account: the SP scan's, or the blockchain backend plugin's tip; a restore scans again and reads none |
+| Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
 
 and leave out, as `BackupInfo` says:
@@ -1817,7 +1816,11 @@ A restore reads, from the file's contents and in this order: BIP138(BIP139),
 BIP138(descriptor), a plain BIP139 document, a plain descriptor, and restores what each
 carries: a descriptor alone restores the account scanning from the network's default start,
 on the servers the network's last account used; a BIP139 document from another wallet keeps
-the BIP329 labels Reckless has (`addr`, `output`, `tx`). Anything else is refused as `Unknown`,
+the BIP329 labels Reckless has (`addr`, `output`, `tx`), and the review warns of what it
+holds that is not restored: signing devices, proofs of registration, transactions, PSBTs. A
+document needs the fields BIP139 makes mandatory and the version `BIP139-1`; an account of
+type `multi_bip380` or `bip388`, or the networks `testnet4` and `mutinynet`, are
+`Unsupported`. Anything else is refused as `Unknown`,
 the error naming the formats read. An encrypted backup none of the keys given opens is
 `Locked`; a damaged one `Malformed`; an invalid xpub or mnemonic `InvalidXpub` or
 `InvalidMnemonic`; a decrypted one holding neither a document nor a descriptor
