@@ -164,8 +164,9 @@ protected:
         return QList<backend::Label>{};
     }
 
-    auto readReceiving() -> std::optional<Receiving> override {
-        return Receiving{};
+    auto startReceivingRead() -> bool override {
+        receivingRead(Receiving{});
+        return true;
     }
 };
 

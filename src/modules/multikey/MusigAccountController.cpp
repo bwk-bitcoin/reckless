@@ -76,6 +76,8 @@ void MusigAccountController::init(const QString &account) {
     // Notifications come from a blocking recv() on a dedicated thread.
     connect(this, &MusigAccountController::notificationReceived, this,
             &MusigAccountController::onNotificationReceived, qontrol::UNIQUE);
+    connect(this, &MusigAccountController::coinsPolled, this,
+            &MusigAccountController::onCoinsPolled, qontrol::UNIQUE);
     m_loading_account = std::make_shared<std::optional<rust::Box<MusigAccount>>>();
     auto *worker = accountLoadWorker(account, m_loading_account, ::new_musig_account_offline);
     connect(worker, &QThread::finished, this, &MusigAccountController::onAccountLoaded,
@@ -576,18 +578,21 @@ auto MusigAccountController::requestSigningPlan() -> uint64_t {
     return reqId;
 }
 
-auto MusigAccountController::spendLeaves(const QStringList &outpoints) -> MusigSpendLeaves {
-    if (!m_account.has_value()) {
-        MusigSpendLeaves leaves;
-        leaves.is_ok = false;
-        leaves.error = rust::String(TR("account-not-initialized").toStdString());
-        return leaves;
+auto MusigAccountController::requestSpendLeaves(const QStringList &outpoints) -> uint64_t {
+    if (!m_account.has_value() || !m_account.value()->is_ok() || m_stopping ||
+        endpointsStopping() || accountDeletionPending()) {
+        return 0;
     }
     rust::Vec<rust::String> list;
     for (const auto &outpoint : outpoints) {
         list.push_back(rust::String(outpoint.toStdString()));
     }
-    return m_account.value()->spend_leaves(std::move(list));
+    auto reqId = ++m_next_leaves_id;
+    startWorker(QThread::create(
+        [this, reqId, account = &*m_account.value(), list = std::move(list)]() mutable {
+            emit spendLeavesListed(reqId, account->spend_leaves(std::move(list)));
+        }));
+    return reqId;
 }
 
 void MusigAccountController::finalizeIfReady() {
@@ -656,11 +661,35 @@ void MusigAccountController::loadPanel(const QString &name) {
     }
 }
 
+// On a worker: a sync holds the coins' lock while it derives addresses and saves. One read
+// at a time, so a burst of notifications costs one more read, not one each.
 void MusigAccountController::pollCoins() {
-    if (m_account.has_value()) {
-        emit updateCoins(m_account.value()->spendable_coins());
-        emit updateBalance(m_account.value()->balance());
-        emit savedPsbtsChanged();
+    if (m_polling) {
+        m_poll_again = true;
+        return;
+    }
+    if (!m_account.has_value() || !m_account.value()->is_ok() || m_stopping ||
+        endpointsStopping() || accountDeletionPending()) {
+        return;
+    }
+    m_polling = true;
+    startWorker(QThread::create([this, account = &*m_account.value()] {
+        emit coinsPolled(account->spending_coins(), account->spendable_coins());
+    }));
+}
+
+void MusigAccountController::onCoinsPolled(const SpendCoinsResult &coins,
+                                           const CoinState &balance) {
+    m_polling = false;
+    // Handed to an endpoint change: onEndpointFinished() reads them again.
+    if (m_stopping || !m_account.has_value()) {
+        return;
+    }
+    emit updateCoins(coins);
+    emit updateBalance(balance);
+    emit savedPsbtsChanged();
+    if (std::exchange(m_poll_again, false)) {
+        pollCoins();
     }
 }
 
@@ -1471,6 +1500,7 @@ void MusigAccountController::onEndpointFinished() {
     if (!m_psbt_v2_hex.isEmpty()) {
         emit roundChanged(roundStatus());
     }
+    pollCoins();
     if (m_stop_requested) {
         stop();
     } else if (m_reconnect_pending && !endpointOperationsBusy()) {

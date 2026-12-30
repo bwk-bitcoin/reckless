@@ -142,11 +142,18 @@ protected:
     virtual auto startFundsRead() -> bool = 0;
     // The account's current state, nullopt while it cannot be read (closed, busy).
     virtual auto readLabels() -> std::optional<QList<backend::Label>> = 0;
-    virtual auto readReceiving() -> std::optional<Receiving> = 0;
+    // Starts reading the receive kinds and addresses, as startFundsRead() the funds: the
+    // read answers receivingRead().
+    virtual auto startReceivingRead() -> bool = 0;
 
     // The answer of startFundsRead(), nullopt when the read failed.
     void fundsRead(const std::optional<Funds> &funds);
+    // The answer of startReceivingRead(), nullopt when the read failed.
+    void receivingRead(const std::optional<Receiving> &receiving);
+    // Answers `token` with addressCreated() once the addresses are read again.
+    void announceAddress(backend::RequestId token, const backend::Address &address);
     void publishFunds(const Funds &funds);
+    void publishReceiving(const Receiving &receiving);
     void publishNetwork(backend::Network network);
     void publishDetails(const backend::TransactionDetails &details, const QJsonObject &extras);
     void publishState(const backend::BlockchainState &state);
@@ -177,6 +184,13 @@ private:
     bool m_funds_known = false;
     // The funds changed while a read was in flight: they are read again once it answers.
     bool m_funds_again = false;
+    // The same for the receive addresses.
+    bool m_receiving_reading = false;
+    bool m_receiving_again = false;
+    // The created addresses to announce: those the next read holds, then those the read in
+    // flight does.
+    QList<std::pair<backend::RequestId, backend::Address>> m_created;
+    QList<std::pair<backend::RequestId, backend::Address>> m_announcing;
 };
 
 } // namespace account

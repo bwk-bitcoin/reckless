@@ -261,6 +261,36 @@ void ServiceContext::scheduleReconcile() {
     }
 }
 
+void ServiceContext::receivingRead(const std::optional<Receiving> &receiving) {
+    m_receiving_reading = false;
+    if (receiving.has_value()) {
+        publishReceiving(*receiving);
+    }
+    for (const auto &[token, address] : std::exchange(m_announcing, {})) {
+        emit addressCreated(token, address);
+    }
+    if (std::exchange(m_receiving_again, false)) {
+        onReceivingChanged();
+    }
+}
+
+void ServiceContext::announceAddress(backend::RequestId token, const backend::Address &address) {
+    m_created.append({token, address});
+    onReceivingChanged();
+}
+
+void ServiceContext::publishReceiving(const Receiving &receiving) {
+    {
+        QMutexLocker lock(&m_mutex);
+        if (same(m_receiving.kinds, receiving.kinds) &&
+            same(m_receiving.addresses, receiving.addresses)) {
+            return;
+        }
+        m_receiving = receiving;
+    }
+    emit addressesChanged();
+}
+
 // ===== Slots =====
 
 void ServiceContext::onFundsChanged() {
@@ -283,20 +313,17 @@ void ServiceContext::onLabelsChanged() {
     emit labelsChanged();
 }
 
+// One read at a time, as for the funds.
 void ServiceContext::onReceivingChanged() {
-    auto receiving = readReceiving();
-    if (!receiving.has_value()) {
+    if (m_receiving_reading) {
+        m_receiving_again = true;
         return;
     }
-    {
-        QMutexLocker lock(&m_mutex);
-        if (same(m_receiving.kinds, receiving->kinds) &&
-            same(m_receiving.addresses, receiving->addresses)) {
-            return;
-        }
-        m_receiving = *receiving;
+    m_receiving_reading = true;
+    m_announcing = std::exchange(m_created, {});
+    if (!startReceivingRead()) {
+        receivingRead(std::nullopt);
     }
-    emit addressesChanged();
 }
 
 void ServiceContext::onReconcileTimeout() {

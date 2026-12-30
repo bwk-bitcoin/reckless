@@ -64,8 +64,15 @@ public slots:
                            const QString &error);
     void onBroadcastDone(backend::RequestId token, const backend::BroadcastResult &result);
     void onFundsWorkerFinished();
+    void onReceivingWorkerFinished();
 
 protected:
+    // The receive kinds and addresses as the Rust account gives them.
+    struct RustReceiving {
+        rust::Vec<ReceiveKind> kinds;
+        rust::Vec<ReceiveAddress> addresses;
+    };
+
     static auto unavailable() -> QString;
     [[nodiscard]] auto controller() const -> AccountLifecycle *;
     // The account is loaded and neither closing nor being deleted.
@@ -76,6 +83,8 @@ protected:
     // Runs `read` on a controller worker and answers fundsRead() with its result. False
     // when the account is not available.
     auto startFundsWorker(std::function<std::optional<Funds>()> read) -> bool;
+    // The same for receivingRead(). The kinds are named on the GUI thread.
+    auto startReceivingWorker(std::function<RustReceiving()> read) -> bool;
     // available(), and no endpoint operation runs. Answers `token` with failed() otherwise.
     auto endpointsIdle(backend::RequestId token) -> bool;
     [[nodiscard]] auto endpointOf(const QString &connection) const -> std::optional<Endpoint>;
@@ -106,6 +115,7 @@ private:
     QHash<QString, std::pair<QString, QString>> m_tested;
     QHash<Endpoint, quint64> m_tips;
     std::shared_ptr<std::optional<Funds>> m_funds_result;
+    std::shared_ptr<RustReceiving> m_receiving_result;
     std::optional<quint64> m_scan_height;
     std::optional<quint64> m_scan_target;
 };

@@ -129,8 +129,9 @@ public:
     // How many of spendSigners() have to sign.
     [[nodiscard]] auto signaturesRequired() const -> int;
     auto requestSigningPlan() -> uint64_t;
-    // MusigAccount::spend_leaves for the selected coins.
-    auto spendLeaves(const QStringList &outpoints) -> MusigSpendLeaves;
+    // Lists the spend paths of the coins at `outpoints` on a worker: spendLeavesListed()
+    // answers the id returned, 0 when the account cannot be read now.
+    auto requestSpendLeaves(const QStringList &outpoints) -> uint64_t;
     [[nodiscard]] auto saveWarning() const -> QString;
     [[nodiscard]] auto activeRecordId() const -> QString;
     void listSavedPsbts(bool include_confirmed);
@@ -144,9 +145,12 @@ public:
 
 signals:
     // The account's coins and balance, polled after they may have changed.
-    void updateCoins(CoinState coins);
-    void updateBalance(uint64_t balance);
+    void updateCoins(SpendCoinsResult coins);
+    void updateBalance(CoinState balance);
+    // The read of pollCoins() answered, from its worker.
+    void coinsPolled(SpendCoinsResult coins, CoinState balance);
     void signingPlanReady(uint64_t req_id, SigningPlan plan);
+    void spendLeavesListed(uint64_t req_id, MusigSpendLeaves leaves);
     void electrumConnected(QString address);
     void electrumDisconnected();
     // The Electrum URL was saved.
@@ -187,6 +191,7 @@ signals:
 public slots:
     void loadPanel(const QString &name);
     void pollCoins();
+    void onCoinsPolled(const SpendCoinsResult &coins, const CoinState &balance);
     void handleNotification(Notification notif);
     void onNotificationReceived(uint64_t generation, Notification notif);
     // A lost Electrum connection starts again.
@@ -322,6 +327,9 @@ private:
     QThread *m_notif_thread = nullptr;
     uint64_t m_notif_generation = 0;
     QList<QThread *> m_workers;
+    // A coin read runs; the coins changed meanwhile, they are read again once it answers.
+    bool m_polling = false;
+    bool m_poll_again = false;
     ElectrumState m_electrum_state = ElectrumState::Disconnected;
     account::ElectrumReconnect *m_reconnect = new account::ElectrumReconnect(this);
     QString m_psbt_v2_hex;
@@ -352,6 +360,7 @@ private:
     // A nonce session was durably taken from cache for this attempt.
     bool m_nonces_allocated = false;
     uint64_t m_next_plan_id = 0;
+    uint64_t m_next_leaves_id = 0;
     QPointer<IKeys> m_signing_keys;
     bool m_resetting = false;
     std::shared_ptr<MusigAttemptSnapshot> m_restart_result;

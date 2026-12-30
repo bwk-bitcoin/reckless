@@ -197,6 +197,7 @@ void psbtTransferSmoke(const QString &account, const QString &psbt_file, const Q
             .inputs = {outpoint},
             .feeRate = 1},
         {outpoint});
+    waitFor([signing] { return signing->leavesListed(); }, "the coin's spend paths are listed");
     QPushButton *sendExport = nullptr;
     // The step's buttons sit in the Send view, which holds them.
     for (auto *candidate : window.findChildren<QPushButton *>()) {

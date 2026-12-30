@@ -3,6 +3,7 @@
 #include "interfaces/account.h"
 
 #include <QObject>
+#include <reckless.h>
 
 class AccountController;
 
@@ -23,16 +24,16 @@ public:
     ReqId raw(const QByteArray &request) override;
 
 private slots:
-    void onControllerCoinsUpdate();
-    void onControllerBalanceUpdate(uint64_t balance);
+    void onControllerCoinsUpdate(const SpendCoinsResult &coins);
+    void onControllerBalanceUpdate(const CoinState &balance);
 
 protected:
     bool accountReady(ReqId req_id);
 
 private:
     ReqId nextReqId();
-    void emitCoins(ReqId req_id);
-    void emitBalance(ReqId req_id);
+    void emitCoins(ReqId req_id, const SpendCoinsResult &result);
+    void emitBalance(ReqId req_id, const CoinState &state);
 
     AccountController *m_controller = nullptr;
     ReqId m_next_req_id = 0;

@@ -321,8 +321,9 @@ protected:
         return savedLabels;
     }
 
-    auto readReceiving() -> std::optional<Receiving> override {
-        return receiving;
+    auto startReceivingRead() -> bool override {
+        receivingRead(receiving);
+        return true;
     }
 
     static auto unsupported() -> QString {

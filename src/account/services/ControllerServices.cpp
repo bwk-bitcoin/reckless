@@ -288,6 +288,19 @@ void ControllerServices::saveSettings(backend::RequestId token, backend::Setting
     }
 }
 
+auto ControllerServices::startReceivingWorker(std::function<RustReceiving()> read) -> bool {
+    if (!available()) {
+        return false;
+    }
+    m_receiving_result = std::make_shared<RustReceiving>();
+    auto *worker = QThread::create(
+        [result = m_receiving_result, read = std::move(read)] { *result = read(); });
+    connect(worker, &QThread::finished, this, &ControllerServices::onReceivingWorkerFinished,
+            qontrol::UNIQUE);
+    m_controller->startWorker(worker);
+    return true;
+}
+
 void ControllerServices::endpointCapabilities(backend::RequestId token, QString endpoint) {
     auto known = endpointOf(endpoint);
     if (!known.has_value() || *known != Endpoint::Blindbit) {
@@ -445,13 +458,25 @@ void ControllerServices::onAddressFinished(backend::RequestId token, bool ok,
         emit failed(token, error);
         return;
     }
-    onReceivingChanged();
-    emit addressCreated(token, address);
+    announceAddress(token, address);
 }
 
 void ControllerServices::onFundsWorkerFinished() {
     auto result = std::exchange(m_funds_result, nullptr);
     fundsRead(result == nullptr ? std::nullopt : *result);
+}
+
+void ControllerServices::onReceivingWorkerFinished() {
+    Receiving receiving;
+    for (const auto &kind : m_receiving_result->kinds) {
+        receiving.kinds.append(services::toAddressKind(kind));
+    }
+    for (const auto &address : m_receiving_result->addresses) {
+        receiving.addresses.append(services::toAddress(address));
+        receiving.verification.insert(services::toQString(address.address),
+                                      services::toVerification(address));
+    }
+    receivingRead(receiving);
 }
 
 void ControllerServices::onBroadcastDone(backend::RequestId token,

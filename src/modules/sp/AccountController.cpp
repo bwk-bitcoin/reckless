@@ -45,6 +45,8 @@ auto AccountController::init(const QString &account) -> void {
     // Take the notification receiver and spawn a blocking listener thread
     connect(this, &AccountController::notificationReceived, this,
             &AccountController::onNotificationReceived, qontrol::UNIQUE);
+    connect(this, &AccountController::coinsPolled, this, &AccountController::onCoinsPolled,
+            qontrol::UNIQUE);
     m_loading_account = std::make_shared<std::optional<rust::Box<Account>>>();
     auto *worker = accountLoadWorker(account, m_loading_account, ::new_account_offline);
     connect(worker, &QThread::finished, this, &AccountController::onAccountLoaded, qontrol::UNIQUE);
@@ -144,13 +146,33 @@ auto AccountController::screen(const QString &screen) const -> std::optional<qon
     return shell()->screen(screen);
 }
 
+// On a worker: a sync holds the coins' lock while it derives addresses and saves. One read
+// at a time, so a burst of notifications costs one more read, not one each.
 auto AccountController::pollCoins() -> void {
-    if (m_account.has_value()) {
-        auto coinState = m_account.value()->spendable_coins();
-        emit updateCoins(coinState);
+    if (m_polling) {
+        m_poll_again = true;
+        return;
+    }
+    if (!m_account.has_value() || !m_account.value()->is_ok() || m_stopping ||
+        endpointsStopping() || accountDeletionPending()) {
+        return;
+    }
+    m_polling = true;
+    startWorker(QThread::create([this, account = &*m_account.value()] {
+        emit coinsPolled(account->spending_coins(), account->spendable_coins());
+    }));
+}
 
-        auto balance = m_account.value()->balance();
-        emit updateBalance(balance);
+void AccountController::onCoinsPolled(const SpendCoinsResult &coins, const CoinState &balance) {
+    m_polling = false;
+    // Handed to an endpoint change: onEndpointFinished() reads them again.
+    if (m_stopping || !m_account.has_value()) {
+        return;
+    }
+    emit updateCoins(coins);
+    emit updateBalance(balance);
+    if (std::exchange(m_poll_again, false)) {
+        pollCoins();
     }
 }
 
@@ -634,6 +656,7 @@ void AccountController::onEndpointFinished() {
             handleNotification(notification);
         }
     }
+    pollCoins();
     if (m_endpoint_stop_requested) {
         stop();
     } else if (m_reconnect_pending && !endpointOperationsBusy()) {

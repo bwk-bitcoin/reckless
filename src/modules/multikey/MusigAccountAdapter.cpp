@@ -61,13 +61,17 @@ auto MusigAccountAdapter::info() -> ReqId {
 
 auto MusigAccountAdapter::coins() -> ReqId {
     ReqId reqId = nextReqId();
-    emitCoins(reqId);
+    if (accountReady(reqId)) {
+        emitCoins(reqId, m_controller->getAccount().value()->spending_coins());
+    }
     return reqId;
 }
 
 auto MusigAccountAdapter::balance() -> ReqId {
     ReqId reqId = nextReqId();
-    emitBalance(reqId);
+    if (accountReady(reqId)) {
+        emitBalance(reqId, m_controller->getAccount().value()->spendable_coins());
+    }
     return reqId;
 }
 
@@ -103,12 +107,12 @@ auto MusigAccountAdapter::raw(const QByteArray &request) -> ReqId {
     return reqId;
 }
 
-void MusigAccountAdapter::onControllerCoinsUpdate() {
-    emitCoins(0);
+void MusigAccountAdapter::onControllerCoinsUpdate(const SpendCoinsResult &coins) {
+    emitCoins(0, coins);
 }
 
-void MusigAccountAdapter::onControllerBalanceUpdate([[maybe_unused]] uint64_t balance) {
-    emitBalance(0);
+void MusigAccountAdapter::onControllerBalanceUpdate(const CoinState &balance) {
+    emitBalance(0, balance);
 }
 
 auto MusigAccountAdapter::accountReady(ReqId req_id) -> bool {
@@ -128,12 +132,8 @@ auto MusigAccountAdapter::nextReqId() -> ReqId {
     return m_next_req_id;
 }
 
-void MusigAccountAdapter::emitCoins(ReqId req_id) {
-    if (!accountReady(req_id)) {
-        return;
-    }
+void MusigAccountAdapter::emitCoins(ReqId req_id, const SpendCoinsResult &result) {
     QList<plugin::Coin> out;
-    auto result = m_controller->getAccount().value()->spending_coins();
     if (!result.is_ok) {
         emit error(requestOf(req_id), toQString(result.error));
         return;
@@ -145,11 +145,7 @@ void MusigAccountAdapter::emitCoins(ReqId req_id) {
     emit IAccount::coins(req_id, out, account::chainTip(result));
 }
 
-void MusigAccountAdapter::emitBalance(ReqId req_id) {
-    if (!accountReady(req_id)) {
-        return;
-    }
-    auto state = m_controller->getAccount().value()->spendable_coins();
+void MusigAccountAdapter::emitBalance(ReqId req_id, const CoinState &state) {
     plugin::Balance out{};
     out.confirmed = state.confirmed_balance;
     out.unconfirmed = state.unconfirmed_balance;

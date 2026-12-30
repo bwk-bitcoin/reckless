@@ -241,21 +241,15 @@ protected:
         return labels;
     }
 
-    auto readReceiving() -> std::optional<Receiving> override {
+    auto startReceivingRead() -> bool override {
         auto *wallet = rustAccount();
         if (wallet == nullptr) {
-            return std::nullopt;
+            return false;
         }
-        Receiving receiving;
-        for (const auto &kind : wallet->receive_kinds()) {
-            receiving.kinds.append(services::toAddressKind(kind));
-        }
-        for (const auto &address : wallet->receive_addresses()) {
-            receiving.addresses.append(services::toAddress(address));
-            receiving.verification.insert(services::toQString(address.address),
-                                          services::toVerification(address));
-        }
-        return receiving;
+        return startReceivingWorker([wallet] {
+            return RustReceiving{.kinds = wallet->receive_kinds(),
+                                 .addresses = wallet->receive_addresses()};
+        });
     }
 
 private:

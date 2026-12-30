@@ -59,8 +59,10 @@ public:
 
 signals:
     // The account's coins and balance, polled after they may have changed.
-    void updateCoins(CoinState coins);
-    void updateBalance(uint64_t balance);
+    void updateCoins(SpendCoinsResult coins);
+    void updateBalance(CoinState balance);
+    // The read of pollCoins() answered, from its worker.
+    void coinsPolled(SpendCoinsResult coins, CoinState balance);
     void newAddress(rust::String addr);
     void waitingForBlocks(uint32_t tip_height);
     void scannerStateChanged(bool running);
@@ -72,6 +74,7 @@ public slots:
     auto loadPanel(const QString &name) -> void;
     auto insertPanel(qontrol::Panel *panel) -> void;
     auto pollCoins() -> void;
+    void onCoinsPolled(const SpendCoinsResult &coins, const CoinState &balance);
     auto handleNotification(Notification notif) -> void;
     void onNotificationReceived(uint64_t generation, Notification notif);
     auto stop() -> void;
@@ -122,6 +125,9 @@ private:
     bool m_panels_requested = false;
     std::shared_ptr<std::optional<rust::Box<Account>>> m_loading_account;
     bool m_stopping = false;
+    // A coin read runs; the coins changed meanwhile, they are read again once it answers.
+    bool m_polling = false;
+    bool m_poll_again = false;
     bool m_scanner_running = false;
     bool m_electrum_running = false;
     account::ElectrumReconnect *m_reconnect = new account::ElectrumReconnect(this);

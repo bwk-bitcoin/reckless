@@ -1752,7 +1752,9 @@ receive addresses until the one the fixture reveals, then chooses Electrum again
 
 The built-in SP and Multikey services (`account::AccountServices`) read and work on the
 controller's Rust account directly: funds, history, transaction details, labels, receive
-addresses, crafting and broadcast, notified by the controller's `updateCoins()`. Only the
+addresses, crafting and broadcast, notified by the controller's `updateCoins()`. A sync holds
+the coins' lock while it saves, so what follows its notifications (coins, balance, funds,
+receive addresses, spend paths) is read on workers, one read of each at a time. Only the
 connections go through `AccountLifecycle` (`src/modules/shared/AccountLifecycle.h`), the
 controllers' shared base inside their modules: the account's load and shutdown that
 `account::AccountModule` watches, its workers, and its endpoint connections (the BlindBit

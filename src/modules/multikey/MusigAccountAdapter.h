@@ -3,7 +3,7 @@
 #include "interfaces/account.h"
 
 #include <QByteArray>
-#include <cstdint>
+#include <reckless.h>
 
 class MusigAccountController;
 
@@ -24,14 +24,14 @@ public:
     auto raw(const QByteArray &request) -> ReqId override;
 
 public slots:
-    void onControllerCoinsUpdate();
-    void onControllerBalanceUpdate(uint64_t balance);
+    void onControllerCoinsUpdate(const SpendCoinsResult &coins);
+    void onControllerBalanceUpdate(const CoinState &balance);
 
 protected:
     auto accountReady(ReqId req_id) -> bool;
     auto nextReqId() -> ReqId;
-    void emitCoins(ReqId req_id);
-    void emitBalance(ReqId req_id);
+    void emitCoins(ReqId req_id, const SpendCoinsResult &result);
+    void emitBalance(ReqId req_id, const CoinState &state);
 
 private:
     MusigAccountController *m_controller = nullptr;

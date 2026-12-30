@@ -157,6 +157,8 @@ void SigningSection::doConnect() {
     // coins on each one of Electrum's, a blockchain plugin's new tip is a stateChanged().
     connect(m_controller, &MusigAccountController::updateCoins, this,
             &SigningSection::onChainChanged, qontrol::UNIQUE);
+    connect(m_controller, &MusigAccountController::spendLeavesListed, this,
+            &SigningSection::onSpendLeavesListed, qontrol::UNIQUE);
     connect(m_services.blockchain, &backend::IBlockchain::stateChanged, this,
             &SigningSection::onChainChanged, qontrol::UNIQUE);
     connect(m_services.transaction, &backend::IService::error, this,
@@ -289,6 +291,55 @@ auto SigningSection::keptLeafIndex(std::size_t previous_count,
     return defaultLeafIndex(keys);
 }
 
+auto SigningSection::leavesListed() const -> bool {
+    return m_listed_outpoints == m_outpoints;
+}
+
+void SigningSection::listLeaves() {
+    if (m_leaves_req != 0) {
+        m_list_again = true;
+        return;
+    }
+    m_requested_outpoints = m_outpoints;
+    m_leaves_req =
+        m_controller->requestSpendLeaves(m_outpoints.isEmpty() ? unspentOutpoints() : m_outpoints);
+    if (m_leaves_req == 0) {
+        MusigSpendLeaves none{};
+        none.error = rust::String(TR("account-not-initialized").toStdString());
+        showLeaves(none);
+    }
+}
+
+void SigningSection::showLeaves(const MusigSpendLeaves &leaves) {
+    // Filled again only on a change: the picker may be open.
+    bool unchanged =
+        !leaves.is_ok || std::ranges::equal(leaves.leaves, m_leaves.leaves, {},
+                                            &MusigSpendLeaf::spendable, &MusigSpendLeaf::spendable);
+    if (!m_refill && unchanged) {
+        return;
+    }
+    m_refill = false;
+    m_listed_outpoints = m_requested_outpoints;
+    const auto previousCount = m_leaves.leaves.size();
+    m_leaves = leaves;
+    m_leaf_names = m_controller->pathNames(m_leaves.leaves);
+    auto keys = keyEntries();
+    int index = keptLeafIndex(previousCount, keys);
+    {
+        // The picked index is applied once, below.
+        QSignalBlocker blocker(m_leaf_combo);
+        m_leaf_combo->clear();
+        for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
+            const auto &leaf = m_leaves.leaves[i];
+            m_leaf_combo->addItem(leafText(leaf, m_leaf_names.value(static_cast<int>(i)), keys));
+            // A path its timelock still holds is shown, greyed out, and cannot be picked.
+            m_leaf_combo->setItemEnabled(static_cast<int>(i), leaf.spendable);
+        }
+        m_leaf_combo->setCurrentIndex(index);
+    }
+    selectLeaf(index);
+}
+
 auto SigningSection::chosenLeaf() const -> const MusigSpendLeaf * {
     if (m_leaf_index < 0 || std::cmp_greater_equal(m_leaf_index, m_leaves.leaves.size())) {
         return nullptr;
@@ -301,9 +352,9 @@ void SigningSection::updateSignState() {
     // wallet can sign it: the session's PSBT while one runs, else the built one,
     // restricted to the chosen spend path.
     m_export_btn->setVisible(m_session || m_tx.has_value());
-    m_export_btn->setEnabled(m_session
-                                 ? !m_loading && !m_controller->psbtInFlight().isEmpty()
-                                 : m_tx.has_value() && chosenLeaf() != nullptr && !m_exporting);
+    m_export_btn->setEnabled(m_session ? !m_loading && !m_controller->psbtInFlight().isEmpty()
+                                       : m_tx.has_value() && chosenLeaf() != nullptr &&
+                                             leavesListed() && !m_exporting);
     if (!m_keys_error.isEmpty()) {
         m_reason_label->setText(m_keys_error);
         m_sign_btn->setEnabled(false);
@@ -327,6 +378,11 @@ void SigningSection::updateSignState() {
         reason = TR("musig-send-no-coins");
     } else if (!m_tx.has_value()) {
         reason = TR("musig-send-no-payment");
+    } else if (!leavesListed()) {
+        // Listed in a moment: nothing to say.
+        m_sign_btn->setEnabled(false);
+        m_reason_label->setVisible(false);
+        return;
     } else if (!m_leaves.is_ok) {
         reason = toQString(m_leaves.error);
     } else if (leaf == nullptr) {
@@ -384,25 +440,9 @@ void SigningSection::closeSession() {
 
 void SigningSection::onCoinsSelected(const QStringList &outpoints) {
     m_outpoints = outpoints;
-    auto inputs = outpoints.isEmpty() ? unspentOutpoints() : outpoints;
-    const auto previousCount = m_leaves.leaves.size();
-    m_leaves = m_controller->spendLeaves(inputs);
-    m_leaf_names = m_controller->pathNames(m_leaves.leaves);
-    auto keys = keyEntries();
-    int index = keptLeafIndex(previousCount, keys);
-    {
-        // The picked index is applied once, below.
-        QSignalBlocker blocker(m_leaf_combo);
-        m_leaf_combo->clear();
-        for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
-            const auto &leaf = m_leaves.leaves[i];
-            m_leaf_combo->addItem(leafText(leaf, m_leaf_names.value(static_cast<int>(i)), keys));
-            // A path its timelock still holds is shown, greyed out, and cannot be picked.
-            m_leaf_combo->setItemEnabled(static_cast<int>(i), leaf.spendable);
-        }
-        m_leaf_combo->setCurrentIndex(index);
-    }
-    selectLeaf(index);
+    m_refill = true;
+    listLeaves();
+    updateSignState();
 }
 
 void SigningSection::onCoinsChanged() {
@@ -417,13 +457,20 @@ void SigningSection::onChainChanged() {
     if (m_session) {
         return;
     }
-    auto leaves =
-        m_controller->spendLeaves(m_outpoints.isEmpty() ? unspentOutpoints() : m_outpoints);
-    // Listed again only on a change: the picker may be open.
-    if (leaves.is_ok &&
-        !std::ranges::equal(leaves.leaves, m_leaves.leaves, {}, &MusigSpendLeaf::spendable,
-                            &MusigSpendLeaf::spendable)) {
-        onCoinsSelected(m_outpoints);
+    listLeaves();
+}
+
+void SigningSection::onSpendLeavesListed(uint64_t req_id, const MusigSpendLeaves &leaves) {
+    if (req_id != m_leaves_req) {
+        return;
+    }
+    m_leaves_req = 0;
+    // Other coins were selected meanwhile: theirs are asked for below.
+    if (!m_session && m_requested_outpoints == m_outpoints) {
+        showLeaves(leaves);
+    }
+    if (std::exchange(m_list_again, false) && !m_session) {
+        listLeaves();
     }
 }
 

@@ -57,13 +57,17 @@ ReqId SpAccount::info() {
 
 ReqId SpAccount::coins() {
     ReqId reqId = nextReqId();
-    emitCoins(reqId);
+    if (accountReady(reqId)) {
+        emitCoins(reqId, m_controller->getAccount().value()->spending_coins());
+    }
     return reqId;
 }
 
 ReqId SpAccount::balance() {
     ReqId reqId = nextReqId();
-    emitBalance(reqId);
+    if (accountReady(reqId)) {
+        emitBalance(reqId, m_controller->getAccount().value()->spendable_coins());
+    }
     return reqId;
 }
 
@@ -106,13 +110,12 @@ ReqId SpAccount::raw(const QByteArray &request) {
     return reqId;
 }
 
-void SpAccount::onControllerCoinsUpdate() {
-    emitCoins(0);
+void SpAccount::onControllerCoinsUpdate(const SpendCoinsResult &coins) {
+    emitCoins(0, coins);
 }
 
-void SpAccount::onControllerBalanceUpdate(uint64_t balance) {
-    Q_UNUSED(balance);
-    emitBalance(0);
+void SpAccount::onControllerBalanceUpdate(const CoinState &balance) {
+    emitBalance(0, balance);
 }
 
 bool SpAccount::accountReady(ReqId req_id) {
@@ -133,13 +136,8 @@ ReqId SpAccount::nextReqId() {
     return m_next_req_id;
 }
 
-void SpAccount::emitCoins(ReqId req_id) {
+void SpAccount::emitCoins(ReqId req_id, const SpendCoinsResult &result) {
     QList<plugin::Coin> out;
-    if (!accountReady(req_id)) {
-        return;
-    }
-
-    auto result = m_controller->getAccount().value()->spending_coins();
     if (!result.is_ok) {
         emit error(req_id == 0 ? std::nullopt : std::optional<ReqId>(req_id),
                    toQString(result.error));
@@ -152,12 +150,7 @@ void SpAccount::emitCoins(ReqId req_id) {
     emit IAccount::coins(req_id, out, account::chainTip(result));
 }
 
-void SpAccount::emitBalance(ReqId req_id) {
-    if (!accountReady(req_id)) {
-        return;
-    }
-
-    auto state = m_controller->getAccount().value()->spendable_coins();
+void SpAccount::emitBalance(ReqId req_id, const CoinState &state) {
     plugin::Balance out{};
     out.confirmed = state.confirmed_balance;
     out.unconfirmed = state.unconfirmed_balance;

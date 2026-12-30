@@ -1445,7 +1445,8 @@ void unlocksOnNewBlock(MusigAccountWidget *widget, backend::IBlockchain *chain) 
         } else {
             emit chain->stateChanged();
         }
-        require(section->m_leaf_combo->itemText(last) == text, "a new block unlocks the path");
+        waitFor([section, last, &text] { return section->m_leaf_combo->itemText(last) == text; },
+                "a new block unlocks the path");
     }
 }
 
@@ -1459,11 +1460,14 @@ void keepsPickedPath(MusigAccountWidget *widget) {
     combo->setCurrentIndex(last);
     section->m_leaves.leaves[last].leaf_hash = rust::String("another coin's leaf hash");
     section->onCoinsSelected({CHAIN_COIN});
+    require(!section->leavesListed(), "the paths are listed off the GUI thread");
+    waitFor([section] { return section->leavesListed(); }, "the other coins' paths are listed");
     require(combo->currentIndex() == last && section->m_leaf_index == last,
             "the picked path stays for other coins");
     section->m_leaves.leaves.clear();
     section->m_leaf_index = -1;
     section->onCoinsSelected({});
+    waitFor([section] { return section->leavesListed(); }, "the paths are listed again");
     require(combo->currentIndex() == last, "the picked path is selected once listed again");
     combo->setCurrentIndex(0);
 }
@@ -1474,9 +1478,30 @@ auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
             .feeRate = 2.0};
 }
 
+class LeavesReply final : public QObject {
+    Q_OBJECT
+
+public:
+    uint64_t request = 0;
+    std::optional<MusigSpendLeaves> leaves;
+
+public slots:
+
+    void onListed(uint64_t req_id, const MusigSpendLeaves &listed) {
+        if (req_id == request) {
+            leaves = listed;
+        }
+    }
+};
+
 // The leaf of `key` alone, spending CHAIN_COIN.
 auto hotLeaf(MusigAccountController *account, const ChainHotKey &key) -> MusigSpendLeaf {
-    auto leaves = account->spendLeaves({CHAIN_COIN});
+    LeavesReply reply;
+    QObject::connect(account, &MusigAccountController::spendLeavesListed, &reply,
+                     &LeavesReply::onListed, qontrol::UNIQUE);
+    reply.request = account->requestSpendLeaves({CHAIN_COIN});
+    waitFor([&reply] { return reply.leaves.has_value(); }, "the spend paths are listed");
+    auto leaves = *reply.leaves;
     require(leaves.is_ok, "the backend's coin has spend paths");
     auto leaf = std::find_if(leaves.leaves.begin(), leaves.leaves.end(), [&key](const auto &leaf) {
         return leaf.fingerprints.size() == 1 &&

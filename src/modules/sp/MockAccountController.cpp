@@ -191,7 +191,7 @@ protected:
         return QList<backend::Label>{};
     }
 
-    auto readReceiving() -> std::optional<Receiving> override {
+    auto startReceivingRead() -> bool override {
         Receiving receiving{
             .kinds = {{.id = QStringLiteral("sp"), .name = "Silent Payment", .reusable = true},
                       {.id = QStringLiteral("segwit"), .name = "Segwit"},
@@ -199,7 +199,8 @@ protected:
             .addresses = {{.kind = QStringLiteral("sp"),
                            .address = QStringLiteral("sp1qqw3w7z8x9y0a1b2c3d4e5f6g7h8i9j0k1l2m3n4o"
                                                      "5p6q7r8s9t0u1v2w3x4y5z6dummyaddr")}}};
-        return receiving;
+        receivingRead(receiving);
+        return true;
     }
 
     static auto unsupported() -> QString {

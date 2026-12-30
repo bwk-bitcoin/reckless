@@ -46,15 +46,17 @@ public:
     [[nodiscard]] auto addressRefusal(const QString &address) const -> QString override;
     // Once a spend path is chosen: the fee depends on it.
     [[nodiscard]] auto estimatesFee() const -> bool override;
+    // The spend paths shown are those of the coins selected now.
+    [[nodiscard]] auto leavesListed() const -> bool;
 
 public slots:
-    // Refreshes the spend path picker from controller->spendLeaves() for `outpoints`,
-    // every coin when none.
+    // Lists the spend paths of `outpoints` in the picker, every coin's when none.
     void onCoinsSelected(const QStringList &outpoints);
     void onCoinsChanged();
     // The account's chain moved, its coins maybe unchanged: lists the spend paths again
     // when a new block locked or unlocked one.
     void onChainChanged();
+    void onSpendLeavesListed(uint64_t req_id, const MusigSpendLeaves &leaves);
     // The account is back from an endpoint change: spend paths it could not list are
     // listed again.
     void onEndpointStateChanged();
@@ -95,6 +97,10 @@ protected:
     [[nodiscard]] auto keptLeafIndex(std::size_t previous_count,
                                      const QHash<QString, KeyEntry> &keys) const -> int;
     void selectLeaf(int index);
+    // Asks the controller for the spend paths of m_outpoints, or once more after the request
+    // in flight. An account that cannot be read now has none.
+    void listLeaves();
+    void showLeaves(const MusigSpendLeaves &leaves);
     // The spend path picked in the picker, nullptr when none is.
     [[nodiscard]] auto chosenLeaf() const -> const MusigSpendLeaf *;
     [[nodiscard]] auto defaultLeafIndex(const QHash<QString, KeyEntry> &keys) const -> int;
@@ -128,6 +134,14 @@ private:
     catalog::Label *m_leaf_title = nullptr;
     catalog::ComboBox *m_leaf_combo = nullptr;
     MusigSpendLeaves m_leaves;
+    // The coins m_leaves are for, unset until they are first listed.
+    std::optional<QStringList> m_listed_outpoints;
+    // The request in flight, 0 for none, and the coins it is for.
+    uint64_t m_leaves_req = 0;
+    QStringList m_requested_outpoints;
+    bool m_list_again = false;
+    // The picker is filled again even when the paths are the same.
+    bool m_refill = false;
     // The names of the spend paths of m_leaves, as pathNames() gives them.
     QStringList m_leaf_names;
     int m_leaf_index = -1;
