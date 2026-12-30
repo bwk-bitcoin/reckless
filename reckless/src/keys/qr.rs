@@ -171,10 +171,20 @@ impl QrSession {
         }
     }
 
+    /// What names an account to register it or verify its address: a silent payment
+    /// account's keys, never its sp() descriptor, which holds the scan secret; any other
+    /// account's descriptor, as `descriptor_body` gives it.
+    fn account_body(&self, descriptor: &str) -> Result<request::DescriptorBody, Error> {
+        match SpDescriptor::from_str(descriptor) {
+            Ok(sp) => Ok(request::DescriptorBody::SpKeys(sp_keys(&sp)?)),
+            Err(_) => self.descriptor_body(descriptor),
+        }
+    }
+
     pub fn register_descriptor(&mut self, descriptor: &str) -> Result<QrRequest, Error> {
         let body = request::Body::RegisterDescriptor(request::RegisterDescriptor {
             descriptor_alias: hwi::wallet_name(descriptor),
-            descriptor: Some(self.descriptor_body(descriptor)?),
+            descriptor: Some(self.account_body(descriptor)?),
         });
         self.issue(body, None, None, None)
     }
@@ -220,11 +230,7 @@ impl QrSession {
         address: String,
         registration: &QrRegistration,
     ) -> Result<QrRequest, Error> {
-        let body = match SpDescriptor::from_str(descriptor) {
-            Ok(sp) => request::DescriptorBody::SpKeys(sp_keys(&sp)?),
-            Err(_) => self.descriptor_body(descriptor)?,
-        };
-        let (descriptor_body, proof) = registration.carried(body);
+        let (descriptor_body, proof) = registration.carried(self.account_body(descriptor)?);
         let body = request::Body::VerifyAddress(request::VerifyAddress {
             descriptor_alias: hwi::wallet_name(descriptor),
             derivation_path: RustBitcoin::to_ll_path(&path),

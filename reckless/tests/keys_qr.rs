@@ -1514,6 +1514,36 @@ fn registered_form(session: &mut QrSession, descriptor: &str) -> request::Descri
     registration.descriptor.expect("a descriptor body")
 }
 
+/// Whatever its device takes: a silent payment account registers from its keys alone.
+#[test]
+fn a_silent_payment_account_registers_with_its_keys_not_its_descriptor() {
+    use bip377::ll::response::Capabilities;
+    let (descriptor, fp) = sp_descriptor_with_origin();
+    for device in [
+        None,
+        Some(Capabilities::BIP380_DESCRIPTORS),
+        Some(Capabilities::BIP388_WALLET_POLICIES),
+    ] {
+        let mut session = QrSession::new();
+        session.set_device_capabilities(device);
+        assert_eq!(
+            registered_form(&mut session, &descriptor),
+            request::DescriptorBody::SpKeys(request::SpKeys {
+                fingerprint: RustBitcoin::to_ll_fingerprint(
+                    &bitcoin::bip32::Fingerprint::from_str(&fp).unwrap()
+                ),
+                spend_path: RustBitcoin::to_ll_path(
+                    &DerivationPath::from_str("m/352'/1'/0'/0'/0").unwrap()
+                ),
+                scan: request::Scan::Path(RustBitcoin::to_ll_path(
+                    &DerivationPath::from_str("m/352'/1'/0'/1'/0").unwrap()
+                )),
+            }),
+            "{device:?}: FORM 0x03"
+        );
+    }
+}
+
 #[test]
 fn a_request_carries_the_descriptor_form_its_device_takes() {
     use bip377::ll::response::Capabilities;
