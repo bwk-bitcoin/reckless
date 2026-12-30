@@ -39,6 +39,10 @@ auto ServiceContext::descriptor() const -> QString {
     return {};
 }
 
+auto ServiceContext::coinLocks() const -> QJsonObject {
+    return {};
+}
+
 void ServiceContext::backup(backend::RequestId token) {
     emit failed(token, TR("account-no-backup"));
 }

@@ -107,6 +107,8 @@ public:
           m_network(context->network()) {
         connect(context, &ServiceContext::addressesChanged, this,
                 &IAccountBackend::addressesChanged, qontrol::UNIQUE);
+        connect(context, &ServiceContext::coinLocksChanged, this,
+                &AccountService::onCoinLocksChanged, qontrol::UNIQUE);
         connect(context, &ServiceContext::addressCreated, this, &AccountService::onAddressCreated,
                 qontrol::UNIQUE);
         connect(context, &ServiceContext::backupCreated, this, &AccountService::onBackupCreated,
@@ -165,13 +167,17 @@ public:
         context()->newAddress(track(request_id), kind);
     }
 
-    // extension::ADDRESS_KIND_TITLES, answered at once.
+    // extension::ADDRESS_KIND_TITLES and extension::COIN_LOCKS, answered at once.
     void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
-        if (operation != extension::ADDRESS_KIND_TITLES) {
+        if (operation == extension::ADDRESS_KIND_TITLES) {
+            emit valueResult(request_id, services::addressKindTitles());
+        } else if (operation != extension::COIN_LOCKS) {
             Adapter::value(request_id, operation, payload);
-            return;
+        } else if (context() == nullptr) {
+            emit error(request_id, closed());
+        } else {
+            emit valueResult(request_id, context()->coinLocks());
         }
-        emit valueResult(request_id, services::addressKindTitles());
     }
 
     void backup(backend::RequestId request_id) override {
@@ -201,6 +207,10 @@ public:
     }
 
 public slots:
+
+    void onCoinLocksChanged() {
+        emit valueEvent(extension::COIN_LOCKS, context()->coinLocks());
+    }
 
     void onAddressCreated(backend::RequestId token, const backend::Address &address) {
         if (auto request = take(token); request.has_value()) {

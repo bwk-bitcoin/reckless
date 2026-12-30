@@ -1787,6 +1787,34 @@ mod ffi {
         pub leaves: Vec<MusigSpendLeaf>,
     }
 
+    /// Where one spend path stands for one coin.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct MusigPathLock {
+        pub timelocked: bool,
+        /// Whether `blocks` is known: neither before the coin confirms under an `older()`,
+        /// nor without a chain tip, nor for a timelock that is not in blocks.
+        pub known: bool,
+        /// Blocks left before the path can spend the coin, 0 once it can.
+        pub blocks: u32,
+    }
+
+    /// The spend paths of one unspent coin, in the order of `MusigCoinLocks::leaves`.
+    #[derive(Debug, Clone)]
+    pub struct MusigCoinLock {
+        pub outpoint: String,
+        pub paths: Vec<MusigPathLock>,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct MusigCoinLocks {
+        pub is_ok: bool,
+        pub error: String,
+        /// The account's spend paths.
+        pub leaves: Vec<MusigSpendLeaf>,
+        /// Every unspent coin.
+        pub coins: Vec<MusigCoinLock>,
+    }
+
     /// Receive address 0 of a musig() descriptor, before any account holds it,
     /// with what IKeys::verifyAddress needs (the AddressVerifyInfo of that address).
     #[derive(Debug, Clone)]
@@ -3473,6 +3501,8 @@ mod ffi {
         ) -> TransactionSimulation;
         /// Every spend path for the coins `outpoints`, `spendable` at the current tip.
         fn spend_leaves(self: &MusigAccount, outpoints: Vec<String>) -> MusigSpendLeaves;
+        /// How long each spend path still has to wait for each unspent coin.
+        fn coin_locks(self: &MusigAccount) -> MusigCoinLocks;
         /// Per cosigner nonce / partial sig counts of the PSBT.
         fn round_status(self: &MusigAccount, psbt_v2_hex: &str) -> MusigRoundStatus;
         /// Aggregates partial sigs and returns the finalized PSBT and transaction.
@@ -4182,22 +4212,23 @@ pub use ffi::{
     FeedSourceState, FingerprintsResult, FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure,
     KeyInfo, KeyInfoResult, KeyOpResult, KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult,
     LabelEntry, LabelKind, LabelSnapshot, LiveDevice, LogLevel, MnemonicResult,
-    MusigAttemptSnapshot, MusigCreationRequest, MusigFinalizeResult, MusigRound, MusigSignerRoute,
-    MusigSpendLeaf, Network, Notification, NotificationFlag, Output, PluginAccess,
-    PluginAccessHistory, PluginAccessRequest, PluginAppCatalog, PluginDescription, PluginGrant,
-    PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
-    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
-    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
-    PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
-    PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
-    QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,
-    ReceiveKind, RegtestDefaults, RetryDecision, RustChainTip, RustCoin, RustSelectedInput,
-    RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,
-    SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtInput,
-    SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore,
-    SendAmounts, SignResult, SigningCandidate, SigningPlan, SigningProgress, SigningStage,
-    SpCreationRequest, SpendAvailability, SpendCoinStatus, SpendCoinsResult, SpendError,
-    SpendLockKind, SpendMaturity, TransactionSimulation, TransactionTemplate, UnsignedPsbt,
+    MusigAttemptSnapshot, MusigCoinLock, MusigCoinLocks, MusigCreationRequest, MusigFinalizeResult,
+    MusigPathLock, MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification,
+    NotificationFlag, Output, PluginAccess, PluginAccessHistory, PluginAccessRequest,
+    PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess, PluginMetadata,
+    PluginMetadataField, PluginMetadataKind, PluginRemovalEntry, PluginRemovalListResult,
+    PluginRemovalPhase, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
+    PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
+    PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
+    PsbtImport, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
+    ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
+    RustChainTip, RustCoin, RustSelectedInput, RustSpendCoin, RustSpendLock, RustSpendVariant,
+    RustTx, RustTxDetails, RustTxIo, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
+    SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
+    SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate, SigningPlan,
+    SigningProgress, SigningStage, SpCreationRequest, SpendAvailability, SpendCoinStatus,
+    SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity, TransactionSimulation,
+    TransactionTemplate, UnsignedPsbt,
 };
 pub use hwi::{new_hwi_service, HwiPoll, HwiReceiver, HwiService};
 pub use hwi_config::{

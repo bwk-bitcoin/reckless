@@ -20,6 +20,27 @@ pub(crate) fn timelocks(locks: Locks) -> (u32, u32) {
     )
 }
 
+/// Blocks left before a coin confirmed at `height` can be spent after `relative` blocks and
+/// from height `absolute` (0 for none), with the chain at `tip`: 0 once it can. None without
+/// the heights this counts from.
+pub(crate) fn blocks_left(
+    relative: u32,
+    absolute: u32,
+    height: Option<u32>,
+    tip: Option<u32>,
+) -> Option<u32> {
+    let after_coin = match relative {
+        0 => 0,
+        // Spendable in the block after the tip.
+        blocks => (height? + blocks).saturating_sub(tip? + 1),
+    };
+    let from_height = match absolute {
+        0 => 0,
+        height => height.saturating_sub(tip?),
+    };
+    Some(after_coin.max(from_height))
+}
+
 fn has_key(path: &PolicyPath, (fingerprint, derivation): &KeySource) -> bool {
     let steps: &[_] = derivation.as_ref();
     // Without the address index.
@@ -101,7 +122,7 @@ pub(crate) fn keep_path_origins(
 mod tests {
     use bitcoin::{absolute::LockTime, transaction::Version, Sequence, Transaction, TxIn};
 
-    use crate::spend_paths::paths_of_tx;
+    use crate::spend_paths::{blocks_left, paths_of_tx};
 
     #[test]
     fn a_transaction_names_its_path_by_its_exact_timelock() {
@@ -135,6 +156,32 @@ mod tests {
                 "sequence {} and locktime {}",
                 tx.input[0].sequence,
                 tx.lock_time
+            );
+        }
+    }
+
+    #[test]
+    fn a_timelock_counts_down_to_its_last_block() {
+        for (relative, absolute, height, tip, left) in [
+            (0, 0, None, None, Some(0)),
+            (10, 0, Some(150), Some(155), Some(4)),
+            (10, 0, Some(150), Some(158), Some(1)),
+            (10, 0, Some(150), Some(159), Some(0)),
+            (10, 0, Some(150), Some(400), Some(0)),
+            (10, 0, None, Some(155), None),
+            (10, 0, Some(150), None, None),
+            (0, 200, None, Some(199), Some(1)),
+            (0, 200, None, Some(200), Some(0)),
+            (0, 200, Some(150), None, None),
+            (10, 200, Some(150), Some(155), Some(45)),
+            (100, 200, Some(150), Some(155), Some(94)),
+            (10, 200, Some(150), Some(200), Some(0)),
+            (10, 200, None, Some(200), None),
+        ] {
+            assert_eq!(
+                blocks_left(relative, absolute, height, tip),
+                left,
+                "older {relative}, after {absolute}, coin at {height:?}, tip {tip:?}"
             );
         }
     }

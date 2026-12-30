@@ -90,6 +90,9 @@ public:
     [[nodiscard]] virtual auto backupDescription() const -> backend::BackupDescription;
     // The account's descriptor, empty for an account with none to give.
     [[nodiscard]] virtual auto descriptor() const -> QString;
+    // How long each spend path still has to wait for each coin (extension::COIN_LOCKS): empty
+    // for an account with none to choose.
+    [[nodiscard]] virtual auto coinLocks() const -> QJsonObject;
     // The account's backup, encrypted to its keys: answers backupCreated(). An account
     // with none to give answers failed().
     virtual void backup(backend::RequestId token);
@@ -108,6 +111,7 @@ signals:
     void stateChanged();
     void settingsChanged();
     void endpointsBusyChanged(bool busy);
+    void coinLocksChanged();
 
     void coinsSelected(backend::RequestId token, backend::CraftResult result);
     void addressCreated(backend::RequestId token, backend::Address address);

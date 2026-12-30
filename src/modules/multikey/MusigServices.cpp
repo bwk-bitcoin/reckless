@@ -1,13 +1,21 @@
 #include "modules/multikey/MusigServices.h"
 
+#include "account/InterfaceEnums.h"
 #include "account/RequestId.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/settings.h"
+#include "interfaces/host.h"
+#include "interfaces/keys.h"
+#include "modules/multikey/MusigModule.h"
 
 #include <QDebug>
+#include <QJsonArray>
+#include <QStringList>
 #include <QThread>
+#include <common.h>
+#include <utility>
 
 namespace musig {
 
@@ -53,10 +61,45 @@ auto chainView(const backend::IBlockchain &chain, quint32 gap_limit) -> ChainVie
     return view;
 }
 
+// `locks` as extension::COIN_LOCKS answers them, `names` naming its spend paths and `keys`, by
+// lowercase fingerprint, their signers.
+auto toJson(const MusigCoinLocks &locks, const QStringList &names,
+            const QHash<QString, KeyEntry> &keys) -> QJsonObject {
+    QJsonArray paths;
+    for (const auto &leaf : locks.leaves) {
+        QJsonArray signers;
+        for (const auto &signer : leaf.fingerprints) {
+            auto fingerprint = account::services::toQString(signer);
+            auto alias = keys.value(fingerprint.toLower()).alias;
+            signers.append(alias.isEmpty() ? fingerprint : alias);
+        }
+        paths.append(QJsonObject{{QStringLiteral("name"), names.value(paths.size())},
+                                 {QStringLiteral("signers"), signers},
+                                 {QStringLiteral("threshold"), static_cast<qint64>(leaf.threshold)},
+                                 {QStringLiteral("relative"), static_cast<qint64>(leaf.relative)},
+                                 {QStringLiteral("absolute"), static_cast<qint64>(leaf.absolute)}});
+    }
+    QJsonObject coins;
+    for (const auto &coin : locks.coins) {
+        QJsonArray left;
+        for (const auto &path : coin.paths) {
+            QJsonObject lock{{QStringLiteral("timelocked"), path.timelocked}};
+            if (path.known) {
+                lock.insert(QStringLiteral("blocks"), static_cast<qint64>(path.blocks));
+            }
+            left.append(lock);
+        }
+        coins.insert(account::services::toQString(coin.outpoint), left);
+    }
+    return {{QStringLiteral("paths"), paths}, {QStringLiteral("coins"), coins}};
+}
+
 } // namespace
 
 MusigServices::MusigServices(const QString &account, MusigAccountController *controller)
     : AccountServices(account, controller) {
+    connect(controller, &MusigAccountController::updateCoins, this, &MusigServices::onLocksChanged,
+            qontrol::UNIQUE);
 }
 
 void MusigServices::broadcast(backend::RequestId token, QByteArray transaction) {
@@ -95,6 +138,22 @@ auto MusigServices::backupBackend() const -> BackupBackend {
         }
     }
     return backend;
+}
+
+auto MusigServices::coinLocks() const -> QJsonObject {
+    // Nothing read yet: the account may not be loaded.
+    if (m_locks.leaves.empty()) {
+        return {};
+    }
+    QHash<QString, KeyEntry> entries;
+    if (auto *keys = Host::get()->keys(MusigModule::get()); keys != nullptr) {
+        auto listed = keys->keys(account::toPublic<plugin::Network>(owner()->network()));
+        for (const auto &entry : listed.entries) {
+            entries.insert(entry.fingerprint.toLower(), entry);
+        }
+    }
+    owner()->nameAbsentKeys(entries);
+    return toJson(m_locks, owner()->pathNames(m_locks.leaves), entries);
 }
 
 void MusigServices::attachSettings(backend::IBackendSettings *settings) {
@@ -165,6 +224,7 @@ void MusigServices::feedChain() {
     }
     if (m_chain == nullptr) {
         wallet->clear_chain_view();
+        onLocksChanged();
         return;
     }
     ChainView view{};
@@ -175,6 +235,7 @@ void MusigServices::feedChain() {
     if (!wallet->set_chain_view(std::move(view))) {
         qWarning() << "MusigServices: the account refused what its blockchain backend reports";
     }
+    onLocksChanged();
 }
 
 void MusigServices::revealChange(quint32 descriptor, quint32 keychain, quint32 index,
@@ -205,6 +266,40 @@ void MusigServices::takeReceive(backend::RequestId token, quint32 index) {
 }
 
 // ===== Slots =====
+
+void MusigServices::onLocksChanged() {
+    if (m_locks_result != nullptr) {
+        m_locks_again = true;
+        return;
+    }
+    auto *wallet = rustAccount();
+    if (wallet == nullptr || !available()) {
+        return;
+    }
+    m_locks_result = std::make_shared<MusigCoinLocks>();
+    auto *worker =
+        QThread::create([result = m_locks_result, wallet] { *result = wallet->coin_locks(); });
+    connect(worker, &QThread::finished, this, &MusigServices::onLocksWorkerFinished,
+            qontrol::UNIQUE);
+    controller()->startWorker(worker);
+}
+
+void MusigServices::onLocksWorkerFinished() {
+    auto locks = std::exchange(m_locks_result, nullptr);
+    if (locks->is_ok) {
+        auto before = coinLocks();
+        m_locks = *locks;
+        if (coinLocks() != before) {
+            emit coinLocksChanged();
+        }
+    } else {
+        qWarning() << "MusigServices: the coins' timelocks could not be read:"
+                   << account::services::toQString(locks->error);
+    }
+    if (std::exchange(m_locks_again, false)) {
+        onLocksChanged();
+    }
+}
 
 void MusigServices::onChainChanged() {
     feedChain();

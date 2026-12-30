@@ -6,10 +6,12 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonObject>
 #include <QPointer>
 #include <QString>
 #include <QtGlobal>
 #include <functional>
+#include <memory>
 #include <reckless.h>
 
 namespace backend {
@@ -38,6 +40,8 @@ public:
     // Names the blockchain backend plugin the account syncs from, with the endpoints it
     // declares fit for a backup (backend::EndpointInfo::backup).
     void backup(backend::RequestId token) override;
+    // As last read, the paths and their signers under the names they have now.
+    [[nodiscard]] auto coinLocks() const -> QJsonObject override;
     // Takes the endpoints of a backup from `settings`, the blockchain backend plugin's, none
     // with null.
     void attachSettings(backend::IBackendSettings *settings);
@@ -56,6 +60,10 @@ public:
                       const std::function<void(const QString &error)> &done);
 
 public slots:
+    // Reads the coins' timelocks again, on a worker: a coin or the tip may have changed. One
+    // read at a time: a change during a read is read again once it answers.
+    void onLocksChanged();
+    void onLocksWorkerFinished();
     void onChainChanged();
     // The reveal of a receive address answered: the address is handed out. The reveal of a
     // change answered: its PSBT is handed out.
@@ -77,6 +85,10 @@ private:
         quint32 index = 0;
     };
 
+    MusigCoinLocks m_locks{};
+    // The read in flight, null while none runs.
+    std::shared_ptr<MusigCoinLocks> m_locks_result;
+    bool m_locks_again = false;
     QPointer<backend::IBlockchain> m_chain;
     quint32 m_gap_limit = 0;
     QPointer<backend::IBackendSettings> m_settings;

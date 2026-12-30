@@ -23,7 +23,7 @@ use bwk::{
         address_store::AddressEntry, label_store::LabelKey,
         notification::Notification as BwkNotification, scanner::ElectrumScanner,
     },
-    bwk_sign::musig::MusigRound as BwkMusigRound,
+    bwk_sign::{miniscript, musig::MusigRound as BwkMusigRound},
     bwk_tx::{
         bwk_psbt::PsbtV2,
         recipient::{ChangeRecipientProvider, Recipient},
@@ -46,13 +46,13 @@ use crate::{
     ffi::{
         AccountBackup, AddressVerifyInfo, BackupBackend, BroadcastRecord, BroadcastReport,
         ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
-        LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCosignerStatus, MusigDescriptorResult,
-        MusigElectrumUrlResult, MusigFinalizeResult, MusigReceiveAddress, MusigRound,
-        MusigRoundStatus, MusigSpendLeaf, MusigSpendLeaves, Network, Output, ReceiveAddress,
-        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
-        SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList, SavedPsbtMutation,
-        SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore, TransactionSimulation,
-        TransactionTemplate, UnsignedPsbt,
+        LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCoinLock, MusigCoinLocks,
+        MusigCosignerStatus, MusigDescriptorResult, MusigElectrumUrlResult, MusigFinalizeResult,
+        MusigPathLock, MusigReceiveAddress, MusigRound, MusigRoundStatus, MusigSpendLeaf,
+        MusigSpendLeaves, Network, Output, ReceiveAddress, ReceiveAddressResult, ReceiveKind,
+        RustChainTip, RustCoin, RustTx, RustTxDetails, SavedPsbtAttemptState, SavedPsbtEntry,
+        SavedPsbtImport, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset,
+        SavedPsbtRestore, TransactionSimulation, TransactionTemplate, UnsignedPsbt,
     },
     keys::{
         bridge::{merge_signed_psbt, musig_session_restart},
@@ -61,7 +61,7 @@ use crate::{
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
-    spend_paths::paths_of_tx,
+    spend_paths::{blocks_left, paths_of_tx},
     spending::account_type,
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
@@ -948,6 +948,62 @@ impl MusigAccount {
             },
             Err(e) => error(format!("Failed to list spend paths: {e}")),
         }
+    }
+
+    /// How long each spend path still has to wait for each unspent coin, at the tip
+    /// spend_leaves() reads.
+    pub fn coin_locks(&self) -> MusigCoinLocks {
+        match self.read_coin_locks() {
+            Ok((leaves, coins)) => MusigCoinLocks {
+                is_ok: true,
+                error: String::new(),
+                leaves,
+                coins,
+            },
+            Err(error) => MusigCoinLocks {
+                is_ok: false,
+                error,
+                leaves: Vec::new(),
+                coins: Vec::new(),
+            },
+        }
+    }
+
+    fn read_coin_locks(&self) -> Result<(Vec<MusigSpendLeaf>, Vec<MusigCoinLock>), String> {
+        let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
+        let chain = self.chain_view()?;
+        let chain = chain.as_ref();
+        // Read before the paths: one a new block opens meanwhile is open, never unknown.
+        let tip = match chain {
+            Some(chain) => chain.tip(),
+            None => inner.account.header_store().and_then(|store| store.tip()),
+        };
+        let scanner = inner.account.scanner();
+        let taproot = matches!(scanner.descriptor(), miniscript::Descriptor::Tr(_));
+        let coins: Vec<Coin> = match chain {
+            Some(chain) => chain.fundings().map(|(coin, _)| coin.clone()).collect(),
+            None => scanner
+                .coins()
+                .into_values()
+                .map(|entry| entry.coin)
+                .collect(),
+        };
+        let locks = coins
+            .iter()
+            .filter(|coin| !matches!(coin.status, CoinStatus::Spent | CoinStatus::BeingSpend))
+            .map(|coin| {
+                let height = coin.height.and_then(|height| u32::try_from(height).ok());
+                let paths = spend_leaves(&inner.account, chain, &[coin.outpoint])?
+                    .iter()
+                    .map(|leaf| path_lock(leaf, taproot, height, tip))
+                    .collect();
+                Ok(MusigCoinLock {
+                    outpoint: coin.outpoint.to_string(),
+                    paths,
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        Ok((spend_leaves(&inner.account, chain, &[])?, locks))
     }
 
     /// The unsigned PSBT of `tx_template`. Its change goes to the change index after the
@@ -2387,6 +2443,32 @@ fn spend_leaves(
         .collect())
 }
 
+/// Where `leaf` stands for a coin confirmed at `height`, `leaf` read for that coin.
+fn path_lock(
+    leaf: &MusigSpendLeaf,
+    taproot: bool,
+    height: Option<u32>,
+    tip: Option<u32>,
+) -> MusigPathLock {
+    // A script whose policy is not a list of paths may hold timelocks it does not tell.
+    let untold = leaf.key_path && !taproot;
+    let blocks = match (
+        leaf.spendable,
+        blocks_left(leaf.relative, leaf.absolute, height, tip),
+    ) {
+        _ if untold => None,
+        (true, _) => Some(0),
+        // Nothing left to wait for in blocks: its timelock is a time.
+        (false, Some(0)) => None,
+        (false, blocks) => blocks,
+    };
+    MusigPathLock {
+        timelocked: leaf.relative != 0 || leaf.absolute != 0 || !leaf.spendable,
+        known: blocks.is_some(),
+        blocks: blocks.unwrap_or(0),
+    }
+}
+
 /// Whether `leaf` is a path of a wsh() policy, which has no tap leaf to name it.
 fn is_policy_leaf(leaf: &MusigSpendLeaf) -> bool {
     !leaf.key_path && leaf.leaf_hash.is_empty()
@@ -3557,6 +3639,132 @@ mod tests {
         let outpoint = view.outputs[0].outpoint.clone();
         assert!(account.set_chain_view(view), "report taken");
         (directory, account, outpoint)
+    }
+
+    /// The blocks left on each path of the coin at `outpoint`, None when not known, checked
+    /// against what the spend paths say of it.
+    fn blocks_left_of(account: &MusigAccount, outpoint: &str) -> Vec<Option<u32>> {
+        let locks = account.coin_locks();
+        assert!(locks.is_ok, "coin locks: {}", locks.error);
+        let coin = locks
+            .coins
+            .iter()
+            .find(|coin| coin.outpoint == outpoint)
+            .expect("the coin is listed");
+        let leaves = account.spend_leaves(vec![outpoint.to_string()]).leaves;
+        assert_eq!(
+            (locks.leaves.len(), coin.paths.len()),
+            (leaves.len(), leaves.len()),
+            "one lock per spend path"
+        );
+        for (leaf, lock) in leaves.iter().zip(&coin.paths) {
+            assert!(
+                !lock.known || leaf.spendable == (lock.blocks == 0),
+                "{lock:?} agrees with {leaf:?}"
+            );
+        }
+        coin.paths
+            .iter()
+            .map(|lock| lock.known.then_some(lock.blocks))
+            .collect()
+    }
+
+    #[test]
+    fn coin_locks_count_the_blocks_left_on_each_path() {
+        for (descriptor, tip, left) in [
+            (liana_wsh(), 155, vec![Some(0), Some(4)]),
+            (liana_wsh(), 158, vec![Some(0), Some(1)]),
+            (liana_wsh(), 159, vec![Some(0), Some(0)]),
+            (liana_tr(), 155, vec![Some(0), Some(4), Some(14)]),
+            (liana_tr(), 159, vec![Some(0), Some(0), Some(10)]),
+            (liana_tr(), 169, vec![Some(0), Some(0), Some(0)]),
+        ] {
+            let (_directory, account, coin) = policy_account(&descriptor, tip);
+            assert_eq!(
+                blocks_left_of(&account, &coin),
+                left,
+                "a coin at 150, the tip at {tip}, of {descriptor}"
+            );
+            let locks = account.coin_locks();
+            assert_eq!(locks.coins.len(), 2, "the spent coin has no lock");
+            assert!(
+                locks.coins.iter().all(|coin| {
+                    !coin.paths[0].timelocked && coin.paths[1..].iter().all(|path| path.timelocked)
+                }),
+                "every path but the primary one is timelocked: {:?}",
+                locks.coins
+            );
+        }
+    }
+
+    #[test]
+    fn coin_locks_are_unknown_without_the_heights_they_count_from() {
+        let (_directory, account) = chain_account_of(&liana_wsh());
+        let mut view = chain_view(&account, 20);
+        let coin = view.outputs[0].outpoint.clone();
+        view.outputs[0].height = 0;
+        assert!(account.set_chain_view(view), "report taken");
+        assert_eq!(
+            blocks_left_of(&account, &coin),
+            [Some(0), None],
+            "the recovery timelock of an unconfirmed coin has not started"
+        );
+        let mut view = chain_view(&account, 20);
+        view.has_tip = false;
+        assert!(account.set_chain_view(view), "report taken");
+        assert_eq!(
+            blocks_left_of(&account, &coin),
+            [Some(0), None],
+            "nothing is counted without a tip"
+        );
+    }
+
+    #[test]
+    fn coin_locks_never_open_a_timelock_they_cannot_read() {
+        let primary = chain_key(CHAIN_SEED, 0);
+        let recovery = chain_key(92, 0);
+        // older(4194305) waits 512 seconds.
+        let (_directory, account, coin) = policy_account(
+            &format!("tr({primary},and_v(v:pk({recovery}),older(4194305)))"),
+            CHAIN_TIP,
+        );
+        assert_eq!(
+            blocks_left_of(&account, &coin),
+            [Some(0), None],
+            "a timelock in seconds"
+        );
+        assert!(
+            account.coin_locks().coins[0].paths[1].timelocked,
+            "it is a timelock all the same"
+        );
+        let (_directory, account, coin) = policy_account(
+            &format!("wsh(thresh(2,pk({primary}),s:pk({recovery}),sln:older(10)))"),
+            155,
+        );
+        assert_eq!(
+            blocks_left_of(&account, &coin),
+            [None],
+            "a policy that is not a list of paths"
+        );
+    }
+
+    #[test]
+    fn coin_locks_of_a_policy_without_timelock_are_open() {
+        let (_directory, account, coin) =
+            policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+        assert_eq!(
+            blocks_left_of(&account, &coin),
+            [Some(0)],
+            "the key path is open"
+        );
+        assert!(
+            account
+                .coin_locks()
+                .coins
+                .iter()
+                .all(|coin| !coin.paths[0].timelocked),
+            "it has no timelock"
+        );
     }
 
     #[test]

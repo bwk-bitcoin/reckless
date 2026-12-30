@@ -25,6 +25,14 @@ inline const QString ENDPOINT_CAPABILITIES = QStringLiteral("reckless.endpointCa
 // out is titled by its name.
 inline const QString ADDRESS_KIND_TITLES = QStringLiteral("reckless.addressKindTitles");
 
+// IAccountBackend::value(), no payload: how long each spend path still has to wait for each
+// unspent coin, as {"paths": [{"name": text, empty for none, "signers": [names], "threshold":
+// int, "relative": blocks after the coin confirms, "absolute": height, 0 for none}], "coins":
+// {"<txid:vout>": [{"timelocked": bool, "blocks": left before it can spend the coin, absent
+// when not known} per path]}}, empty for an account whose coins have no spend path to choose.
+// The same value comes as a valueEvent() of this name whenever it changes.
+inline const QString COIN_LOCKS = QStringLiteral("reckless.coinLocks");
+
 // IBackendSettings::value(), no payload: whether an endpoint operation (a test, a save, a
 // connection change) runs, as a bool. The same value comes as a valueEvent() of this name
 // whenever it changes.

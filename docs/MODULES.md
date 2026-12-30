@@ -1546,6 +1546,7 @@ account's `account::ServiceContext`, which the account controller owns:
 | `IBackendSettings` | `reckless.endpointCapabilities`    | endpoint id    | the BlindBit server's `{tweaksOnly, tweaksFullBasic, tweaksFullWithDustFilter, tweaksCutThroughWithDustFilter}` |
 | `IBackendSettings` | `reckless.endpointsBusy`           | none           | whether an endpoint operation runs; also sent as a `valueEvent()` of that name when it changes |
 | `IAccountBackend`  | `reckless.addressKindTitles`       | none           | per address kind id: the title of its list of addresses awaiting payment, in the current language |
+| `IAccountBackend`  | `reckless.coinLocks`               | none           | `{paths, coins}`: each spend path's `{name, signers, threshold, relative, absolute}`, and per unspent coin outpoint, for each path in that order, `{timelocked, blocks?}`, `blocks` left before it can spend the coin, absent when not known; empty for an SP account; also sent as a `valueEvent()` of that name when it changes |
 | `IAccountBackend`, a restore target | `reckless.restoreBackend` | module id | none: the blockchain backend the next `restore()` saves, empty for Electrum; also sent as a `valueEvent()` of that name before `backupInspected()`, with the backup's backend `{moduleId, pluginId, name, endpoints}`, null for Electrum |
 
 A restore target also sends `reckless.restoredAccount` as a `valueEvent()` before
