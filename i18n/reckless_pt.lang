@@ -1798,7 +1798,7 @@ settings-disable-question
 settings-disable-refused => "Could not disable %1" => "Não foi possível desativar %1"
 settings-disable-refused-text
 => "The plugin refused to stop. It stays enabled. Close its accounts, then try again."
-=> "O plugin recusou-se a parar. Continua ativado. Feche as suas contas e tente novamente.";;
+=> "O plugin se recusou a parar. Ele continua ativado. Feche suas contas e tente novamente.";;
 settings-disable-themes
 => "Its themes (%1) are removed. If one is in use, Reckless switches to Light."
 => "Seus temas (%1) são removidos. Se um deles estiver em uso, o Reckless muda para Claro.";;

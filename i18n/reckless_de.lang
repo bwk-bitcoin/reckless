@@ -1644,7 +1644,7 @@ restore-device-ask
 => "Klicken, um dieses Gerät zu versuchen";;
 restore-device-description
 => "Click a signing device of this account to decrypt the backup, once it is plugged in and unlocked."
-=> "Klicken Sie auf ein angeschlossenes und entsperrtes Signiergerät dieses Kontos, um das Backup zu entschlüsseln.";;
+=> "Klicken Sie auf ein angeschlossenes und entsperrtes Signiergerät dieses Kontos, um die Sicherung zu entschlüsseln.";;
 restore-device-failed
 => "Failed to decrypt the file with this device"
 => "Die Datei konnte mit diesem Gerät nicht entschlüsselt werden";;
