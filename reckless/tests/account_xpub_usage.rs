@@ -53,6 +53,7 @@ fn cached_account() -> CachedAccount {
             descriptor: format!("tr(musig({})/<0;1>/*)", participants.join(",")),
             electrum_url: String::new(),
             verify_certificate: true,
+            path_names: vec![],
         },
         manager,
         fingerprints,

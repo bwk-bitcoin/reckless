@@ -13,8 +13,8 @@ use bitcoin::{
 use bwk_sp::receiver::bip39::Mnemonic;
 use reckless::{
     compile_policy, musig_first_receive_address, new_config, new_musig_account, renewable_height,
-    review_policy, set_datadir, Network, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath,
-    PolicySemantic, PolicySpec, MUSIG_PLUGIN_ID,
+    review_policy, set_datadir, spend_path_indexes, MusigSpendLeaf, Network, PolicyKey,
+    PolicyKeyType, PolicyLocktime, PolicyPath, PolicySemantic, PolicySpec, MUSIG_PLUGIN_ID,
 };
 use temp_dir::TempDir;
 
@@ -160,6 +160,54 @@ fn the_creator_timelocks_compile() {
             "expected {locktime:?} {value} back, got {back:?}"
         );
     }
+}
+
+/// A spend leaf names the policy path it spends, whichever of its signers it takes.
+#[test]
+fn a_spend_leaf_is_matched_to_its_path() {
+    let lock = 144 * 30;
+    let mut spec = timelocked_spec(PolicyLocktime::Relative, lock);
+    spec.paths[1]
+        .keys
+        .push(key(SECOND_MNEMONIC, PolicyKeyType::Internal));
+    let compiled = compile_policy(spec);
+    assert!(compiled.is_ok, "compile: {}", compiled.error);
+    let paths = review_policy(compiled.descriptor.clone()).paths;
+    let index_of = |locktime| {
+        paths
+            .iter()
+            .position(|path| path.locktime == locktime)
+            .expect("the path is reviewed") as i32
+    };
+    let primary = index_of(PolicyLocktime::None);
+    let recovery = index_of(PolicyLocktime::Relative);
+    let fingerprint = |mnemonic: &str| key(mnemonic, PolicyKeyType::Internal).fingerprint;
+    let leaf = |key_path, relative, signers: [&str; 2]| MusigSpendLeaf {
+        key_path,
+        relative,
+        fingerprints: signers.map(fingerprint).to_vec(),
+        ..Default::default()
+    };
+
+    let indexes = spend_path_indexes(
+        &compiled.descriptor,
+        &[
+            leaf(
+                paths[primary as usize].key_path,
+                0,
+                [TEST_MNEMONIC, SECOND_MNEMONIC],
+            ),
+            leaf(false, lock, [TEST_MNEMONIC, THIRD_MNEMONIC]),
+            leaf(false, lock, [SECOND_MNEMONIC, THIRD_MNEMONIC]),
+            leaf(false, lock + 1, [SECOND_MNEMONIC, THIRD_MNEMONIC]),
+        ],
+    );
+
+    assert_eq!(
+        indexes,
+        [primary, recovery, recovery, -1],
+        "each leaf under its own path, an unknown timelock under none"
+    );
 }
 
 // ===== Receive Address Tests =====

@@ -17,7 +17,7 @@ use bwk_bup::{
 };
 
 use crate::ffi::{
-    Network, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
+    MusigSpendLeaf, Network, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
     PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
     PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec,
 };
@@ -193,6 +193,43 @@ pub fn review_policy(descriptor: String) -> PolicyReview {
             leaf_count: 0,
         },
     }
+}
+
+pub fn spend_path_indexes(descriptor: &str, leaves: &[MusigSpendLeaf]) -> Vec<i32> {
+    let review = review_policy(descriptor.to_string());
+    leaves
+        .iter()
+        .map(|leaf| {
+            let mut fitting = review
+                .paths
+                .iter()
+                .enumerate()
+                .filter(|(_, path)| spends_path(leaf, path));
+            match (fitting.next(), fitting.next()) {
+                (Some((i, _)), None) => i as i32,
+                _ => -1,
+            }
+        })
+        .collect()
+}
+
+/// Whether `leaf` is one of the ways to spend `path`: the key path, or a subset of its
+/// signers under its timelock.
+fn spends_path(leaf: &MusigSpendLeaf, path: &PolicyReviewPath) -> bool {
+    if leaf.key_path || path.key_path {
+        return leaf.key_path && path.key_path;
+    }
+    let (relative, absolute) = match path.locktime {
+        PolicyLocktime::Relative => (path.locktime_value, 0),
+        PolicyLocktime::AbsoluteRenewable | PolicyLocktime::Absolute => (0, path.locktime_value),
+        _ => (0, 0),
+    };
+    let signs = |key: &PolicyReviewKey| leaf.fingerprints.contains(&key.fingerprint);
+    leaf.relative == relative
+        && leaf.absolute == absolute
+        && leaf.fingerprints.len() == path.threshold as usize
+        && path.keys.iter().filter(|key| signs(key)).count() == leaf.fingerprints.len()
+        && path.keys.iter().all(|key| !key.mandatory || signs(key))
 }
 
 fn compile_spec(spec: &PolicySpec, placeholder_keys: bool) -> PolicyCompileResult {

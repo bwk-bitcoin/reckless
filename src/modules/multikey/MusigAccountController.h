@@ -79,6 +79,11 @@ public:
     [[nodiscard]] auto blockchainBackend() const -> QString;
     // The first block that can pay the account, a restored backup's: 0 when unknown.
     [[nodiscard]] auto birthdayHeight() const -> quint32;
+    // The names typed for the account's spend paths, in the order review_policy() lists
+    // them, empty for one that has none.
+    [[nodiscard]] auto pathNames() const -> QStringList;
+    // The name typed for the spend path each of `leaves` spends, empty when it has none.
+    [[nodiscard]] auto pathNames(const rust::Vec<MusigSpendLeaf> &leaves) const -> QStringList;
     // A plugin is chosen as the blockchain backend but none supplies it: the services hold
     // no blockchain until it is installed or another backend is chosen.
     [[nodiscard]] auto blockchainBackendMissing() const -> bool;

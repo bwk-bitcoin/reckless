@@ -352,6 +352,9 @@ mod ffi {
         pub descriptor: String,
         pub electrum_url: String,
         pub verify_certificate: bool,
+        /// The names typed for the spend paths, in the order `review_policy` lists them:
+        /// an empty one was not named.
+        pub path_names: Vec<String>,
     }
 
     #[derive(Debug, Clone, Default)]
@@ -2013,6 +2016,9 @@ mod ffi {
         fn compile_policy(spec: PolicySpec) -> PolicyCompileResult;
         /// `Policy::from_descriptor` of BIP-390 text, key types read from R.
         fn review_policy(descriptor: String) -> PolicyReview;
+        /// For each of `leaves`, the index in `review_policy(descriptor)` of the path it
+        /// spends, -1 when none or several fit it.
+        fn spend_path_indexes(descriptor: &str, leaves: &[MusigSpendLeaf]) -> Vec<i32>;
     }
 
     // ===== Opaque Rust Types =====
@@ -2548,6 +2554,10 @@ mod ffi {
         /// The first block that can pay a Multikey account, a restored backup's: 0 when
         /// unknown.
         fn get_birthday_height(self: &Config) -> u32;
+
+        /// The names typed for a Multikey account's spend paths, in the order
+        /// `review_policy` lists them: an empty one was not named.
+        fn get_path_names(self: &Config) -> Vec<String>;
     }
 
     // ===== Account Methods =====
@@ -4092,7 +4102,7 @@ pub use plugin_bundle::{
 };
 pub use policy::{
     bip87_account_path, compile_policy, policy_duration_blocks, policy_threshold, preview_policy,
-    renewable_height, resolve_policy_draft, review_policy,
+    renewable_height, resolve_policy_draft, review_policy, spend_path_indexes,
 };
 pub use psbt_transfer::export_psbt;
 pub use services::{save_endpoints, test_endpoint};

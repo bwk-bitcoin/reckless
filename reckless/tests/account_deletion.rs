@@ -63,6 +63,7 @@ fn closed_accounts_report_locked_and_io_failures_without_removal() {
         descriptor: musig.descriptor.clone(),
         electrum_url: String::new(),
         verify_certificate: true,
+        path_names: vec![],
     });
     assert!(
         !duplicate.is_ok && duplicate.error == "already_exists",

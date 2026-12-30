@@ -174,7 +174,8 @@ void SigningSection::retranslateUi() {
     m_leaf_title->setText(TR("musig-send-spend-path"));
     auto keys = keyEntries();
     for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
-        m_leaf_combo->setItemText(static_cast<int>(i), leafText(m_leaves.leaves[i], keys));
+        auto row = static_cast<int>(i);
+        m_leaf_combo->setItemText(row, leafText(m_leaves.leaves[i], m_leaf_names.value(row), keys));
     }
     m_sign_btn->setText(TR("btn-sign"));
     m_broadcast_btn->setText(TR("common-broadcast"));
@@ -202,8 +203,8 @@ auto SigningSection::keyEntries() -> QHash<QString, KeyEntry> {
     return entries;
 }
 
-auto SigningSection::leafText(const MusigSpendLeaf &leaf, const QHash<QString, KeyEntry> &keys)
-    -> QString {
+auto SigningSection::leafText(const MusigSpendLeaf &leaf, const QString &name,
+                              const QHash<QString, KeyEntry> &keys) -> QString {
     QStringList names;
     for (const auto &fingerprint : leaf.fingerprints) {
         auto fp = toQString(fingerprint);
@@ -224,7 +225,8 @@ auto SigningSection::leafText(const MusigSpendLeaf &leaf, const QHash<QString, K
     if (!leaf.spendable) {
         parts.append(TR("musig-send-locked"));
     }
-    return parts.join(QStringLiteral(" "));
+    auto text = parts.join(QStringLiteral(" "));
+    return name.isEmpty() ? text : TR("musig-review-path").arg(name, text);
 }
 
 // The first spendable leaf every key of which signs here, else the first spendable one.
@@ -305,7 +307,8 @@ void SigningSection::updateSignState() {
 void SigningSection::openSignModal() {
     m_sent = false;
     // Returns once the modal has closed; onSent() sets m_sent meanwhile.
-    auto *modal = new SignModal(m_controller, m_services.blockchain);
+    auto *modal =
+        new SignModal(m_controller, m_services.blockchain, m_leaf_names.value(m_leaf_index));
     connect(modal, &SignModal::sent, this, &SigningSection::onSent, qontrol::UNIQUE);
     AppController::execModal(modal);
     if (!m_sent) {
@@ -350,6 +353,7 @@ void SigningSection::onCoinsSelected(const QStringList &outpoints) {
     }
 
     m_leaves = m_controller->spendLeaves(inputs);
+    m_leaf_names = m_controller->pathNames(m_leaves.leaves);
     auto keys = keyEntries();
     int index = defaultLeafIndex(keys);
     {
@@ -358,7 +362,7 @@ void SigningSection::onCoinsSelected(const QStringList &outpoints) {
         m_leaf_combo->clear();
         for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
             const auto &leaf = m_leaves.leaves[i];
-            m_leaf_combo->addItem(leafText(leaf, keys));
+            m_leaf_combo->addItem(leafText(leaf, m_leaf_names.value(static_cast<int>(i)), keys));
             // A path its timelock still holds is shown, greyed out, and cannot be picked.
             m_leaf_combo->setItemEnabled(static_cast<int>(i), leaf.spendable);
             auto hash = leaf.key_path ? QString() : toQString(leaf.leaf_hash);
@@ -520,12 +524,13 @@ void SigningSection::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
     m_leaves.is_ok = true;
     m_leaves.leaves.clear();
     m_leaves.leaves.push_back(entry.record.spend);
+    m_leaf_names = m_controller->pathNames(m_leaves.leaves);
     m_leaf_index = 0;
     {
         // The saved path is authoritative; do not trigger fee estimation on restore.
         QSignalBlocker blocker(m_leaf_combo);
         m_leaf_combo->clear();
-        m_leaf_combo->addItem(leafText(entry.record.spend, keyEntries()));
+        m_leaf_combo->addItem(leafText(entry.record.spend, m_leaf_names.value(0), keyEntries()));
         m_leaf_combo->setCurrentIndex(0);
     }
     m_leaf_combo->setEnabled(false);

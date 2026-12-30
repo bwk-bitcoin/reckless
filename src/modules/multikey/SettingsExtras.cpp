@@ -110,13 +110,14 @@ auto lockLine(const PolicyReviewPath &path) -> QString {
 }
 
 // One path in words: its signers, its timelock, and its keys with the mandatory ones
-// marked.
-auto policyCard(const PolicyReviewPath &path, int index, const QHash<QString, QString> &aliases)
-    -> QWidget * {
-    auto *title = new catalog::Label(
-        TR("musig-review-path")
-            .arg(TR("musig-create-path-title").arg(index + 1), signerWords(path, aliases)),
-        catalog::LabelRole::Subheading);
+// marked. Titled `name`, else by its place.
+auto policyCard(const PolicyReviewPath &path, const QString &name, int index,
+                const QHash<QString, QString> &aliases) -> QWidget * {
+    auto heading = name.isEmpty() ? TR("musig-create-path-title").arg(index + 1) : name;
+    auto *title =
+        new catalog::Label(TR("musig-review-path").arg(heading, signerWords(path, aliases)),
+                           catalog::LabelRole::Subheading);
+    title->setTextFormat(Qt::PlainText);
     title->setWordWrap(true);
     auto *lock = new catalog::Label(lockLine(path), catalog::LabelRole::Caption);
     lock->setTone(catalog::LabelTone::Secondary);
@@ -205,9 +206,11 @@ void SettingsExtras::init() {
         error->setWordWrap(true);
         m_policy->push(error);
     } else if (review.is_ok) {
+        auto names = m_controller->pathNames();
         int index = 0;
         for (const auto &path : review.paths) {
-            m_policy->push(policyCard(path, index++, aliases));
+            m_policy->push(policyCard(path, names.value(index), index, aliases));
+            ++index;
         }
     } else {
         auto *error = new catalog::Label(toQString(review.error));

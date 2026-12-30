@@ -122,6 +122,10 @@ pub struct Config {
     /// BIP139 `block_height`: None when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub birthday_height: Option<u32>,
+    /// The names typed for a Multikey account's spend paths, in the order `review_policy`
+    /// lists them: an empty one was not named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_names: Vec<String>,
     /// Base directory for account data
     #[serde(skip)]
     pub data_dir: PathBuf,
@@ -208,6 +212,7 @@ impl Config {
             blockchain_backend: None,
             birthday_time: None,
             birthday_height: None,
+            path_names: Vec::new(),
             data_dir,
             load_error: None,
         }
@@ -471,6 +476,11 @@ impl Config {
     /// When the account was created, in unix seconds: 0 when unknown.
     pub fn get_birthday_time(&self) -> u64 {
         self.birthday_time.unwrap_or(0)
+    }
+
+    /// The names of the account's spend paths, empty ones unnamed.
+    pub fn get_path_names(&self) -> Vec<String> {
+        self.path_names.clone()
     }
 
     /// The first block that can pay the account: 0 when unknown.
@@ -914,6 +924,7 @@ pub fn create_musig_account(request: MusigCreationRequest) -> AccountCreationRes
     config.plugin_id = crate::musig::MUSIG_PLUGIN_ID.into();
     config.verify_certificate = request.verify_certificate;
     config.birthday_time = Some(created);
+    config.path_names = request.path_names;
     persist_creation(config)
 }
 

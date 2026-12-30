@@ -82,7 +82,8 @@ protected:
     void view();
     void changeEvent(QEvent *event) override;
     void retranslateUi();
-    [[nodiscard]] static auto leafText(const MusigSpendLeaf &leaf,
+    // `leaf` in words, after `name`, its spend path's, when that has one.
+    [[nodiscard]] static auto leafText(const MusigSpendLeaf &leaf, const QString &name,
                                        const QHash<QString, KeyEntry> &keys) -> QString;
     // The spend path picked in the picker, nullptr when none is.
     [[nodiscard]] auto chosenLeaf() const -> const MusigSpendLeaf *;
@@ -117,6 +118,8 @@ private:
     catalog::Label *m_leaf_title = nullptr;
     catalog::ComboBox *m_leaf_combo = nullptr;
     MusigSpendLeaves m_leaves;
+    // The names of the spend paths of m_leaves, as pathNames() gives them.
+    QStringList m_leaf_names;
     int m_leaf_index = -1;
 
     catalog::Label *m_reason_label = nullptr;

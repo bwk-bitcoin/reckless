@@ -117,9 +117,11 @@ void ConfirmSigningReset::onConfirmClicked() {
     accept();
 }
 
-SignModal::SignModal(MusigAccountController *controller, backend::IBlockchain *blockchain)
+SignModal::SignModal(MusigAccountController *controller, backend::IBlockchain *blockchain,
+                     QString path_name)
     : m_controller(controller),
-      m_blockchain(blockchain) {
+      m_blockchain(blockchain),
+      m_path_name(std::move(path_name)) {
     // Reopened past its nonces, the session goes on with the partial signatures.
     auto round = m_controller->roundStatus().round;
     m_partial = round == MusigRound::PartialSigs || round == MusigRound::Ready;
@@ -136,6 +138,10 @@ void SignModal::init() {
     m_save_warning_label = new catalog::Label(catalog::LabelRole::Caption);
     m_save_warning_label->setWordWrap(true);
     onSaveWarningChanged(m_controller->saveWarning());
+    m_path_label = new catalog::Label(catalog::LabelRole::Subheading);
+    m_path_label->setTextFormat(Qt::PlainText);
+    m_path_label->setWordWrap(true);
+    m_path_label->setVisible(!m_path_name.isEmpty());
     m_lead = new catalog::Label(catalog::LabelRole::Body);
     m_lead->setWordWrap(true);
     m_rows = new qontrol::Column;
@@ -192,6 +198,7 @@ void SignModal::view() {
                     ->spacing(resolve(Spacing::S))
                     ->push(m_notice)
                     ->push(m_save_warning_label)
+                    ->push(m_path_label)
                     ->push(m_lead)
                     ->push(m_rows)
                     ->pushSpacer());
@@ -208,6 +215,7 @@ void SignModal::changeEvent(QEvent *event) {
 
 void SignModal::retranslateUi() {
     setWindowTitle(TR("musig-sign-title"));
+    m_path_label->setText(TR("musig-review-path").arg(TR("musig-send-spend-path"), m_path_name));
     m_continue_btn->setText(TR("btn-continue"));
     m_broadcast_btn->setText(TR("common-broadcast"));
     m_retry_btn->setText(TR("psbt-reset"));

@@ -931,6 +931,9 @@ void CreatePolicy::install() {
     request.descriptor = rust::String(m_descriptor.toStdString());
     request.electrum_url = rust::String(m_electrum.input()->text().trimmed().toStdString());
     request.verify_certificate = !m_ssl_toggle->isChecked() || m_verify_toggle->isChecked();
+    for (const auto &name : m_review_names) {
+        request.path_names.push_back(rust::String(name.toStdString()));
+    }
     m_creation_worker =
         QThread::create([this, request]() { emit creationReady(::create_musig_account(request)); });
     connect(m_creation_worker, &QThread::finished, m_creation_worker, &QThread::deleteLater,

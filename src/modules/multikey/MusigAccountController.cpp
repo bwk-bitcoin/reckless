@@ -358,6 +358,30 @@ auto MusigAccountController::birthdayHeight() const -> quint32 {
     return accountConfig().get_birthday_height();
 }
 
+auto MusigAccountController::pathNames() const -> QStringList {
+    QStringList names;
+    for (const auto &name : accountConfig().get_path_names()) {
+        names.append(toQString(name));
+    }
+    return names;
+}
+
+auto MusigAccountController::pathNames(const rust::Vec<MusigSpendLeaf> &leaves) const
+    -> QStringList {
+    auto paths = pathNames();
+    if (paths.isEmpty()) {
+        return {};
+    }
+    QStringList names;
+    auto descriptor = accountConfig().get_descriptor();
+    for (auto index :
+         ::spend_path_indexes(rust::Str(descriptor),
+                              rust::Slice<const MusigSpendLeaf>(leaves.data(), leaves.size()))) {
+        names.append(paths.value(index));
+    }
+    return names;
+}
+
 auto MusigAccountController::blockchainBackendMissing() const -> bool {
     return !m_blockchain_backend.isEmpty() && m_chain_module == nullptr;
 }

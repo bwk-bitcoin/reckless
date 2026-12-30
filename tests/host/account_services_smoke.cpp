@@ -934,7 +934,8 @@ void createdAccountBirthday(MainWindow &window, account::AccountModule *module, 
                              .network = Network::Regtest,
                              .descriptor = rust::String(MULTIKEY_DESCRIPTOR),
                              .electrum_url = rust::String(""),
-                             .verify_certificate = true});
+                             .verify_certificate = true,
+                             .path_names = {}});
     require(created.is_ok, "the Multikey account is created");
     auto birthday = static_cast<qint64>(
         ::config_from_file(rust::String(CREATED_MULTIKEY.toStdString()))->get_birthday_time());

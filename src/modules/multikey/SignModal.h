@@ -78,7 +78,9 @@ class SignModal final : public catalog::Modal {
     Q_OBJECT
 
 public:
-    SignModal(MusigAccountController *controller, backend::IBlockchain *blockchain);
+    // `path_name` is the spend path's, empty when it has none.
+    SignModal(MusigAccountController *controller, backend::IBlockchain *blockchain,
+              QString path_name);
 
 signals:
     // The network accepted the broadcast transaction; the modal closes.
@@ -140,6 +142,8 @@ private:
     catalog::WizardSteps *m_steps = nullptr;
     catalog::Notice *m_notice = nullptr;
     catalog::Label *m_save_warning_label = nullptr;
+    QString m_path_name;
+    catalog::Label *m_path_label = nullptr;
     catalog::Label *m_lead = nullptr;
     qontrol::Column *m_rows = nullptr;
     catalog::Button *m_continue_btn = nullptr;

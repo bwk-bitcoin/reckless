@@ -92,6 +92,8 @@ struct Settings {
     verify_certificate: Option<bool>,
     #[serde(default)]
     dust_limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    path_names: Vec<String>,
 }
 
 /// Why a backup was not made, read or restored.
@@ -373,6 +375,7 @@ fn settings_of(config: &Config) -> Settings {
         electrum_url: config.electrum_url.clone(),
         verify_certificate: Some(config.verify_certificate),
         dust_limit: config.dust_limit,
+        path_names: config.path_names.clone(),
     }
 }
 
@@ -833,6 +836,7 @@ impl Restorable {
         }
         config.birthday_time = self.birthday_time;
         config.birthday_height = self.birthday_height;
+        config.path_names = self.settings.path_names.clone();
         config
     }
 }

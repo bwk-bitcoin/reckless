@@ -152,6 +152,7 @@ fn create_multikey(name: &str) -> Vec<String> {
         descriptor: multikey_descriptor(),
         electrum_url: ELECTRUM.into(),
         verify_certificate: true,
+        path_names: vec!["Everyday".into(), String::new()],
     });
     assert!(
         created.is_ok,
@@ -547,6 +548,11 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
         config.birthday_time,
         Some(birthday),
         "the restored account keeps the backup's birthday"
+    );
+    assert_eq!(
+        config.get_path_names(),
+        ["Everyday", ""],
+        "the spend paths keep their names"
     );
     assert!(
         account.shutdown_backend().is_empty(),
