@@ -1383,6 +1383,10 @@ send-transaction-state-lost
 => "Stato transazione perso.";;
 send-transaction-title => "Transaction" => "Transazione"
 send-validation-error => "Validation Error" => "Errore di validazione"
+server-refuted-message
+=> "Reckless stops using %1: it gave false data.\n\n%2\n\nYour coins stay spendable. Set another server in the Settings."
+=> "Reckless non usa più %1: ha fornito dati falsi.\n\n%2\n\nLe tue monete restano spendibili. Imposta un altro server nelle Impostazioni.";;
+server-refuted-title => "Server Gave False Data" => "Il server ha fornito dati falsi"
 settings-backend-info => "Backend Info:" => "Info backend:"
 settings-backup => "Backup" => "Backup"
 settings-backup-text-multikey
@@ -1512,6 +1516,10 @@ sp-account-restore
 => "Restore Silent Payment Wallet";;
 sp-account-type => "Silent Payment Wallet" => "Silent Payment Wallet"
 sp-instance-not-found => "SP instance not found: %1" => "Istanza SP non trovata: %1"
+spend-refuted-message
+=> "BlindBit reports this coin as spent, but Electrum shows no transaction spending it: one of the two servers is wrong. The coin stays spendable.\n\n%1"
+=> "BlindBit segnala questa moneta come spesa, ma Electrum non mostra alcuna transazione che la spende: uno dei due server sbaglia. La moneta resta spendibile.\n\n%1";;
+spend-refuted-title => "Reported Spend Not Found" => "Spesa segnalata non trovata"
 state-choice-device => "Signing Device" => "NONE"
 state-choice-device-sub
 => "Plug it in and unlock it at every start. The key is derived on the device and never stored."

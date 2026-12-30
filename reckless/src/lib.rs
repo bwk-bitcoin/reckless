@@ -79,6 +79,8 @@ mod ffi {
         Broadcast,
         InputConflict,
         AddressReuse,
+        /// The server gave false data.
+        Refuted,
     }
     #[derive(Debug, Clone, Copy)]
     pub enum EndpointPhase {
@@ -137,6 +139,12 @@ mod ffi {
         ElectrumConnected,
         ElectrumError,
         ElectrumStopped,
+        /// The Electrum server gave data its own proofs or the checkpoint contradict.
+        ElectrumRefuted,
+        /// The BlindBit server reported a coin its proven funding transaction does not hold.
+        BlindbitRefuted,
+        /// No server could show the spend reported for a coin, `payload` is its outpoint.
+        SpendRefuted,
     }
 
     /// State of a signing device the HWI service can see.

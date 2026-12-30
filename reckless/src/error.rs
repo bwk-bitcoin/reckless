@@ -53,6 +53,9 @@ pub fn notification_error_kind(notification: &Notification) -> BackendErrorKind 
             BackendErrorKind::Backend
         }
         NotificationFlag::ElectrumError => BackendErrorKind::Electrum,
+        NotificationFlag::ElectrumRefuted | NotificationFlag::BlindbitRefuted => {
+            BackendErrorKind::Refuted
+        }
         _ => BackendErrorKind::Other,
     }
 }

@@ -73,6 +73,8 @@ auto mapBackendErrorSummary(BackendErrorKind kind) -> QString {
         return QCoreApplication::translate("view::utils", "Failed to sign transaction.");
     case BackendErrorKind::Broadcast:
         return QCoreApplication::translate("view::utils", "Failed to broadcast transaction.");
+    case BackendErrorKind::Refuted:
+        return QCoreApplication::translate("view::utils", "The server gave false data.");
     default:
         return QCoreApplication::translate("view::utils", "Operation failed.");
     }

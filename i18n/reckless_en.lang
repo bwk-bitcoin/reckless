@@ -1926,3 +1926,15 @@ launcher-account-closing-title => "Account Closing"
 
 launcher-account-closing-message
 => "%1 is still closing. Open it again once it has closed.";;
+
+server-refuted-title
+=> "Server Gave False Data";;
+
+server-refuted-message
+=> "Reckless stops using %1: it gave false data.\n\n%2\n\nYour coins stay spendable. Set another server in the Settings.";;
+
+spend-refuted-title
+=> "Reported Spend Not Found";;
+
+spend-refuted-message
+=> "BlindBit reports this coin as spent, but Electrum shows no transaction spending it: one of the two servers is wrong. The coin stays spendable.\n\n%1";;

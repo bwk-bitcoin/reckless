@@ -1,5 +1,8 @@
 #include "modules/shared/AccountLifecycle.h"
 
+#include "AppController.h"
+#include "catalog/feedback/MessageModal.h"
+#include "i18n/Tr.h"
 #include "metatypes.h"
 
 #include <QWidget>
@@ -15,6 +18,9 @@ AccountLifecycle::AccountLifecycle(QObject *parent) : QObject(parent) {
             &AccountLifecycle::onEndpointInfoFetched, qontrol::UNIQUE);
     connect(this, &AccountLifecycle::electrumProbed, this, &AccountLifecycle::onElectrumProbed,
             qontrol::UNIQUE);
+    // Queued: the state is published while an endpoint operation still finishes.
+    connect(this, &AccountLifecycle::endpointStateChanged, this, &AccountLifecycle::stopRefuted,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
 }
 
 void AccountLifecycle::onShutdownDrained(const QString &error) {
@@ -136,10 +142,45 @@ void AccountLifecycle::clearEndpointFailure(Endpoint endpoint) {
 
 void AccountLifecycle::setSavedEndpoint(Endpoint endpoint, const rust::String &url,
                                         bool verify_certificate) {
-    m_saved_endpoint_urls.insert(endpoint, QString::fromUtf8(url.data(), url.size()));
+    auto saved = QString::fromUtf8(url.data(), url.size());
+    if (saved != savedEndpointUrl(endpoint)) {
+        m_refuted.remove(endpoint);
+    }
+    m_saved_endpoint_urls.insert(endpoint, saved);
     if (endpoint == Endpoint::Electrum) {
         m_saved_endpoint_verify = verify_certificate;
     }
+}
+
+void AccountLifecycle::refuteEndpoint(Endpoint endpoint, const rust::String &error) {
+    if (endpointsStopping() || m_refuted.contains(endpoint)) {
+        return;
+    }
+    auto details = QString::fromUtf8(error.data(), error.size());
+    qWarning() << "server refuted:" << details;
+    m_refuted.insert(endpoint, details);
+    reportEndpointFailure(endpoint, error, BackendErrorKind::Refuted);
+    finishEndpointConnection(endpoint, false, error, BackendErrorKind::Refuted);
+    AppController::execModal(new catalog::MessageModal(
+        TR("server-refuted-title"),
+        TR("server-refuted-message").arg(endpointUrl(endpoint), details)));
+}
+
+void AccountLifecycle::stopRefuted() {
+    if (m_refuted.isEmpty() || endpointOperationsBusy() || !endpointChangeRefusal().isEmpty()) {
+        return;
+    }
+    setEndpointConnected(0, m_refuted.constBegin().key(), false);
+}
+
+void AccountLifecycle::warnSpendRefuted(const rust::String &outpoint) {
+    auto coin = QString::fromUtf8(outpoint.data(), outpoint.size());
+    if (endpointsStopping() || m_refuted_spends.contains(coin)) {
+        return;
+    }
+    m_refuted_spends.insert(coin);
+    AppController::execModal(new catalog::MessageModal(TR("spend-refuted-title"),
+                                                       TR("spend-refuted-message").arg(coin)));
 }
 
 auto AccountLifecycle::savedEndpointUrl(Endpoint endpoint) const -> QString {
@@ -164,6 +205,9 @@ void AccountLifecycle::beginEndpointOperation(uint64_t req_id, Endpoint endpoint
     m_operation = operation;
     m_connection_result.reset();
     m_endpoint_failures.remove(endpoint);
+    if (operation == EndpointOperation::Connecting) {
+        m_refuted.remove(endpoint);
+    }
     publishEndpointState();
 }
 
@@ -178,10 +222,15 @@ void AccountLifecycle::finishEndpointOperation(const EndpointResult &result) {
     }
     auto req = m_operation_req;
     auto endpoint = m_operation_endpoint;
+    bool disconnected = m_operation == EndpointOperation::Disconnecting;
     m_operation = EndpointOperation::Idle;
     m_connection_result.reset();
     if (!result.is_ok) {
         reportEndpointFailure(endpoint, result.error, result.kind);
+    }
+    if (disconnected && m_refuted.contains(endpoint)) {
+        reportEndpointFailure(endpoint, rust::String(m_refuted.take(endpoint).toStdString()),
+                              BackendErrorKind::Refuted);
     }
     publishEndpointState();
     emit endpointRequestFinished(req, endpoint, result);

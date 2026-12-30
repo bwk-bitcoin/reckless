@@ -14,8 +14,11 @@ use bwk_sp::{
     },
     bwk::bwk_electrum::{
         coin_store::{coin_status, Payment, PaymentType},
+        header_store::InvalidCause,
         label_store::LabelKey,
-        notification::{Notification as BwkNotification, SpNotification, TxListenerNotif},
+        notification::{
+            Notification as BwkNotification, SpNotification, TxListenerNotif, ValidationFailure,
+        },
     },
     bwk_sign::{
         bwk_descriptor::wallet::WalletDescriptor, miniscript::Descriptor as MiniscriptDescriptor,
@@ -1798,6 +1801,37 @@ pub(crate) fn broadcast_via_electrum(
     Err(Undelivered::unknown(BackendErrorKind::Electrum, msg))
 }
 
+/// Names the server a failed check proves wrong, if any.
+fn convert_validation_failure(failure: ValidationFailure) -> Notification {
+    let (flag, payload) = match failure {
+        ValidationFailure::MerkleProof { txid, height } => (
+            NotificationFlag::ElectrumRefuted,
+            format!("Invalid proof that transaction {txid} is in block {height}"),
+        ),
+        ValidationFailure::HeaderStore(cause @ InvalidCause::Checkpoint) => {
+            (NotificationFlag::ElectrumRefuted, cause.to_string())
+        }
+        // The stored headers are unreadable or invalid: they may come from another server.
+        ValidationFailure::HeaderStore(cause) => {
+            (NotificationFlag::ElectrumError, cause.to_string())
+        }
+        ValidationFailure::SpOutput(outpoint) => (
+            NotificationFlag::BlindbitRefuted,
+            format!("The transaction of coin {outpoint} does not hold it as reported"),
+        ),
+        // BlindBit invented the spend, or Electrum hides it: nothing tells which.
+        ValidationFailure::SpSpend(outpoint) => {
+            (NotificationFlag::SpendRefuted, outpoint.to_string())
+        }
+    };
+    Notification {
+        flag,
+        payload,
+        current: 0,
+        end: 0,
+    }
+}
+
 /// Convert unified bwk Notification to Reckless FFI Notification.
 pub(crate) fn convert_notification(notif: BwkNotification) -> Notification {
     match notif {
@@ -1833,12 +1867,7 @@ pub(crate) fn convert_notification(notif: BwkNotification) -> Notification {
             current: 0,
             end: 0,
         },
-        BwkNotification::ValidationFailed(failure) => Notification {
-            flag: NotificationFlag::ElectrumError,
-            payload: format!("{failure:?}"),
-            current: 0,
-            end: 0,
-        },
+        BwkNotification::ValidationFailed(failure) => convert_validation_failure(failure),
         BwkNotification::Electrum(e) => convert_electrum_notification(e),
         BwkNotification::Signer(e) => Notification {
             flag: NotificationFlag::ElectrumError,
@@ -2340,12 +2369,18 @@ mod tests {
         OutPoint, ScriptBuf, Sequence, Txid,
     };
     use bwk_sp::{
-        bwk::bwk_electrum::notification::SpNotification,
+        bwk::bwk_electrum::{
+            header_store::InvalidCause,
+            notification::{SpNotification, ValidationFailure},
+        },
         bwk_tx::bwk_psbt::{Input as PsbtInput, Output as PsbtOutput, PsbtV2},
     };
 
     use crate::{
-        account::{convert_sp_notification, fee_rate_msats, inputs_to_check, outputs_to_check},
+        account::{
+            convert_sp_notification, convert_validation_failure, fee_rate_msats, inputs_to_check,
+            outputs_to_check,
+        },
         ffi::NotificationFlag,
     };
 
@@ -2384,6 +2419,32 @@ mod tests {
             notification.payload.is_empty(),
             "no decimal-text waiting tip"
         );
+    }
+
+    #[test]
+    fn a_validation_failure_names_the_server_it_proves_wrong() {
+        let txid = Txid::from_byte_array([1; 32]);
+        let coin = OutPoint { txid, vout: 2 };
+        let flag = |failure| convert_validation_failure(failure).flag;
+        assert_eq!(
+            flag(ValidationFailure::MerkleProof { txid, height: 7 }),
+            NotificationFlag::ElectrumRefuted
+        );
+        assert_eq!(
+            flag(ValidationFailure::HeaderStore(InvalidCause::Checkpoint)),
+            NotificationFlag::ElectrumRefuted
+        );
+        assert_eq!(
+            flag(ValidationFailure::HeaderStore(InvalidCause::Sanity)),
+            NotificationFlag::ElectrumError
+        );
+        assert_eq!(
+            flag(ValidationFailure::SpOutput(coin)),
+            NotificationFlag::BlindbitRefuted
+        );
+        let spend = convert_validation_failure(ValidationFailure::SpSpend(coin));
+        assert_eq!(spend.flag, NotificationFlag::SpendRefuted);
+        assert_eq!(spend.payload, coin.to_string());
     }
 
     #[test]

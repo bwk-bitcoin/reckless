@@ -256,6 +256,17 @@ auto AccountController::handleNotification(Notification notif) -> void {
         m_reconnect->lost();
         emit endpointStateChanged(Endpoint::Electrum);
         break;
+    case NotificationFlag::ElectrumRefuted:
+        m_reconnect->stopped();
+        m_reconnect_pending = false;
+        refuteEndpoint(Endpoint::Electrum, notif.payload);
+        break;
+    case NotificationFlag::BlindbitRefuted:
+        refuteEndpoint(Endpoint::Blindbit, notif.payload);
+        break;
+    case NotificationFlag::SpendRefuted:
+        warnSpendRefuted(notif.payload);
+        break;
     case NotificationFlag::ElectrumStopped:
         finishEndpointConnection(Endpoint::Electrum, false, rust::String("Electrum stopped"),
                                  BackendErrorKind::Electrum);

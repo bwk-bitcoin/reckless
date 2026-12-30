@@ -4,6 +4,7 @@
 #include <QList>
 #include <QMetaType>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QThread>
 #include <cstdint>
@@ -99,6 +100,8 @@ public slots:
     void onEndpointInfoFetched(uint64_t req_id, uint64_t generation, Endpoint endpoint,
                                const BackendInfo &info);
     void onElectrumProbed(uint64_t generation, bool retry, const EndpointResult &result);
+    // Disconnects a refuted endpoint once the account accepts an endpoint change.
+    void stopRefuted();
 
 protected:
     template <typename T>
@@ -145,6 +148,11 @@ protected:
     void requestAccountEndpointTip(uint64_t req_id, Endpoint endpoint);
     void reportEndpointFailure(Endpoint endpoint, const rust::String &error, BackendErrorKind kind);
     void clearEndpointFailure(Endpoint endpoint);
+    // `endpoint` gave false data, `error`: it is disconnected, the failure stays shown until
+    // the user connects it again, and a warning names it.
+    void refuteEndpoint(Endpoint endpoint, const rust::String &error);
+    // No server shows the spend reported for the coin `outpoint`: warned about once.
+    void warnSpendRefuted(const rust::String &outpoint);
     [[nodiscard]] auto savedEndpointUrl(Endpoint endpoint) const -> QString;
     [[nodiscard]] auto savedEndpointVerify() const -> bool;
     auto installLoadedConfig() -> QString;
@@ -208,6 +216,9 @@ private:
     };
 
     QHash<Endpoint, EndpointFailure> m_endpoint_failures;
+    // Endpoints to disconnect for false data, with what they gave.
+    QHash<Endpoint, QString> m_refuted;
+    QSet<QString> m_refuted_spends;
     QHash<Endpoint, QString> m_saved_endpoint_urls;
     bool m_saved_endpoint_verify = true;
     bool m_endpoints_stopping = false;

@@ -64,6 +64,9 @@ void MusigAccountController::init(const QString &account) {
             &MusigAccountController::onElectrumReconnect, qontrol::UNIQUE);
     connect(m_reconnect, &account::ElectrumReconnect::gaveUp, this,
             &MusigAccountController::onElectrumGaveUp, qontrol::UNIQUE);
+    // The end of a signing round lets a refuted server be disconnected.
+    connect(this, &MusigAccountController::roundChanged, this, &AccountLifecycle::stopRefuted,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     connect(this, &AccountLifecycle::settingsIdle, this, &MusigAccountController::onSettingsIdle,
             qontrol::UNIQUE);
     auto *registry = AppController::get()->pluginRegistry();
@@ -635,6 +638,11 @@ void MusigAccountController::handleNotification(Notification notif) {
         m_reconnect->lost();
         emit electrumDisconnected();
         emit endpointStateChanged(Endpoint::Electrum);
+        break;
+    case NotificationFlag::ElectrumRefuted:
+        m_reconnect->stopped();
+        m_reconnect_pending = false;
+        refuteEndpoint(Endpoint::Electrum, notif.payload);
         break;
     case NotificationFlag::ElectrumStopped:
         m_electrum_state = ElectrumState::Disconnected;
