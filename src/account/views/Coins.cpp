@@ -1,5 +1,6 @@
 #include "account/views/Coins.h"
 
+#include "account/Labels.h"
 #include "account/RequestId.h"
 #include "account/Same.h"
 #include "account/views/TransactionDetails.h"
@@ -40,6 +41,8 @@ void Coins::doConnect() {
     connect(blockchain, &backend::IBlockchain::balanceChanged, this, &Coins::onFundsChanged,
             qontrol::UNIQUE);
     connect(blockchain, &backend::IBlockchain::historyChanged, this, &Coins::onFundsChanged,
+            qontrol::UNIQUE);
+    connect(m_services.labels, &backend::ILabels::labelsChanged, this, &Coins::onFundsChanged,
             qontrol::UNIQUE);
     connect(m_services.labels, &backend::ILabels::saved, this, &Coins::onLabelSaved,
             qontrol::UNIQUE);
@@ -96,6 +99,7 @@ auto Coins::readCoins() const -> QList<backend::Coin> {
             coins.append(coin);
         }
     }
+    applyLabels(*m_services.labels, coins);
     std::ranges::stable_partition(
         coins, [](const backend::Coin &coin) { return !coin.height.has_value(); });
     return coins;

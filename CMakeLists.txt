@@ -318,6 +318,8 @@ set(RECKLESS_APP_SOURCES
     src/account/Services.cpp
     src/account/Money.h
     src/account/Money.cpp
+    src/account/Labels.h
+    src/account/Labels.cpp
     src/account/Same.h
     src/account/Same.cpp
     src/account/PsbtTransfer.h

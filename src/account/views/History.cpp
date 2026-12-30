@@ -1,5 +1,6 @@
 #include "account/views/History.h"
 
+#include "account/Labels.h"
 #include "account/RequestId.h"
 #include "account/Same.h"
 #include "account/views/TransactionDetails.h"
@@ -46,6 +47,8 @@ void History::doConnect() {
     connect(blockchain, &backend::IBlockchain::completed, this, &History::onTipRefreshed,
             qontrol::UNIQUE);
     connect(blockchain, &backend::IService::error, this, &History::onBlockchainError,
+            qontrol::UNIQUE);
+    connect(m_services.labels, &backend::ILabels::labelsChanged, this, &History::onFundsChanged,
             qontrol::UNIQUE);
     connect(m_services.labels, &backend::ILabels::saved, this, &History::onLabelSaved,
             qontrol::UNIQUE);
@@ -102,6 +105,7 @@ void History::showEvent(QShowEvent *event) {
 
 auto History::readHistory() const -> QList<backend::Transaction> {
     auto history = m_services.blockchain->history();
+    applyLabels(*m_services.labels, m_services.blockchain->coins(), history);
     std::ranges::stable_partition(
         history, [](const backend::Transaction &tx) { return !tx.height.has_value(); });
     return history;

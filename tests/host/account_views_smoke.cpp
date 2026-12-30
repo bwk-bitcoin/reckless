@@ -626,6 +626,39 @@ void labelFailureShown() {
             "a save that goes through clears the failure");
 }
 
+// Labels the blockchain service does not report, as one from another provider than the
+// labels: Coins and History show them from ILabels, a transaction without one takes its
+// coin's.
+void labelsFromAnotherProvider() {
+    ViewContext context;
+    ViewServices view(&context);
+    context.onFundsChanged();
+    account::view::Coins coins(view.services);
+    account::view::History history(view.services);
+    auto labelOf = [&history](const QString &txid) {
+        auto found = std::ranges::find_if(
+            history.m_history, [&txid](const backend::Transaction &tx) { return tx.txid == txid; });
+        require(found != history.m_history.end(), "History lists the transaction");
+        return found->label;
+    };
+    context.savedLabels = {
+        {.key = {.kind = backend::LabelKind::Outpoint, .id = OUTPOINT_A}, .text = "coin"},
+        {.key = {.kind = backend::LabelKind::Transaction, .id = TX_B}, .text = "rent"}};
+    context.onLabelsChanged();
+    require(view.services.blockchain->history().first().label.isEmpty() &&
+                view.services.blockchain->coins().first().label.isEmpty(),
+            "the blockchain service reports no label");
+    auto coin = std::ranges::find_if(
+        coins.m_coins, [](const backend::Coin &entry) { return entry.outpoint == OUTPOINT_A; });
+    require(coin != coins.m_coins.end() && coin->label == QStringLiteral("coin"),
+            "Coins shows the coin's label");
+    require(labelOf(TX_B) == QStringLiteral("rent"), "History shows the transaction's label");
+    require(labelOf(TX_A) == QStringLiteral("coin"), "History shows a coin's label without one");
+    context.savedLabels.clear();
+    context.onLabelsChanged();
+    require(labelOf(TX_B).isEmpty(), "a removed label goes from History");
+}
+
 // A label being edited in `View` (Coins or History) keeps its row and its text through a
 // funds change; the rows are rebuilt once the edit is done, with the change and the label.
 template <typename View> void labelEditKept(const QString &row_id) {
@@ -1142,6 +1175,7 @@ void accountViewsSmoke() {
     sendSelection();
     independentTemplates();
     labelFailureShown();
+    labelsFromAnotherProvider();
     labelEditKept<account::view::Coins>(OUTPOINT_A);
     labelEditKept<account::view::History>(TX_A);
     broadcastOutcomes();

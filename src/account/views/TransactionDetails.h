@@ -96,7 +96,7 @@ protected:
         -> QWidget *;
     [[nodiscard]] auto summary() const -> QWidget *;
     // Takes `details` as the transaction shown, laid out again when it changed.
-    void applyDetails(const backend::TransactionDetails &details);
+    void applyDetails(backend::TransactionDetails details);
     // Asks the provider for what the details leave out.
     void requestExtras();
     // Asks a connected server for the tip the confirmations count from.

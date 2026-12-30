@@ -1,6 +1,7 @@
 #include "account/views/TransactionDetails.h"
 
 #include "account/Extensions.h"
+#include "account/Labels.h"
 #include "account/RequestId.h"
 #include "account/Same.h"
 #include "catalog/Button.h"
@@ -511,7 +512,10 @@ auto TransactionDetails::summary() const -> QWidget * {
     return column->push(new catalog::Separator)->push(bottom);
 }
 
-void TransactionDetails::applyDetails(const backend::TransactionDetails &details) {
+void TransactionDetails::applyDetails(backend::TransactionDetails details) {
+    if (m_labels != nullptr) {
+        applyLabels(*m_labels, details);
+    }
     m_stale = m_stale || m_details_widget == nullptr || !sameDetails(m_details, details);
     m_details = details;
     updateStatus();

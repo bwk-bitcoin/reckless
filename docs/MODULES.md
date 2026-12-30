@@ -1662,7 +1662,8 @@ With a plugin chosen, the account syncs from that plugin's blockchain alone:
   state, its error as tooltip, toggled from the plugin itself), the plugin's name when it
   reports none, and that it is not installed when it is missing. The Electrum endpoint
   stays saved, back in Settings when Electrum is chosen again.
-- The labels stay Multikey's `ILabels`.
+- The labels stay Multikey's `ILabels`: the account views show them on the coins and
+  transactions the plugin reports without one.
 - `spend_leaves()`, adoption, export and `import_psbt()` resolve the spend paths of the
   reported coins and restrict a PSBT to one through bwk's `spend_leaves_for()` and
   `restrict_spend_path_for()`, given those coins and the reported tip: a timelocked path
