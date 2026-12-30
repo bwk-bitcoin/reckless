@@ -51,6 +51,7 @@
 #include "modules/keys/KeysTab.h"
 #include "modules/keys/flow/SigningFlow.h"
 #include "modules/keys/flow/signingflow/UsbRouteFlow.h"
+#include "modules/keys/flow/signingflow/VerifyResultView.h"
 #include "modules/keys/modals/KeyDetail.h"
 #include "modules/keys/modals/RegisterDevice.h"
 #include "modules/keys/modals/Unseal.h"
@@ -481,6 +482,12 @@ auto flowRow(SigningFlow *flow, const QString &fp) -> int {
         }
     }
     return -1;
+}
+
+// The view asking whether the address the device showed matches, null when not on display.
+auto shownAddress(SigningFlow *flow) -> VerifyResultView * {
+    auto *view = flow != nullptr ? flow->findChild<VerifyResultView *>() : nullptr;
+    return view != nullptr && view->m_matches->isVisible() ? view : nullptr;
 }
 
 // A USB route of `fp` waiting on its device.
@@ -1395,12 +1402,21 @@ void addSteps() {
         "receive on the Coldcard",
         [] {
             auto *f = visible<SigningFlow>();
-            return usbWaiting(gFpC) || (f != nullptr && f->m_verify_result.has_value());
+            return usbWaiting(gFpC) || shownAddress(f) != nullptr;
         },
         [] { approveColdcard(); });
     step(
         "Coldcard showed the address", [] { return gCcDriver.finished(); },
         [] { checkColdcardApproved("the Coldcard showed the receive address"); });
+    // It never tells what its user did: Reckless asks.
+    step(
+        "receive asks whether it matches",
+        [] { return shownAddress(visible<SigningFlow>()) != nullptr; },
+        [] {
+            auto *f = visible<SigningFlow>();
+            check(!f->m_verify_result.has_value(), "not verified before Matches");
+            later([] { shownAddress(visible<SigningFlow>())->m_matches->click(); });
+        });
     step(
         "receive verified",
         [] {

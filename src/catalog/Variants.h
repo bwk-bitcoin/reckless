@@ -64,6 +64,8 @@ auto btnShowMnemonic() -> Button *;
 auto btnSign() -> Button *;
 auto btnSignHot() -> Button *;
 auto btnTryAgain() -> Button *;
+auto btnAddressMatches() -> Button *;
+auto btnAddressDiffers() -> Button *;
 auto btnResetSigning() -> Button *;
 auto btnConfirmResetSigning() -> Button *;
 auto btnCancel() -> Button *;
@@ -184,6 +186,7 @@ auto pillRegNotNeeded() -> Badge *;
 auto pillAddrVerified() -> Badge *;
 auto pillAddrUnchecked() -> Badge *;
 auto pillAddrMismatch() -> Badge *;
+auto pillAddrShown() -> Badge *;
 auto pillAddrNoScreen() -> Badge *;
 auto pillPluginUnloading() -> Badge *;
 // History and Coins date column: a transaction or coin not yet in a block.

@@ -24,9 +24,15 @@ public:
     // `device` names who answered in the lines under the title.
     void setResult(SigningFlow::VerifyResult result, const QString &device);
     [[nodiscard]] auto actions() const -> catalog::ModalActions *;
+    // The address is on the screen of `device`, which does not tell what its user said
+    // of it: the owner puts askActions(), Matches and Doesn't Match, under it.
+    void askUser(const QString &device);
+    [[nodiscard]] auto askActions() const -> catalog::ModalActions *;
 
 signals:
     void retryClicked();
+    void matchesClicked();
+    void differsClicked();
 
 protected:
     void init(const QString &address);
@@ -38,6 +44,9 @@ private:
     catalog::ChunkedAddress *m_address = nullptr;
     catalog::ModalActions *m_actions = nullptr;
     catalog::Button *m_retry = nullptr;
+    catalog::ModalActions *m_ask_actions = nullptr;
+    catalog::Button *m_matches = nullptr;
+    catalog::Button *m_differs = nullptr;
 };
 
 } // namespace keys::flow

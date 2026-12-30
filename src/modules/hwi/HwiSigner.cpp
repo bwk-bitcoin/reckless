@@ -16,6 +16,11 @@
 
 namespace {
 
+// bwk_hwi::DeviceKind's Display of Coldcard and ColdcardSimulator.
+auto isColdcard(const QString &kind) -> bool {
+    return kind == QStringLiteral("coldcard") || kind == QStringLiteral("coldcard-simulator");
+}
+
 // Whether `capabilities` hold any of `bits`.
 auto support(quint32 capabilities, quint32 bits) -> plugin::Support {
     return (capabilities & bits) != 0 ? plugin::Support::Supported : plugin::Support::Unsupported;
@@ -134,8 +139,11 @@ auto HwiSigner::provesRegistrationByHmac(const QString &kind) -> bool {
 }
 
 auto HwiSigner::registersBeforeApproval(const QString &kind) -> bool {
-    // bwk_hwi::DeviceKind's Display of Coldcard and ColdcardSimulator.
-    return kind == QStringLiteral("coldcard") || kind == QStringLiteral("coldcard-simulator");
+    return isColdcard(kind);
+}
+
+auto HwiSigner::reportsAddressCheck(const QString &kind) -> bool {
+    return !isColdcard(kind);
 }
 
 auto HwiSigner::storedHmac(const QString &descriptor) const -> QString {

@@ -65,6 +65,9 @@ public:
     // refusal on the device reaches the host no other way, so a descriptor still not
     // listed after 5 minutes answers as refused.
     [[nodiscard]] static auto registersBeforeApproval(const QString &kind) -> bool;
+    // Whether a device of `kind` answers a shown address with what its user said of it:
+    // not a Coldcard, which answers as soon as the address is on its screen.
+    [[nodiscard]] static auto reportsAddressCheck(const QString &kind) -> bool;
 
 signals:
     // Queued to itself so a result never lands before the caller has the ReqId.

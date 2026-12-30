@@ -365,6 +365,15 @@ auto btnTryAgain() -> Button * {
     return make({.role = ButtonRole::Primary, .label = TR("btn-try-again"), .width = BtnWidth::M});
 }
 
+auto btnAddressMatches() -> Button * {
+    return make(
+        {.role = ButtonRole::Primary, .label = TR("btn-address-matches"), .width = BtnWidth::Auto});
+}
+
+auto btnAddressDiffers() -> Button * {
+    return make({.label = TR("btn-address-differs"), .width = BtnWidth::Auto});
+}
+
 auto btnResetSigning() -> Button * {
     return make({.role = ButtonRole::Destructive, .label = TR("psbt-reset"), .width = BtnWidth::M});
 }
@@ -904,6 +913,10 @@ auto pillAddrUnchecked() -> Badge * {
 
 auto pillAddrMismatch() -> Badge * {
     return makePill(Badge::Role::Error, TR("pill-mismatch"), PillWidth::M);
+}
+
+auto pillAddrShown() -> Badge * {
+    return makePill(Badge::Role::Warning, TR("pill-shown-on-device"), PillWidth::Auto);
 }
 
 auto pillAddrNoScreen() -> Badge * {

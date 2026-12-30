@@ -164,6 +164,8 @@ btn-add-key => "Add Key" => "Schlüssel hinzufügen"
 btn-add-payment => "+ Add Payment" => "+ Neue Zahlung"
 btn-add-route => "Add Route" => "Route hinzufügen"
 btn-add-this-route => "Add This Route" => "Diese Route hinzufügen"
+btn-address-differs => "Doesn't Match" => "Stimmt nicht überein"
+btn-address-matches => "Matches" => "Stimmt überein"
 btn-all-settings => "All Settings" => "Alle Einstellungen"
 btn-allow-access => "Allow" => "Erlauben"
 btn-awaiting-payment
@@ -676,6 +678,10 @@ flow-verify-scan-hint
 => "Halten Sie den Antwortcode des Geräts vor die Kamera.";;
 flow-verify-scan-title => "Scan the Device Answer" => "Antwort des Geräts scannen"
 flow-verify-sd-title => "Verify with SD Card" => "Mit SD-Karte prüfen"
+flow-verify-shown-body
+=> "%1 shows an address on its screen. Is it this one?"
+=> "%1 zeigt eine Adresse auf dem Bildschirm. Ist es diese?";;
+flow-verify-shown-title => "Compare the Address" => "Adresse vergleichen"
 flow-verify-title => "Verify Address" => "Adresse prüfen"
 flow-verify-usb-title => "Check on the Device" => "Auf dem Gerät prüfen"
 flow-verify-usb-wait
@@ -1180,6 +1186,9 @@ musig-create-title => "Create Multikey Account" => "Multikey-Konto erstellen"
 musig-create-too-many-leaves
 => "This policy needs %1 tap leaves, at most %2 are allowed: lower a threshold or split the keys over more paths"
 => "Diese Richtlinie braucht %1 Tap-Blätter, höchstens %2 sind erlaubt: Senken Sie einen Schwellenwert oder verteilen Sie die Schlüssel auf mehr Pfade";;
+musig-create-verify-differs
+=> "The device showed another address: do not use this account"
+=> "Das Gerät hat eine andere Adresse gezeigt: Verwenden Sie dieses Konto nicht";;
 musig-create-verify-lead
 => "Optionally, check this address on your signing devices: click a signer."
 => "Prüfen Sie diese Adresse bei Bedarf auf Ihren Signiergeräten: Klicken Sie auf einen Unterzeichner.";;
@@ -1485,6 +1494,7 @@ pill-psbt-signing => "Signing" => "Wird signiert"
 pill-ready => "Ready" => "Bereit"
 pill-registered => "Registered" => "Registriert"
 pill-registering => "Registering…" => "Wird registriert…"
+pill-shown-on-device => "Shown on the Device" => "Auf dem Gerät angezeigt"
 pill-signed => "Signed" => "Signiert"
 pill-signing => "Signing…" => "Wird signiert…"
 pill-signs-first => "Signs First" => "Signiert zuerst"

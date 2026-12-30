@@ -15,6 +15,7 @@
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
 #include "interfaces/signer.h"
+#include "modules/hwi/HwiSigner.h"
 #include "modules/keys/KeysModule.h"
 #include "theme/Icon.h"
 #include "theme/Palette.h"
@@ -233,6 +234,10 @@ void UsbRouteFlow::initVerifyResult() {
 void UsbRouteFlow::connectVerifyResult() {
     connect(m_result, &VerifyResultView::retryClicked, this, &UsbRouteFlow::onNextClicked,
             qontrol::UNIQUE);
+    connect(m_result, &VerifyResultView::matchesClicked, this, &UsbRouteFlow::onMatchesClicked,
+            qontrol::UNIQUE);
+    connect(m_result, &VerifyResultView::differsClicked, this, &UsbRouteFlow::onDiffersClicked,
+            qontrol::UNIQUE);
 }
 
 void UsbRouteFlow::showVerifyResult(SigningFlow::VerifyResult result) {
@@ -247,8 +252,18 @@ void UsbRouteFlow::showVerifyResult(SigningFlow::VerifyResult result) {
     emit viewChanged(copy().title, ModalWidth::S);
 }
 
+void UsbRouteFlow::askVerifyResult() {
+    m_view = View::VerifyResult;
+    m_result->askUser(deviceLabel());
+    viewSlots()->setHeader(nullptr);
+    viewSlots()->setBody(m_result);
+    viewSlots()->setFooter(m_result->askActions());
+    emit viewChanged(copy().title, ModalWidth::S);
+}
+
 void UsbRouteFlow::hideVerifyResult() {
     viewSlots()->keep(m_result);
+    viewSlots()->keep(m_result->askActions());
     viewSlots()->keep(m_result->actions());
 }
 
@@ -274,6 +289,14 @@ void UsbRouteFlow::onNextClicked() {
         start();
         return;
     }
+}
+
+void UsbRouteFlow::onMatchesClicked() {
+    showVerifyResult(SigningFlow::VerifyResult::Matched);
+}
+
+void UsbRouteFlow::onDiffersClicked() {
+    showVerifyResult(SigningFlow::VerifyResult::Mismatch);
 }
 
 void UsbRouteFlow::onNoncesFetched(const QString &error) {
@@ -323,7 +346,12 @@ void UsbRouteFlow::onDeviceAddressDisplayed(ReqId req_id, [[maybe_unused]] const
     if (m_device_req == 0 || req_id != m_device_req) {
         return;
     }
+    bool reported = HwiSigner::reportsAddressCheck(host::ask(m_device.data(), &ISigner::brand));
     releaseDevice();
+    if (!reported) {
+        askVerifyResult();
+        return;
+    }
     showVerifyResult(SigningFlow::VerifyResult::Matched);
 }
 

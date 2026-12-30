@@ -49,6 +49,8 @@ public slots:
     void onDeviceError(std::optional<ReqId> req_id, const QString &message, plugin::SignError kind);
     void onInstanceRemoved(const QString &id);
     void onRefusedCloseClicked();
+    void onMatchesClicked();
+    void onDiffersClicked();
 
 protected:
     // The view on display: Back and the primary action act on it.
@@ -75,6 +77,9 @@ protected:
     void initVerifyResult();
     void connectVerifyResult();
     void showVerifyResult(SigningFlow::VerifyResult result);
+    // Asks what the device showed, for one that does not tell. Closed unanswered, the
+    // address is not checked.
+    void askVerifyResult();
     void hideVerifyResult();
 
 private:

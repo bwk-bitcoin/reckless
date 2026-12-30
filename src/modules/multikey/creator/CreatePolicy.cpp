@@ -21,9 +21,12 @@
 #include "catalog/inputs/Input.h"
 #include "catalog/inputs/Toggle.h"
 #include "catalog/panels/receive/ChunkedAddress.h"
+#include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/host.h"
+#include "interfaces/signer.h"
 #include "metatypes.h"
+#include "modules/hwi/HwiSigner.h"
 #include "modules/keys/KeysView.h"
 #include "modules/keys/flow/signingflow/LiveDevice.h"
 #include "modules/multikey/MusigModule.h"
@@ -799,6 +802,7 @@ void CreatePolicy::refreshVerifyRows() {
         bool screen = entry.can_show_address;
         checkable = checkable || screen;
         bool checking = asking(Ask::Verify, fingerprint);
+        bool shown = m_shown.contains(fingerprint);
         auto failure = m_verify_failed.value(fingerprint);
         catalog::Badge *status = nullptr;
         if (!screen) {
@@ -807,6 +811,8 @@ void CreatePolicy::refreshVerifyRows() {
             status = catalog::pillAddrVerified();
         } else if (checking) {
             status = catalog::pillMusigOnDevice();
+        } else if (shown) {
+            status = catalog::pillAddrShown();
         } else if (m_mismatched.contains(fingerprint)) {
             status = catalog::pillAddrMismatch();
         } else if (!failure.isEmpty()) {
@@ -816,6 +822,9 @@ void CreatePolicy::refreshVerifyRows() {
         }
         auto *row = keyRow(entry, status, screen && !busy(fingerprint));
         row->setEnabled(screen);
+        if (shown && !checking) {
+            row->setTrailing(shownActions(fingerprint));
+        }
         // A device that did not confirm says why on its own row; a click asks it again.
         if (screen && !checking && !m_verified.contains(fingerprint) && !failure.isEmpty()) {
             markFailed(row, failure);
@@ -1073,6 +1082,7 @@ void CreatePolicy::compilePolicy() {
         m_registered.clear();
         m_register_failed.clear();
         m_verified.clear();
+        m_shown.clear();
         m_verify_failed.clear();
         m_mismatched.clear();
         dropAsks(Ask::Register);
@@ -1185,6 +1195,18 @@ void CreatePolicy::dropAsks(Ask ask) {
             a.stale = true;
         }
     }
+}
+
+auto CreatePolicy::shownActions(const QString &fingerprint) -> QWidget * {
+    auto *differs = catalog::btnAddressDiffers();
+    auto *matches = catalog::btnAddressMatches();
+    differs->setProperty(K_FINGERPRINT, fingerprint);
+    matches->setProperty(K_FINGERPRINT, fingerprint);
+    connect(differs, &QPushButton::clicked, this, &CreatePolicy::onAddressDiffersClicked,
+            qontrol::UNIQUE);
+    connect(matches, &QPushButton::clicked, this, &CreatePolicy::onAddressMatchesClicked,
+            qontrol::UNIQUE);
+    return (new qontrol::Row)->spacing(resolve(Spacing::S))->push(differs)->push(matches);
 }
 
 void CreatePolicy::markFailed(catalog::SelectRow *row, const QString &why) {
@@ -1438,10 +1460,13 @@ void CreatePolicy::onVerifyRowClicked() {
     }
     m_verify_failed.remove(fingerprint);
     m_mismatched.remove(fingerprint);
+    m_shown.remove(fingerprint);
     showStatus({}, catalog::LabelTone::Muted);
     // A connected USB device shows it with no window, while the others are asked too.
     if (auto entry = keyEntry(fingerprint); entry.has_value() && entry->on_device) {
         auto req = beginAsk(Ask::Verify, fingerprint);
+        m_asks[req].ask_user =
+            !HwiSigner::reportsAddressCheck(host::ask(entry->signer, &ISigner::brand));
         keys->verifyOnDevice(req, account::toPublic<plugin::Network>(network()),
                              QString::fromStdString(std::string(m_address.descriptor)),
                              QString::fromStdString(std::string(m_address.path)),
@@ -1452,6 +1477,21 @@ void CreatePolicy::onVerifyRowClicked() {
     // The key's own flow, no signer picker: the click picked it.
     m_flow_fingerprint = fingerprint;
     runFlow(Flow::Verify);
+}
+
+void CreatePolicy::onAddressMatchesClicked() {
+    auto fingerprint = sender()->property(K_FINGERPRINT).toString();
+    m_shown.remove(fingerprint);
+    m_verified.insert(fingerprint);
+    refreshVerifyRows();
+}
+
+void CreatePolicy::onAddressDiffersClicked() {
+    auto fingerprint = sender()->property(K_FINGERPRINT).toString();
+    m_shown.remove(fingerprint);
+    m_mismatched.insert(fingerprint);
+    m_verify_failed.insert(fingerprint, TR("musig-create-verify-differs"));
+    refreshVerifyRows();
 }
 
 void CreatePolicy::onElectrumEdited() {
@@ -1576,7 +1616,10 @@ void CreatePolicy::onAddressVerified(ReqId req_id, bool verified) {
     }
     auto ask = m_asks.take(req_id);
     if (!ask.stale) {
-        if (verified) {
+        if (verified && ask.ask_user) {
+            m_verified.remove(ask.fingerprint);
+            m_shown.insert(ask.fingerprint);
+        } else if (verified) {
             m_verified.insert(ask.fingerprint);
         } else {
             m_mismatched.insert(ask.fingerprint);

@@ -233,6 +233,8 @@ void QrRouteFlow::showVerifyResult(SigningFlow::VerifyResult result) {
 
 void QrRouteFlow::hideVerifyResult() {
     viewSlots()->keep(m_result);
+    // Unused over QR, where the device tells: kept, so it is deleted with the others.
+    viewSlots()->keep(m_result->askActions());
     viewSlots()->keep(m_result->actions());
 }
 

@@ -2063,3 +2063,16 @@ settings-language-unavailable
 
 keys-ledger-app-outdated
 => "The Bitcoin app on this Ledger is too old (%1). Update it to 2.6.0 or later to create accounts and sign with it.";;
+
+pill-shown-on-device => "Shown on the Device"
+
+btn-address-matches => "Matches"
+
+btn-address-differs => "Doesn't Match"
+
+musig-create-verify-differs
+=> "The device showed another address: do not use this account";;
+
+flow-verify-shown-title => "Compare the Address"
+
+flow-verify-shown-body => "%1 shows an address on its screen. Is it this one?"

@@ -89,6 +89,8 @@ public slots:
     void onRegisterRowClicked();
     void onSkipToggled(bool checked);
     void onVerifyRowClicked();
+    void onAddressMatchesClicked();
+    void onAddressDiffersClicked();
     void onElectrumEdited();
     void onSslToggled(bool checked);
     void onVerifyCertificateToggled(bool checked);
@@ -115,6 +117,8 @@ protected:
         // Asked for a descriptor or network since replaced: its answer is dropped, its
         // device still busy until it comes.
         bool stale = false;
+        // The device shows the address without telling what its user said of it.
+        bool ask_user = false;
     };
 
     void init();
@@ -225,6 +229,8 @@ protected:
     // The key rows of the step on display, after an answer for any step: the key it
     // came from is no longer busy.
     void refreshKeyRows();
+    // Doesn't Match and Matches, for the row of a key in m_shown.
+    auto shownActions(const QString &fingerprint) -> QWidget *;
     // The row a failed request leaves: why, in its sub line, under the error tone.
     static void markFailed(catalog::SelectRow *row, const QString &why);
 
@@ -325,6 +331,9 @@ private:
     // Why the device of a key failed to register, by fingerprint, until it is clicked again.
     QHash<QString, QString> m_register_failed;
     QSet<QString> m_verified;
+    // The keys whose device showed the address and does not tell whether it matched:
+    // their row asks the user.
+    QSet<QString> m_shown;
     // Why a key's device did not confirm the address, by fingerprint, until it is
     // clicked again; `m_mismatched` the keys whose device showed another one.
     QHash<QString, QString> m_verify_failed;

@@ -168,6 +168,8 @@ btn-add-key => "Add Key" => "Añadir clave"
 btn-add-payment => "+ Add Payment" => "+ Añadir pago"
 btn-add-route => "Add Route" => "Añadir ruta"
 btn-add-this-route => "Add This Route" => "Añadir esta ruta"
+btn-address-differs => "Doesn't Match" => "No coincide"
+btn-address-matches => "Matches" => "Coincide"
 btn-all-settings => "All Settings" => "Todos los ajustes"
 btn-allow-access => "Allow" => "Permitir"
 btn-awaiting-payment => "Addr. awaiting payment (%1)" => "Dir. esperando pago (%1)"
@@ -676,6 +678,10 @@ flow-verify-scan-title
 => "Scan the Device Answer"
 => "Escanear la respuesta del dispositivo";;
 flow-verify-sd-title => "Verify with SD Card" => "Verificar con tarjeta SD"
+flow-verify-shown-body
+=> "%1 shows an address on its screen. Is it this one?"
+=> "%1 muestra una dirección en su pantalla. ¿Es esta?";;
+flow-verify-shown-title => "Compare the Address" => "Compare la dirección"
 flow-verify-title => "Verify Address" => "Verificar dirección"
 flow-verify-usb-title => "Check on the Device" => "Comprobar en el dispositivo"
 flow-verify-usb-wait
@@ -1154,6 +1160,9 @@ musig-create-title => "Create Multikey Account" => "Crear cuenta multiclave"
 musig-create-too-many-leaves
 => "This policy needs %1 tap leaves, at most %2 are allowed: lower a threshold or split the keys over more paths"
 => "Esta política necesita %1 hojas taproot y se permiten %2 como máximo: baje un umbral o reparta las claves en más rutas";;
+musig-create-verify-differs
+=> "The device showed another address: do not use this account"
+=> "El dispositivo mostró otra dirección: no use esta cuenta";;
 musig-create-verify-lead
 => "Optionally, check this address on your signing devices: click a signer."
 => "Si lo desea, compruebe esta dirección en sus dispositivos de firma: haga clic en un firmante.";;
@@ -1451,6 +1460,7 @@ pill-psbt-signing => "Signing" => "Firmando"
 pill-ready => "Ready" => "Listo"
 pill-registered => "Registered" => "Registrado"
 pill-registering => "Registering…" => "Registrando…"
+pill-shown-on-device => "Shown on the Device" => "Mostrada en el dispositivo"
 pill-signed => "Signed" => "Firmado"
 pill-signing => "Signing…" => "Firmando…"
 pill-signs-first => "Signs First" => "Firma primero"
