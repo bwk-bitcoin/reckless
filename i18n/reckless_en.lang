@@ -1360,6 +1360,8 @@ musig-send-from-height => "from block %1"
 
 musig-send-locked => "(locked)"
 
+musig-send-threshold => "%1 of %2: %3"
+
 musig-send-no-keys => "The keys module is not loaded"
 
 musig-send-session-lost
@@ -1384,6 +1386,8 @@ musig-sign-lead-nonce => "Click each cosigner to prepare its nonce session."
 musig-sign-lead-partial => "Click each cosigner to add its partial signature."
 
 musig-sign-lead-single => "Click the cosigner to add its signature."
+
+musig-sign-lead-several => "Click the cosigners to add their signatures."
 
 musig-sign-reason-one => "1 cosigner still to go."
 musig-sign-reason-on-device => "On the device…"

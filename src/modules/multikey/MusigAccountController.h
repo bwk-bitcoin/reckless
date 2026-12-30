@@ -126,6 +126,8 @@ public:
     // The fingerprints of the spend path the prepared transaction spends with, empty
     // with no transaction prepared.
     [[nodiscard]] auto spendSigners() const -> QStringList;
+    // How many of spendSigners() have to sign.
+    [[nodiscard]] auto signaturesRequired() const -> int;
     auto requestSigningPlan() -> uint64_t;
     // MusigAccount::spend_leaves for the selected coins.
     auto spendLeaves(const QStringList &outpoints) -> MusigSpendLeaves;
@@ -340,6 +342,7 @@ private:
     bool m_broadcast_pending = false;
     // The signers of the spend path of the prepared transaction.
     QStringList m_spend_signers;
+    int m_signatures_required = 0;
     // Sign requests in flight, each one key's, by request id. Answers are merged into
     // the PSBT as it is by then, so keys sign at once.
     QHash<ReqId, QString> m_sign_reqs;

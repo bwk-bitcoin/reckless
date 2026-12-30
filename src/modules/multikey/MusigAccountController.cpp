@@ -549,6 +549,10 @@ auto MusigAccountController::spendSigners() const -> QStringList {
     return m_spend_signers;
 }
 
+auto MusigAccountController::signaturesRequired() const -> int {
+    return m_signatures_required;
+}
+
 auto MusigAccountController::requestSigningPlan() -> uint64_t {
     auto reqId = ++m_next_plan_id;
     if (!m_account.has_value() || !m_account.value()->is_ok() || m_psbt_v2_hex.isEmpty() ||
@@ -1036,6 +1040,7 @@ void MusigAccountController::clearSigning() {
     ++m_signing_generation;
     m_restart_pending = false;
     m_spend_signers.clear();
+    m_signatures_required = 0;
     m_psbt_v2_hex.clear();
     m_tx_hex.clear();
     m_saved_record_id.clear();
@@ -1483,6 +1488,7 @@ void MusigAccountController::applyAttempt(const MusigAttemptSnapshot &snapshot) 
     for (const auto &fingerprint : snapshot.signers) {
         m_spend_signers.append(toQString(fingerprint));
     }
+    m_signatures_required = static_cast<int>(snapshot.signatures_required);
     setSaveWarning(toQString(snapshot.save_error));
 }
 

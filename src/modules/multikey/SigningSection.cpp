@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <common.h>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 namespace musig {
@@ -224,7 +225,16 @@ auto SigningSection::leafText(const MusigSpendLeaf &leaf, const QString &name,
     if (leaf.key_path) {
         parts.append(TR("musig-send-key-path"));
     }
-    parts.append(names.join(QStringLiteral(" + ")));
+    if (std::cmp_less(leaf.threshold, names.size())) {
+        auto signers = TR("musig-send-threshold")
+                           .arg(leaf.threshold)
+                           .arg(names.size())
+                           .arg(names.join(QStringLiteral(", ")));
+        bool timelocked = leaf.relative != 0 || leaf.absolute != 0;
+        parts.append(timelocked ? signers + QStringLiteral(",") : signers);
+    } else {
+        parts.append(names.join(QStringLiteral(" + ")));
+    }
     if (leaf.relative != 0) {
         parts.append(TR("musig-send-after-blocks").arg(leaf.relative));
     }
@@ -238,7 +248,7 @@ auto SigningSection::leafText(const MusigSpendLeaf &leaf, const QString &name,
     return name.isEmpty() ? text : TR("musig-review-path").arg(name, text);
 }
 
-// The first spendable leaf every key of which signs here, else the first spendable one.
+// The first spendable leaf enough keys of which sign here, else the first spendable one.
 auto SigningSection::defaultLeafIndex(const QHash<QString, KeyEntry> &keys) const -> int {
     int firstSpendable = -1;
     for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
@@ -249,14 +259,13 @@ auto SigningSection::defaultLeafIndex(const QHash<QString, KeyEntry> &keys) cons
         if (firstSpendable < 0) {
             firstSpendable = static_cast<int>(i);
         }
-        bool allSign = true;
+        std::uint32_t signing = 0;
         for (const auto &fingerprint : leaf.fingerprints) {
-            if (!keys.value(toQString(fingerprint).toLower()).can_sign) {
-                allSign = false;
-                break;
+            if (keys.value(toQString(fingerprint).toLower()).can_sign) {
+                ++signing;
             }
         }
-        if (allSign) {
+        if (signing >= leaf.threshold) {
             return static_cast<int>(i);
         }
     }

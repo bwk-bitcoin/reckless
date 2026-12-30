@@ -277,13 +277,14 @@ void SignModal::render(const MusigRoundStatus &status) {
         m_broadcast_btn->setEnabled(false);
         return;
     }
-    // A single-key spend path signs once, with no MuSig2 rounds.
+    // Keys that sign on their own do it once, with no MuSig2 rounds.
     bool single = status.round == MusigRound::NotMusig;
     bool partial = single || m_partial;
     m_steps->setVisible(!single);
     m_steps->setCurrent(partial ? 1 : 0);
     if (single) {
-        m_lead->setText(TR("musig-sign-lead-single"));
+        m_lead->setText(m_controller->signaturesRequired() > 1 ? TR("musig-sign-lead-several")
+                                                               : TR("musig-sign-lead-single"));
     } else {
         m_lead->setText(partial ? TR("musig-sign-lead-partial") : TR("musig-sign-lead-nonce"));
     }
@@ -402,6 +403,12 @@ void SignModal::render(const MusigRoundStatus &status) {
         }
     }
 
+    if (single) {
+        // Of a threshold's signers, only the signatures still missing count.
+        auto signedCount = static_cast<int>(signers.size()) - left;
+        left = std::max(0, m_controller->signaturesRequired() - signedCount);
+    }
+
     QString reason;
     if (deviceSigning) {
         reason = TR("musig-sign-reason-on-device");
@@ -426,13 +433,15 @@ void SignModal::render(const MusigRoundStatus &status) {
 void SignModal::renderFinalized() {
     auto signers = m_controller->spendSigners();
     bool single = signers.size() == 1;
-    m_steps->setVisible(!single);
+    // The finalized transaction does not tell which signers of a threshold signed.
+    bool allSigned = m_controller->signaturesRequired() >= signers.size();
+    m_steps->setVisible(!single && allSigned);
     m_steps->setCurrent(1);
     m_lead->setText(TR("psbt-finalized"));
     auto entries = keyEntries();
     QList<catalog::SelectRow *> rows;
     for (const auto &fingerprint : signers) {
-        auto *pill = catalog::pillSignerSigned();
+        auto *pill = allSigned ? catalog::pillSignerSigned() : nullptr;
         rows.append(keyRow(entries.value(fingerprint.toLower()), fingerprint, pill));
     }
     for (const auto &group : {rows, otherRows(signers, entries), strangerRows(entries)}) {

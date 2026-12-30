@@ -1383,6 +1383,7 @@ musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
 => "Un signataire ne détient plus son nonce du tour 1 : il a redémarré, ou la transaction a changé. Tous les nonces et signatures partielles ont été abandonnés, signez à nouveau le tour 1 avec chaque cosignataire.";;
 musig-send-spend-path => "Spend path" => "Chemin de dépense"
+musig-send-threshold => "%1 of %2: %3" => "%1 sur %2 : %3"
 musig-settings-account => "Account" => "Compte"
 musig-settings-backend => "Blockchain backend" => "Source de la blockchain"
 musig-settings-backend-text
@@ -1406,6 +1407,9 @@ musig-sign-lead-nonce
 musig-sign-lead-partial
 => "Click each cosigner to add its partial signature."
 => "Cliquez sur chaque cosignataire pour ajouter sa signature partielle.";;
+musig-sign-lead-several
+=> "Click the cosigners to add their signatures."
+=> "Cliquez sur les cosignataires pour ajouter leurs signatures.";;
 musig-sign-lead-single
 => "Click the cosigner to add its signature."
 => "Cliquez sur le cosignataire pour ajouter sa signature.";;
