@@ -1698,8 +1698,8 @@ restore-key-xpub-failed
 => "This key cannot decrypt this file"
 => "Cette clé ne peut pas déchiffrer ce fichier";;
 restore-keys-text
-=> "This backup opens only with the account's silent payment scan key, which no signing device gives: ask its key in Keys for it, or enter the key's mnemonic under Other options."
-=> "Cette sauvegarde ne s'ouvre qu'avec la clé de scan silent payment du compte, qu'aucun appareil de signature ne donne : demandez-la à sa clé dans Clés, ou saisissez la phrase mnémonique de la clé dans Autres options.";;
+=> "This backup opens only with the account's silent payment scan key. Get it from a device that exports it (Kern, over QR), or from the key in Keys, or enter the key's mnemonic under Other options."
+=> "Cette sauvegarde ne s'ouvre qu'avec la clé de scan silent payment du compte. Obtenez-la d'un appareil qui l'exporte (Kern, par QR) ou de la clé dans Clés, ou saisissez la phrase mnémonique de la clé dans Autres options.";;
 restore-locked
 => "None of the keys given opens this backup."
 => "Aucune des clés données n'ouvre cette sauvegarde.";;
