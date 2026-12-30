@@ -1,0 +1,54 @@
+# Packages the Linux release archive. contrib/install/linux.sh fills the version in and puts
+# the archive beside this file.
+# Maintainer: pythcoiner
+
+_version=VERSION_PLACEHOLDER
+_archive="reckless-$_version-x86_64-linux-gnu"
+pkgname=reckless
+# pacman allows no dash in a version.
+pkgver="${_version//-/_}"
+pkgrel=1
+pkgdesc='Bitcoin wallet for Silent Payments and multikey accounts'
+arch=('x86_64')
+url='https://github.com/bwk-bitcoin/silent'
+license=('MIT')
+# The Arch packages of the libraries in contrib/release/debian/libraries.
+depends=(
+    'dbus'
+    'fontconfig'
+    'freetype2'
+    'gcc-libs'
+    'glib2'
+    'glibc'
+    'libdrm'
+    'libglvnd'
+    'libice'
+    'libinput'
+    'libsm'
+    'libx11'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'mesa'
+    'mtdev'
+    'openssl'
+    'systemd-libs'
+    'xcb-util'
+    'xcb-util-cursor'
+    'xcb-util-image'
+    'xcb-util-keysyms'
+    'xcb-util-renderutil'
+    'xcb-util-wm'
+    'zlib'
+)
+# Stripping again would change the released binary.
+options=('!strip' '!debug')
+source=("$_archive.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd "$_archive"
+    install -Dm755 reckless "$pkgdir/usr/bin/reckless"
+    cp -r share "$pkgdir/usr/share"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/reckless/LICENSE"
+}

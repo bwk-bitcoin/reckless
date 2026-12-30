@@ -980,6 +980,8 @@ TOOLCHAIN
 
       packages.${system} = {
         inherit linux windows release;
+        # With its Nix store paths, which NixOS needs. `just install` puts it in the profile.
+        reckless-nixos = linuxGui;
         windows-setup = windowsSetup;
         linux-trace = linuxTrace;
         aarch64-apple-darwin = macosArm;
