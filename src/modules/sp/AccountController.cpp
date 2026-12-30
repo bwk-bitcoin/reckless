@@ -478,12 +478,7 @@ void AccountController::onSettingsIdle() {
 
 void AccountController::onElectrumGaveUp(int losses) {
     m_reconnect_pending = false;
-    auto server = endpointUrl(Endpoint::Electrum);
-    if (server.isEmpty()) {
-        server = TR("electrum-the-server");
-    }
-    AppController::execModal(new catalog::MessageModal(
-        TR("electrum-gave-up-title"), TR("electrum-gave-up-message").arg(server).arg(losses)));
+    warnElectrumGaveUp(losses);
 }
 
 auto AccountController::module() -> IModule * {

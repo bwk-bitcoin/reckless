@@ -700,12 +700,7 @@ void MusigAccountController::onSettingsIdle() {
 
 void MusigAccountController::onElectrumGaveUp(int losses) {
     m_reconnect_pending = false;
-    auto server = electrumUrl();
-    if (server.isEmpty()) {
-        server = TR("electrum-the-server");
-    }
-    AppController::execModal(new catalog::MessageModal(
-        TR("electrum-gave-up-title"), TR("electrum-gave-up-message").arg(server).arg(losses)));
+    warnElectrumGaveUp(losses);
 }
 
 void MusigAccountController::stop() {

@@ -151,6 +151,9 @@ protected:
     // `endpoint` gave false data, `error`: it is disconnected, the failure stays shown until
     // the user connects it again, and a warning names it.
     void refuteEndpoint(Endpoint endpoint, const rust::String &error);
+    // The Electrum server dropped the connection `losses` times: accounts sharing it show one
+    // warning.
+    void warnElectrumGaveUp(int losses);
     // No server shows the spend reported for the coin `outpoint`: warned about once.
     void warnSpendRefuted(const rust::String &outpoint);
     [[nodiscard]] auto savedEndpointUrl(Endpoint endpoint) const -> QString;

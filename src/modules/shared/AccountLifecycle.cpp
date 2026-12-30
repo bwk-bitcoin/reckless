@@ -173,6 +173,21 @@ void AccountLifecycle::stopRefuted() {
     setEndpointConnected(0, m_refuted.constBegin().key(), false);
 }
 
+void AccountLifecycle::warnElectrumGaveUp(int losses) {
+    // The servers warned about now: accounts sharing one lose it together.
+    static QSet<QString> shown;
+    auto url = endpointUrl(Endpoint::Electrum);
+    if (shown.contains(url)) {
+        return;
+    }
+    shown.insert(url);
+    AppController::execModal(new catalog::MessageModal(
+        TR("electrum-gave-up-title"), TR("electrum-gave-up-message")
+                                          .arg(url.isEmpty() ? TR("electrum-the-server") : url)
+                                          .arg(losses)));
+    shown.remove(url);
+}
+
 void AccountLifecycle::warnSpendRefuted(const rust::String &outpoint) {
     auto coin = QString::fromUtf8(outpoint.data(), outpoint.size());
     if (endpointsStopping() || m_refuted_spends.contains(coin)) {
