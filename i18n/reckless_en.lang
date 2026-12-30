@@ -2096,7 +2096,7 @@ musig-restore-backend-not-installed
 => "This account used %1 (plugin %2). Install it, then pick it in the account's Settings.";;
 
 musig-restore-settings-text
-=> "Check the settings of %1, taken from the backup where it has them: restoring saves the changed ones in the plugin, once they pass the test.";;
+=> "Check the settings of %1. One already set on this computer is kept, the others are taken from the backup where it has them. Restoring saves the changed ones in the plugin, once they pass the test.";;
 
 musig-restore-settings-unsaved
 => "The settings of %1 did not pass their test and were not saved. Set them in the account's Settings.";;

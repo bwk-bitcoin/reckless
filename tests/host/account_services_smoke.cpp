@@ -1098,9 +1098,9 @@ auto restoredBackend(const BackendRestore &restore) -> QString {
     return backend;
 }
 
-// The backup's backend on: selected, its endpoint prefilled and tested. The account is
-// restored over it, its settings saved in the plugin only once they pass; or on Electrum
-// when picked.
+// The backup's backend on: selected, its endpoint filled in from the backup when none is set
+// on this computer, and tested. The account is restored over it, its settings saved in the
+// plugin only once they pass; or on Electrum when picked.
 void restoresOverBackend(IModule *chain) {
     const QString url = QStringLiteral("/backup/datadir");
     using State = catalog::EndpointRow::State;
@@ -1117,12 +1117,23 @@ void restoresOverBackend(IModule *chain) {
                 "the account is restored over the backend, the tested settings saved");
     }
     {
+        auto restore = reviewBackend(CHAIN_MODULE, CHAIN, QStringLiteral("/other/datadir"));
+        auto &rows = restore.backend->m_rows;
+        require(rows.size() == 1 && rows.front().field->input()->text() == url &&
+                    rows.front().field->state() == State::Ok,
+                "an endpoint set on this computer is shown, not the backup's");
+        require(restoredBackend(restore) == CHAIN_MODULE && restore.notice().isEmpty() &&
+                    chain->property("savedUrl").toString() == url,
+                "the account is restored over it, the endpoint set kept");
+    }
+    chain->setProperty("savedUrl", QVariant());
+    {
         auto restore = reviewBackend(CHAIN_MODULE, CHAIN, QStringLiteral("refused"));
         require(restore.backend->m_rows.front().field->state() == State::Failed,
                 "an endpoint the plugin refuses shows it failed");
         require(restoredBackend(restore) == CHAIN_MODULE &&
                     restore.notice() == TR("musig-restore-settings-unsaved").arg(CHAIN) &&
-                    chain->property("savedUrl").toString() == url,
+                    !chain->property("savedUrl").isValid(),
                 "settings that failed keep no account from being restored, and are not saved");
     }
     {

@@ -1523,7 +1523,7 @@ account's `account::ServiceContext`, which the account controller owns:
 | `IBlockchain`      | `reckless.transactionExtras`       | txid           | `{version, lockTime, chainTip?, scripts}` of a fetched transaction, `scripts` by output index for outputs paying no address |
 | `IBackendSettings` | `reckless.endpointCapabilities`    | endpoint id    | the BlindBit server's `{tweaksOnly, tweaksFullBasic, tweaksFullWithDustFilter, tweaksCutThroughWithDustFilter}` |
 | `IBackendSettings` | `reckless.endpointsBusy`           | none           | whether an endpoint operation runs; also sent as a `valueEvent()` of that name when it changes |
-| `IBackendSettings` | `reckless.endpointPresentation`    | none           | per endpoint id: `{label, placeholder, connect, disconnect}` texts in the current language, `transport` (SSL and certificate toggles), `capabilities` (`reckless.endpointCapabilities` under its row), `backup` (its URL holds no secret: an account's backup keeps it) |
+| `IBackendSettings` | `reckless.endpointPresentation`    | none           | per endpoint id: `{label, placeholder, connect, disconnect}` texts in the current language, `transport` (SSL and certificate toggles), `capabilities` (`reckless.endpointCapabilities` under its row), `backup` (its URL holds no secret: an account's backup keeps it), `unset` (none was saved on this computer: a restore may offer the backup's) |
 | `IAccountBackend`  | `reckless.addressKindTitles`       | none           | per address kind id: the title of its list of addresses awaiting payment, in the current language |
 | `IAccountBackend`, a restore target | `reckless.restoreBackend` | module id | none: the blockchain backend the next `restore()` saves, empty for Electrum; also sent as a `valueEvent()` of that name before `backupInspected()`, with the backup's backend `{moduleId, pluginId, name, endpoints}`, null for Electrum |
 
@@ -1825,7 +1825,9 @@ its `reckless.endpointPresentation` answer) and its URL is an absolute path or h
 A restore never waits for the blockchain backend (`musig::RestoreBackend`, under the review):
 
 - its plugin on: a picker selects it, Electrum beside it, over the plugin's own settings,
-  prefilled from the backup and tested. Once the account is restored, the settings that
+  tested. A plugin's settings may be shared by its accounts (the Bitcoin Core datadir): one
+  already set on this computer is kept, the backup's filled in only for an endpoint the
+  plugin answers `unset`. Once the account is restored, the settings that
   differ from the plugin's are saved in it when they passed their test; otherwise they are
   not and a notice says so;
 - its plugin off, or not installed: the account is restored on Electrum, and a notice says to

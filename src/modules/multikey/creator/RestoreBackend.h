@@ -34,10 +34,10 @@ namespace musig {
 
 // The blockchain backend a restored Multikey account syncs from, under the restore modal's
 // review: hidden for a backup of an Electrum account. With the backup's backend plugin on, a
-// picker selects it, over its own settings, prefilled from the backup and tested. Off or not
-// installed, the account is restored on Electrum and a notice says what to do. Nothing here
-// keeps the account from being restored: settings that did not pass their test are not
-// saved, and a notice says so once the account is restored.
+// picker selects it, over its own settings, tested, the backup's filled in where none is set on
+// this computer. Off or not installed, the account is restored on Electrum and a notice says
+// what to do. Nothing here keeps the account from being restored: settings that did not pass
+// their test are not saved, and a notice says so once the account is restored.
 class RestoreBackend : public QWidget {
     Q_OBJECT
 
@@ -69,10 +69,12 @@ protected:
     // Restores the account over `backend`, as extension::RESTORE_BACKEND takes it, null for
     // Electrum.
     void choose(const QJsonValue &backend);
-    // Shows the settings of the plugin's module, prefilled when it is the backup's.
+    // Shows the settings of the plugin's module.
     void openSettings(IModule *module, const QString &module_id);
     void closeSettings();
     void showPresentation();
+    // Fills the endpoints the plugin says are not set on this computer with the backup's.
+    void offerBackedUp();
     void onAccountRestored(bool backend_saved);
     // Saves the endpoints that differ from the plugin's own, each having passed its test.
     void saveSettings();
@@ -86,6 +88,7 @@ private:
         catalog::Label *label = nullptr;
         std::unique_ptr<catalog::EndpointRow> field;
         backend::RequestId test_req = 0;
+        bool edited = false;
     };
 
     void test(Row &row);
@@ -101,6 +104,8 @@ private:
     backend::RequestId m_presentation_req = 0;
     backend::RequestId m_save_req = 0;
     QJsonObject m_presentation;
+    // The settings shown are of the backup's backend.
+    bool m_is_backed_up = false;
     std::vector<Row> m_rows;
     catalog::Label *m_title = nullptr;
     catalog::ComboBox *m_picker = nullptr;

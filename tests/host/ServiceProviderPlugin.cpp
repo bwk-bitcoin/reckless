@@ -375,19 +375,21 @@ public:
         emit saved(request_id);
     }
 
-    // Declares its endpoint fit for a backup.
+    // Declares its endpoint fit for a backup, and unset until one is saved.
     void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
         if (operation != QString::fromLatin1("reckless.endpointPresentation")) {
             FixtureService::value(request_id, operation, payload);
             return;
         }
-        emit valueResult(request_id, QJsonObject{
-                                         { pluginId(),
-                                           QJsonObject {
-                                               {QString::fromLatin1("label"), pluginId()},
-                                               { QString::fromLatin1("backup"),
-                                                 true }
-                                           } }});
+        emit valueResult(request_id,
+                         QJsonObject{
+                             { pluginId(),
+                               QJsonObject {
+                                   {QString::fromLatin1("label"), pluginId()},
+                                   {QString::fromLatin1("backup"), true},
+                                   {QString::fromLatin1("unset"),
+                                    parent()->property("savedUrl").toString().isEmpty()},
+                               } }});
     }
 #else
     void save(backend::RequestId request_id, [[maybe_unused]] backend::Settings settings) override {

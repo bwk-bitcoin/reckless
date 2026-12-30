@@ -1321,8 +1321,8 @@ musig-restore-settings-failed
 => "The settings of %1 were not saved: %2. Set them in the account's Settings."
 => "Les paramètres de %1 n'ont pas été enregistrés : %2. Définissez-les dans les paramètres du compte.";;
 musig-restore-settings-text
-=> "Check the settings of %1, taken from the backup where it has them: restoring saves the changed ones in the plugin, once they pass the test."
-=> "Vérifiez les paramètres de %1, repris de la sauvegarde quand elle les contient : la restauration enregistre dans le plugin ceux qui ont changé, une fois le test réussi.";;
+=> "Check the settings of %1. One already set on this computer is kept, the others are taken from the backup where it has them. Restoring saves the changed ones in the plugin, once they pass the test."
+=> "Vérifiez les paramètres de %1. Ceux déjà définis sur cet ordinateur sont conservés ; les autres sont repris de la sauvegarde quand elle les contient. La restauration enregistre dans le plugin ceux qui ont changé, une fois le test réussi.";;
 musig-restore-settings-unsaved
 => "The settings of %1 did not pass their test and were not saved. Set them in the account's Settings."
 => "Les paramètres de %1 n'ont pas réussi le test et n'ont pas été enregistrés. Définissez-les dans les paramètres du compte.";;
