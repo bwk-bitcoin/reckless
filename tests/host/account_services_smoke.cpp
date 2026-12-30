@@ -34,10 +34,6 @@
 #include "interfaces/backend/transaction.h"
 #include "interfaces/keys.h"
 #include "interfaces/module.h"
-#include "modules/multikey/MusigAccountController.h"
-#include "modules/multikey/MusigAccountWidget.h"
-#include "modules/multikey/MusigPlugin.h"
-#include "modules/multikey/SignModal.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -68,8 +64,12 @@
 
 #define private public
 #include "catalog/StatusBarItem.h"
+#include "modules/multikey/MusigAccountController.h"
+#include "modules/multikey/MusigAccountWidget.h"
+#include "modules/multikey/MusigPlugin.h"
 #include "modules/multikey/MusigStatusBar.h"
 #include "modules/multikey/SettingsExtras.h"
+#include "modules/multikey/SignModal.h"
 #undef private
 
 namespace smoke {
@@ -1502,7 +1502,14 @@ void blockchainBackendSmoke() {
     require(outstanding(chain) == 0 && savedBackend().isEmpty(),
             "Electrum chosen and saved, the chain plugin's blockchain is handed back");
 
+    // Chosen while Electrum is connected, as in a running account: it disconnects once.
+    auto *account = widget->controller();
+    account->m_electrum_state = MusigAccountController::ElectrumState::Connected;
     chooseBackend(widget, CHAIN_MODULE);
+    waitFor([account] { return !account->endpointOperationsBusy(); }, "Electrum disconnects");
+    require(account->getAccount().has_value() && account->getAccount().value()->is_ok() &&
+                account->electrumState() == MusigAccountController::ElectrumState::Disconnected,
+            "the account outlives the backend change made with Electrum connected");
     requireChainBackend(widget, chain, 2,
                         "the plugin chosen again is handed the account's watch again");
     require(savedBackend() == CHAIN_MODULE, "the plugin choice is saved");

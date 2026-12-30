@@ -1288,7 +1288,8 @@ void MusigAccountController::onStorageFinished() {
     m_storage_queue.pop_front();
     done();
     startStorage();
-    if (m_endpoint_busy && m_storage_queue.empty()) {
+    // `done` may have started the change itself: it holds the account since.
+    if (m_endpoint_busy && m_endpoint_account == nullptr && m_storage_queue.empty()) {
         startEndpointChange();
     } else if (m_stop_requested && m_storage_queue.empty()) {
         stop();
