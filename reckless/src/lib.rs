@@ -1218,6 +1218,8 @@ mod ffi {
         /// Silent payment sends and accounts, as one support reports them.
         pub silent_payments: u32,
         pub musig2: u32,
+        /// MuSig2 nonces issued ahead of any transaction.
+        pub nonce_cache: u32,
     }
 
     /// A device the signer bus can see right now, fed in from the hwi module.
@@ -2800,6 +2802,8 @@ mod ffi {
         fn supports_silent_payments(capabilities: u32) -> bool;
         /// Whether a device's capability bits include Unregister Descriptor.
         fn supports_unregister(capabilities: u32) -> bool;
+        /// Whether a device issues MuSig2 nonces ahead of any transaction.
+        fn supports_nonce_cache(capabilities: u32) -> bool;
         /// The capability bits, bipqr's layout.
         fn capability_bits() -> CapabilityBits;
         fn new_keys_module(network: Network) -> Box<KeysModule>;
@@ -3100,10 +3104,13 @@ mod ffi {
             original: &str,
             signed_psbt: &str,
         ) -> SignResult;
+        /// `caches` false is a Ledger app whose nonces are bound to the transaction: it
+        /// signs in two rounds of its own, no session of its own taken.
         fn ledger_nonce_sign(
             fingerprint: &str,
             policy: &str,
             psbt_v2_hex: &str,
+            caches: bool,
             routes: Vec<MusigSignerRoute>,
         ) -> LedgerNonceSignResult;
 
@@ -4040,7 +4047,7 @@ pub use keys::{
         KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse,
         SealedHotKey,
     },
-    capability_bits, supports_silent_payments, supports_unregister,
+    capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };
 pub use money::{normalize_fee_rate, parse_btc_amount, parse_fee_input, send_amounts};
 

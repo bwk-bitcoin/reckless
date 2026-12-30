@@ -6,6 +6,7 @@
 #include "KeysInstance.h"
 #include "KeysView.h"
 #include "modules/hwi/HwiModule.h"
+#include "modules/hwi/HwiSigner.h"
 #include "modules/keys/flow/HotSign.h"
 #include "modules/keys/flow/SigningFlow.h"
 #include "modules/keys/flow/signingflow/DeviceQuery.h"
@@ -801,14 +802,18 @@ void KeysModule::sign(ReqId req_id, const QString &requested_psbt_v2_hex,
         return;
     }
     // A transaction whose MuSig2 attempt for this key is spent signs in a fresh attempt
-    // (ws-plaude/silent#136): the PSBT carries its new attempt id from here on.
-    auto renewed = rust()->renew_spent_musig_attempt(
-        rust::Str(fingerprint.toStdString()), rust::Str(requested_psbt_v2_hex.toStdString()));
-    if (!renewed.is_ok) {
-        m_bus->deliverError(req_id, toQt(renewed.error));
-        return;
+    // (ws-plaude/silent#136): the PSBT carries its new attempt id from here on. No key
+    // named, the window's picker chooses it: there is no attempt to look up.
+    QString psbt_v2_hex = requested_psbt_v2_hex;
+    if (!fingerprint.isEmpty()) {
+        auto renewed = rust()->renew_spent_musig_attempt(
+            rust::Str(fingerprint.toStdString()), rust::Str(requested_psbt_v2_hex.toStdString()));
+        if (!renewed.is_ok) {
+            m_bus->deliverError(req_id, toQt(renewed.error));
+            return;
+        }
+        psbt_v2_hex = toQt(renewed.psbt_v2_hex);
     }
-    const QString psbt_v2_hex = toQt(renewed.psbt_v2_hex);
     // signing_plan() blocks on nothing (no device I/O), so calling it from the GUI
     // thread is safe: see its doc comment in lib/include/reckless.h.
     auto plan = rust()->signing_plan(rust::String(psbt_v2_hex.toStdString()));
@@ -1333,6 +1338,7 @@ void KeysModule::onHotKeySealed(ReqId req_id, SealedHotKey *sealed, const QStrin
     result = rust()->commit_hot_key(*box, rust::String(alias.toStdString()));
     if (result.is_ok) {
         emit keysChanged();
+        markAccountXpubsUsed();
     }
     emit hotKeyImported(req_id, result);
 }
@@ -1726,6 +1732,7 @@ auto KeysModule::addKey(const QString &fingerprint, const QString &alias,
     auto result = insertKey(fingerprint, alias, routes, xpubs);
     if (result.is_ok) {
         emit keysChanged();
+        markAccountXpubsUsed();
     }
     return result;
 }
@@ -1741,6 +1748,7 @@ auto KeysModule::applyKeyFile(Network network, const KeyFileCommit &committed) -
     }
     if (result.is_ok) {
         emit keysChanged();
+        markAccountXpubsUsed();
     }
     return result;
 }
@@ -1796,6 +1804,7 @@ auto KeysModule::addDeviceKey(const plugin::SignerEntry &entry, const QString &a
         return result;
     }
     emit keysChanged();
+    markAccountXpubsUsed();
     return result;
 }
 
@@ -1898,6 +1907,11 @@ auto KeysModule::deviceCapabilities(const plugin::SignerEntry &entry) -> quint32
     }
     if (capabilities.musig2 == plugin::Support::Supported) {
         bits |= known.musig2;
+    }
+    // Only the device service tells it: ISigner does not carry it.
+    auto *device = qobject_cast<HwiSigner *>(entry.signer);
+    if (device != nullptr && device->cachesNonces()) {
+        bits |= known.nonce_cache;
     }
     return bits;
 }

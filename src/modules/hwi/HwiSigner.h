@@ -51,6 +51,8 @@ public:
     [[nodiscard]] QString kind() const;
     [[nodiscard]] QString version() const;
     [[nodiscard]] auto capabilities() const -> plugin::SignerCapabilities override;
+    // Whether the device issues MuSig2 nonces ahead of any transaction.
+    [[nodiscard]] auto cachesNonces() const -> bool;
     // Whether the device record still describes this signer. A change means a new
     // instance, because the accessors are immutable.
     [[nodiscard]] bool matches(const HwiDevice &device) const;
@@ -101,6 +103,7 @@ private:
         QElapsedTimer since;
         ReqId check = 0; // the isDescriptorRegistered request in flight, 0 when none
     };
+
     // Answers a pending approval and forgets it.
     void finishApproval(qsizetype index, bool registered);
     // The registerDescriptor() request whose check `req_id` is, forgetting its pending

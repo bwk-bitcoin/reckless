@@ -987,6 +987,47 @@ pub(crate) fn prepare_request_at(
     prepare_at(root, fingerprint, policy_text, &v2_bytes(real)?)
 }
 
+/// The request of a signer whose nonces are bound to the transaction. Its nonce round
+/// goes out as it is. Once its nonces are in, every other pending signer's session is
+/// taken (`allocate_first_request`), since the device signs from the complete set.
+pub fn prepare_bound_request(
+    fingerprint: Fingerprint,
+    policy_text: &str,
+    bytes: &[u8],
+    routes: &BTreeMap<Fingerprint, RouteKind>,
+) -> Result<Vec<u8>, SigningError> {
+    prepare_bound_request_at(
+        &datadir().join("musig-sessions"),
+        fingerprint,
+        policy_text,
+        bytes,
+        routes,
+    )
+}
+
+fn prepare_bound_request_at(
+    root: &Path,
+    fingerprint: Fingerprint,
+    policy_text: &str,
+    bytes: &[u8],
+    routes: &BTreeMap<Fingerprint, RouteKind>,
+) -> Result<Vec<u8>, SigningError> {
+    let mut real = psbt::parse_v2(bytes)
+        .map_err(|e| e.to_string())?
+        .into_bitcoin_psbt()
+        .map_err(|e| e.to_string())?;
+    let status = musig_status(&real, &descriptor(policy_text)?).map_err(|e| e.to_string())?;
+    let owes_nonces = status
+        .cosigners
+        .iter()
+        .any(|own| own.fingerprint == fingerprint && own.nonces < own.expected);
+    if routes.is_empty() || owes_nonces || status.round != MusigRound::Nonces {
+        return Ok(bytes.to_vec());
+    }
+    allocate_first_request_at(root, policy_text, &mut real, routes)?;
+    Ok(v2_bytes(real)?)
+}
+
 fn v2_bytes(real: Psbt) -> Result<Vec<u8>, String> {
     bwk::bwk_tx::bwk_psbt::PsbtV2::from_bitcoin_psbt(real)
         .map_err(|e| e.to_string())?
@@ -1449,7 +1490,7 @@ mod tests {
         bwk_descriptor::{updater::update_input, wallet::WalletDescriptorExt},
         bwk_sign::{
             miniscript,
-            musig::{own_slots, MusigRound},
+            musig::{musig_status, own_slots, MusigRound},
         },
         bwk_tx::bwk_psbt::{
             musig::{
@@ -1466,10 +1507,10 @@ mod tests {
             manager::{KeyManager, KeyManagerImpl, UnusableReason},
             musig_sessions::{
                 binding, can_publish, check_round2, count, descriptor, expression_slots, finish_at,
-                owned_expressions, prepare_at, prepare_request_at, refresh_at, restart_at,
-                restart_spent_attempt_at, session_key, signing_status, start_attempt, synthetic,
-                AllocationState, Fetch, LockedCache, SessionSource, Signing, SigningError,
-                FETCH_FEE_SATS, FUNDING_SATS, MAX_INPUT, SNAPSHOTS,
+                owned_expressions, prepare_at, prepare_bound_request_at, prepare_request_at,
+                refresh_at, restart_at, restart_spent_attempt_at, session_key, signing_status,
+                start_attempt, synthetic, AllocationState, Fetch, LockedCache, SessionSource,
+                Signing, SigningError, FETCH_FEE_SATS, FUNDING_SATS, MAX_INPUT, SNAPSHOTS,
             },
             record::{DeviceRecord, KeyRecord, RouteKind},
             store::KeyStore,
@@ -1876,6 +1917,43 @@ mod tests {
             _ => panic!("expected round-two device payload"),
         }
         bytes
+    }
+
+    #[test]
+    fn a_signer_with_transaction_bound_nonces_takes_only_the_others_sessions() {
+        let tmp = TempDir::new().expect("temporary cache");
+        let policy = simple_policy(70, 71, 0);
+        let other = Policy {
+            text: policy.text.clone(),
+            fingerprint: key(71).1,
+        };
+        fetch_sessions(tmp.path(), &other, 1, 1);
+        let routes = BTreeMap::from([
+            (policy.fingerprint, RouteKind::Usb),
+            (other.fingerprint, RouteKind::Usb),
+        ]);
+        let request = |bytes: &[u8]| {
+            prepare_bound_request_at(tmp.path(), policy.fingerprint, &policy.text, bytes, &routes)
+                .expect("bound request")
+        };
+        let mut transaction = real(&policy, 0, 5, 1);
+        let first = v2(transaction.clone());
+        assert_eq!(request(&first), first, "its nonce round takes no session");
+        // Every nonce but the other signer's: this signer's own round 1 answer.
+        complete_nonces(&other, &mut transaction);
+        let second = as_v0(&request(&v2(transaction)));
+        let status = musig_status(&second, &descriptor(&policy.text).expect("policy"))
+            .expect("round status");
+        assert_ne!(
+            status.round,
+            MusigRound::Nonces,
+            "the other signer's session completes the nonce set"
+        );
+        assert_eq!(
+            count(other.fingerprint, &policy.text),
+            0,
+            "its session is allocated"
+        );
     }
 
     #[test]

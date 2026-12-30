@@ -74,6 +74,10 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
     bool ledger = m_device.isNull() ||
                   m_device->brand().startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive);
     if (ledger) {
+        // A disconnected Ledger answers from the sessions it gave before.
+        m_caches_nonces =
+            m_device.isNull() || ::supports_nonce_cache(KeysModule::deviceCapabilities(
+                                     {.instanceId = m_instance_id, .signer = m_device}));
         prepareLedger();
         return;
     }
@@ -95,9 +99,9 @@ void DeviceSign::prepareLedger() {
     auto prepared = m_prepared;
     auto *thread = QThread::create([prepared, fingerprint = m_fingerprint.toStdString(),
                                     descriptor = m_descriptor.toStdString(),
-                                    psbt = m_psbt_v2_hex.toStdString(),
+                                    psbt = m_psbt_v2_hex.toStdString(), caches = m_caches_nonces,
                                     routes = KeysModule::toBridgeRoutes(m_routes)]() mutable {
-        *prepared = ::ledger_nonce_sign(fingerprint, descriptor, psbt, std::move(routes));
+        *prepared = ::ledger_nonce_sign(fingerprint, descriptor, psbt, caches, std::move(routes));
     });
     connect(thread, &QThread::finished, this, &DeviceSign::onPrepared, qontrol::UNIQUE);
     connect(thread, &QThread::finished, thread, &QObject::deleteLater, qontrol::UNIQUE);
@@ -109,7 +113,7 @@ void DeviceSign::onPrepared() {
         fail(UsbError::Failed, TR("keys-module-not-ready"));
         return;
     }
-    if (m_prepared->musig) {
+    if (m_prepared->musig || !m_prepared->request_v2_hex.empty()) {
         emit m_module->nonceSessionsChanged();
     }
     if (!m_prepared->is_ok) {

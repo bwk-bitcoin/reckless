@@ -105,8 +105,22 @@ pub fn hwi_device_capabilities(
     if bwk_hwi::service::is_compatible_with_tapminiscript(taproot_kind, version) {
         bits |= CAPABILITY_TAPROOT;
     }
+    if *taproot_kind == bwk_hwi::DeviceKind::Ledger
+        && version.is_some_and(|version| *version >= LEDGER_NONCE_CACHE_VERSION)
+    {
+        bits |= CAPABILITY_MUSIG_CACHE;
+    }
     bits
 }
+
+/// The first Ledger Bitcoin app whose MuSig2 nonces do not depend on the transaction:
+/// an earlier one signs only the transaction it gave its nonces for.
+const LEDGER_NONCE_CACHE_VERSION: bwk_hwi::Version = bwk_hwi::Version {
+    major: 2,
+    minor: 6,
+    patch: 0,
+    prerelease: None,
+};
 
 /// The capability bits of a device bwk-hwi lists.
 pub fn hwi_capabilities(capabilities: bwk_hwi::service::Capabilities) -> u32 {
@@ -133,12 +147,18 @@ pub fn capability_bits() -> crate::ffi::CapabilityBits {
         taproot: CAPABILITY_TAPROOT,
         silent_payments: CAPABILITY_SILENT_PAYMENTS,
         musig2: CAPABILITY_MUSIG,
+        nonce_cache: CAPABILITY_MUSIG_CACHE,
     }
 }
 
 /// Whether the device implements Unregister Descriptor.
 pub fn supports_unregister(capabilities: u32) -> bool {
     capabilities & CAPABILITY_UNREGISTER != 0
+}
+
+/// Whether the device issues MuSig2 nonces ahead of any transaction.
+pub fn supports_nonce_cache(capabilities: u32) -> bool {
+    capabilities & CAPABILITY_MUSIG_CACHE != 0
 }
 
 /// Whether `capabilities` include MuSig2.
@@ -261,6 +281,7 @@ mod tests {
         let ordinary = CAPABILITY_ORDINARY;
         let taproot = ordinary | CAPABILITY_TAPROOT;
         let musig = taproot | CAPABILITY_MUSIG;
+        let cache = musig | CAPABILITY_MUSIG_CACHE;
         for (kind, firmware, expected) in [
             (bwk_hwi::DeviceKind::Ledger, Some(version(1)), ordinary),
             (bwk_hwi::DeviceKind::Ledger, Some(version(2)), taproot),
@@ -269,6 +290,12 @@ mod tests {
                 bwk_hwi::DeviceKind::LedgerSimulator,
                 Some(version(4)),
                 musig,
+            ),
+            (bwk_hwi::DeviceKind::Ledger, Some(version(6)), cache),
+            (
+                bwk_hwi::DeviceKind::LedgerSimulator,
+                Some(version(6)),
+                cache,
             ),
             (bwk_hwi::DeviceKind::Jade, None, ordinary),
             (bwk_hwi::DeviceKind::Specter, None, taproot),

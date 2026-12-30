@@ -92,6 +92,10 @@ void FetchNonces::onNextClicked() {
         onFetched(TR("keys-nonces-connect"));
         return;
     }
+    if (!::supports_nonce_cache(KeysModule::deviceCapabilities(*device))) {
+        onFetched(TR("flow-nonces-unsupported"));
+        return;
+    }
     m_quantity->setEnabled(false);
     m_fetching = true;
     m_fetch->setEnabled(false);

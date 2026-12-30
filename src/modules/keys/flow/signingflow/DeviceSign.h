@@ -76,6 +76,8 @@ private:
     QString m_descriptor;
     QString m_fingerprint;
     QHash<QString, KeyRouteKind> m_routes;
+    // Whether the Ledger gives nonces ahead of any transaction.
+    bool m_caches_nonces = true;
     bool m_ledger_musig = false;
     bool m_replenish = false;
     std::shared_ptr<LedgerNonceSignResult> m_prepared;

@@ -120,6 +120,10 @@ auto HwiSigner::capabilities() const -> plugin::SignerCapabilities {
             .silentPayments = support(m_capabilities, known.silent_payments)};
 }
 
+auto HwiSigner::cachesNonces() const -> bool {
+    return ::supports_nonce_cache(m_capabilities);
+}
+
 bool HwiSigner::ready() const {
     return m_state == plugin::SignerState::Ready;
 }

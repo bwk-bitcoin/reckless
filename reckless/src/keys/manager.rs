@@ -32,7 +32,7 @@ use crate::keys::{
     },
     record::{DescriptorEntry, DeviceRecord, KeyRecord, RouteKind, SecretEnvelope, XpubEntry},
     store::KeyStore,
-    supports_musig, CAPABILITY_MUSIG, CAPABILITY_MUSIG_CACHE,
+    supports_musig, supports_nonce_cache, CAPABILITY_MUSIG, CAPABILITY_MUSIG_CACHE,
 };
 
 /// One signing device as currently seen by a hardware backend, for example HWI.
@@ -279,7 +279,81 @@ pub(crate) struct UsedXpub {
     pub entry: XpubEntry,
 }
 
+/// An account's descriptor in the record of one of its keys.
+pub(crate) struct AccountDescriptor {
+    pub fingerprint: Fingerprint,
+    pub entry: DescriptorEntry,
+}
+
 impl KeyManager {
+    /// Records an account's `descriptor`, named `alias`, on every key it names that lacks
+    /// it: a restored account's, or one whose key was added later. Without a proof the
+    /// entry only says that an account uses the key. Returns the entries of those keys.
+    pub(crate) fn record_account_descriptor(
+        &mut self,
+        alias: &str,
+        descriptor: &str,
+    ) -> Result<Vec<AccountDescriptor>, Error> {
+        let Ok(parsed) = Descriptor::from_str(descriptor) else {
+            return Ok(Vec::new());
+        };
+        self.refuse_sp_spend_descriptor(descriptor)?;
+        let named: Vec<Fingerprint> = self
+            .records
+            .keys()
+            .copied()
+            .filter(|fingerprint| descriptor_has_key(&parsed, *fingerprint))
+            .collect();
+        let mut entries = Vec::new();
+        for fingerprint in named {
+            if self.descriptor_entry(fingerprint, descriptor).is_none() {
+                self.mutate(fingerprint, |record| {
+                    upsert_descriptor_entry(record, alias.to_owned(), descriptor.to_owned());
+                    Ok(())
+                })?;
+            }
+            entries.extend(self.descriptor_entry(fingerprint, descriptor).map(|entry| {
+                AccountDescriptor {
+                    fingerprint,
+                    entry: entry.clone(),
+                }
+            }));
+        }
+        Ok(entries)
+    }
+
+    fn descriptor_entry(
+        &self,
+        fingerprint: Fingerprint,
+        descriptor: &str,
+    ) -> Option<&DescriptorEntry> {
+        self.registered_descriptors(fingerprint)
+            .iter()
+            .find(|entry| entry.descriptor == descriptor)
+    }
+
+    /// Adds the descriptors the account discovery worker recorded on disk that memory
+    /// lacks; an entry already here is newer.
+    pub(crate) fn merge_account_descriptors(&mut self, recorded: &[AccountDescriptor]) -> bool {
+        let mut changed = false;
+        for recorded in recorded {
+            if self
+                .descriptor_entry(recorded.fingerprint, &recorded.entry.descriptor)
+                .is_some()
+            {
+                continue;
+            }
+            let Some(record) = self.records.get_mut(&recorded.fingerprint) else {
+                continue;
+            };
+            let entry = &recorded.entry;
+            *upsert_descriptor_entry(record, entry.alias.clone(), entry.descriptor.clone()) =
+                entry.clone();
+            changed = true;
+        }
+        changed
+    }
+
     pub(crate) fn used_xpubs(&self) -> Vec<UsedXpub> {
         self.records
             .values()
@@ -418,7 +492,9 @@ impl KeyManager {
     }
 
     /// Whether the route supports transaction-independent cache preparation: a QR
-    /// key only when its recorded device advertises the cache capability.
+    /// key only when its recorded device advertises the cache capability, a connected
+    /// Ledger only when its app does. A disconnected Ledger counts as supporting it: it
+    /// holds sessions only when its app gave them.
     fn cache_support(&self, fingerprint: Fingerprint, route: Option<RouteKind>) -> bool {
         match route {
             Some(RouteKind::Qr) => self.records.get(&fingerprint).is_some_and(|record| {
@@ -427,6 +503,9 @@ impl KeyManager {
                     .iter()
                     .any(|device| device.capabilities & CAPABILITY_MUSIG_CACHE != 0)
             }),
+            Some(RouteKind::Usb) => self.live_device_for(fingerprint).is_none_or(|device| {
+                !ledger_nonces::is_ledger(&device.kind) || supports_nonce_cache(device.capabilities)
+            }),
             Some(RouteKind::SdCard) => false,
             _ => true,
         }
@@ -434,7 +513,8 @@ impl KeyManager {
 
     /// Whether every MuSig policy this key still owes nonces for holds a usable
     /// cached session, read from the in-memory snapshot only. `round1` false and
-    /// nothing pending both read as ready: there is nothing to prepare.
+    /// nothing pending both read as ready: there is nothing to prepare. A key that
+    /// `owes_nonces` under no policy its record holds is not ready.
     fn cache_ready(
         &self,
         fingerprint: Fingerprint,
@@ -442,12 +522,14 @@ impl KeyManager {
         policies: &BTreeMap<String, MusigStatus>,
         round1: bool,
         route: Option<RouteKind>,
+        owes_nonces: bool,
     ) -> Result<bool, Error> {
         if !round1 {
             return Ok(true);
         }
         let mut ready = true;
         let mut pending = false;
+        let mut known = false;
         for (policy, status) in policies {
             let Some(own) = status
                 .cosigners
@@ -456,6 +538,7 @@ impl KeyManager {
             else {
                 continue;
             };
+            known = true;
             if own.nonces >= own.expected {
                 continue;
             }
@@ -474,7 +557,11 @@ impl KeyManager {
                 _ => false,
             };
         }
-        Ok(!pending || ready)
+        Ok(if pending {
+            ready
+        } else {
+            known || !owes_nonces
+        })
     }
 
     /// Whether a QR key's signing of `real` belongs on its cache route: a pending
@@ -1221,12 +1308,18 @@ impl KeyManagerImpl for KeyManager {
                     || ordinary_signature_complete(&real, candidate.fingerprint);
                 self.ledger_candidate(candidate, &real, &policies, round1)?;
                 candidate.musig_done |= candidate.signatures_done;
+                let owes_nonces = !candidate.nonces_done
+                    && artifacts
+                        .required_capabilities
+                        .get(&candidate.fingerprint)
+                        .is_some_and(|required| required & CAPABILITY_MUSIG != 0);
                 candidate.cache_ready = self.cache_ready(
                     candidate.fingerprint,
                     &real,
                     &policies,
                     round1,
                     candidate.route,
+                    owes_nonces,
                 )?;
                 candidate.cache_supported =
                     self.cache_support(candidate.fingerprint, candidate.route);
@@ -2454,6 +2547,63 @@ mod tests {
         assert!(
             matches!(result, Err(Error::XpubInUse { .. })),
             "expected XpubInUse on a used xpub, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn an_account_descriptor_is_recorded_on_the_key_it_names_only() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut worker = manager_over(tmp.path(), Network::Regtest);
+        for key in [1, 2] {
+            worker
+                .add_key(KeyRecord::new(
+                    fingerprint(key),
+                    Network::Regtest,
+                    "alias".to_string(),
+                ))
+                .expect("add key");
+        }
+        let mut memory = manager_over(tmp.path(), Network::Regtest);
+        let xpub = test_xpub();
+        let descriptor = format!("wpkh([00000001/84'/1'/0']{xpub}/<0;1>/*)");
+
+        let recorded = worker
+            .record_account_descriptor("account", &descriptor)
+            .expect("record descriptor");
+        assert_eq!(recorded.len(), 1, "one key is named");
+        assert!(
+            worker.registered_descriptors(fingerprint(2)).is_empty(),
+            "a key the descriptor does not name is left alone"
+        );
+        assert!(
+            memory.merge_account_descriptors(&recorded),
+            "memory lacks it"
+        );
+        assert!(
+            !memory.merge_account_descriptors(&recorded),
+            "a second merge changes nothing"
+        );
+        assert_eq!(
+            memory.registered_descriptors(fingerprint(1)),
+            worker.registered_descriptors(fingerprint(1)),
+            "memory holds what the worker wrote"
+        );
+
+        worker
+            .set_descriptor_hmac(
+                fingerprint(1),
+                "account".to_string(),
+                descriptor.clone(),
+                [7; 32],
+            )
+            .expect("register with a proof");
+        worker
+            .record_account_descriptor("account", &descriptor)
+            .expect("record again");
+        assert_eq!(
+            worker.descriptor_hmac(fingerprint(1), &descriptor),
+            Some([7; 32]),
+            "a stored proof is kept"
         );
     }
 

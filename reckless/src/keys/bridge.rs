@@ -39,7 +39,8 @@ use crate::{
         },
         ledger_nonces::{self, Fetch, SessionSource, Signing},
         manager::{
-            descriptor_has_key, KeyManager, KeyManagerImpl, LiveDevice, SigningCandidate, UsedXpub,
+            descriptor_has_key, AccountDescriptor, KeyManager, KeyManagerImpl, LiveDevice,
+            SigningCandidate, UsedXpub,
         },
         musig_sessions,
         portable::{self, PortableError},
@@ -61,6 +62,7 @@ pub struct KeysModule {
 pub struct AccountXpubUsage {
     network: BtcNetwork,
     used: Vec<UsedXpub>,
+    descriptors: Vec<AccountDescriptor>,
     error: String,
 }
 
@@ -549,7 +551,10 @@ impl KeysModule {
         self.inner
             .as_mut()
             .filter(|manager| manager.network() == usage.network)
-            .is_some_and(|manager| manager.merge_used_xpubs(&usage.used))
+            .is_some_and(|manager| {
+                let used = manager.merge_used_xpubs(&usage.used);
+                manager.merge_account_descriptors(&usage.descriptors) || used
+            })
     }
 
     pub fn register_descriptor(&mut self, fingerprint: &str, descriptor: &str) -> ffi::KeyOpResult {
@@ -1277,6 +1282,7 @@ pub fn account_xpub_usage(network: ffi::Network) -> Box<AccountXpubUsage> {
     let mut usage = AccountXpubUsage {
         network,
         used: Vec::new(),
+        descriptors: Vec::new(),
         error: String::new(),
     };
     let mut manager = match open_manager(network.into()) {
@@ -1304,6 +1310,12 @@ pub fn account_xpub_usage(network: ffi::Network) -> Box<AccountXpubUsage> {
         ] {
             if let Err(error) = manager.mark_xpubs_used(&descriptor) {
                 usage.error = format!("mark account '{name}' xpub usage: {error}");
+            }
+            match manager.record_account_descriptor(&wallet_name(&descriptor), &descriptor) {
+                Ok(entries) => usage.descriptors.extend(entries),
+                Err(error) => {
+                    usage.error = format!("record account '{name}' descriptor: {error}");
+                }
             }
         }
     }
@@ -1925,6 +1937,7 @@ pub fn ledger_nonce_sign(
     fingerprint: &str,
     policy: &str,
     psbt_v2_hex: &str,
+    caches: bool,
     routes: Vec<ffi::MusigSignerRoute>,
 ) -> ffi::LedgerNonceSignResult {
     let mut response = ffi::LedgerNonceSignResult {
@@ -1957,6 +1970,18 @@ pub fn ledger_nonce_sign(
                 return Err(payload.error.into());
             }
             response.psbt_base64 = payload.psbt_base64;
+            return Ok(());
+        }
+        if !caches {
+            let request =
+                ledger_nonces::prepare_bound_request(fp, policy, &bytes, &plan_routes(&routes))?;
+            let request = hex::encode(request);
+            let payload = usb_sign_payload(&request, policy, false);
+            if !payload.is_ok {
+                return Err(payload.error.into());
+            }
+            response.psbt_base64 = payload.psbt_base64;
+            response.request_v2_hex = request;
             return Ok(());
         }
         response.musig = true;

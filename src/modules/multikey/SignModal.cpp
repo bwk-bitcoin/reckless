@@ -250,7 +250,7 @@ void SignModal::render(const MusigRoundStatus &status) {
         renderFinalized();
         return;
     }
-    m_retry_btn->setVisible(m_controller->noncesAllocated());
+    m_retry_btn->setVisible(m_controller->noncesAllocated() || m_controller->restartPending());
     m_retry_btn->setEnabled(!m_controller->isRestarting() && m_controller->signingKeys().isEmpty());
     if (m_controller->restartPending() && !m_controller->isRestarting() &&
         m_failure == Failure::None) {
@@ -337,7 +337,8 @@ void SignModal::render(const MusigRoundStatus &status) {
         // round on a device that does not sign MuSig2. Greyed, its reason on its row.
         QString why;
         catalog::Badge *pill = nullptr;
-        if (!in) {
+        // A plan that failed says nothing of a key: its error is the notice's.
+        if (!in && m_plan->is_ok) {
             auto unusableReason = candidates.contains(fingerprint.toLower())
                                       ? candidates.value(fingerprint.toLower()).unusable
                                       : KeyUnusableReason::NotRegistered;
@@ -544,7 +545,10 @@ void SignModal::onPlanReady(uint64_t req_id, const SigningPlan &plan) {
     }
     m_plan_ready = true;
     if (!m_plan->is_ok) {
-        showFailure(Failure::Sign, toQString(m_plan->error));
+        // An attempt waiting on its reset has no plan: render() says to reset it.
+        if (!m_controller->restartPending()) {
+            showFailure(Failure::Sign, toQString(m_plan->error));
+        }
     } else if (!m_partial && everyPendingCached()) {
         // Every required signer holds a usable cached session: the nonce step has
         // nothing to prepare, and the display moves on without taking any session.
@@ -623,7 +627,7 @@ void SignModal::onCosignerClicked() {
     // transaction. A key whose device cannot prepare stays on transaction-bound
     // rounds, exactly as it always signed.
     if (!m_partial) {
-        if (cacheReady) {
+        if (cacheSupported && cacheReady) {
             return;
         }
         if (cacheSupported) {
