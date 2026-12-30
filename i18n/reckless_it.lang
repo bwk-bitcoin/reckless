@@ -188,10 +188,10 @@ common-generate => "Generate" => "Genera"
 common-no => "No" => "No"
 common-proceed => "Proceed" => "Procedi"
 common-test => "Test" => "Test"
-common-testing => "Testing…" => "Test in corso..."
-common-yes => "Yes" => "Si"
-confirm-send-broadcasting => "Broadcasting…" => "Trasmissione..."
-confirm-send-failed => "Broadcast Failed\n\n%1" => "Trasmissione fallita\n\n%1"
+common-testing => "Testing…" => "Test in corso…"
+common-yes => "Yes" => "Sì"
+confirm-send-broadcasting => "Broadcasting…" => "Trasmissione…"
+confirm-send-failed => "Broadcast Failed\n\n%1" => "Trasmissione non riuscita\n\n%1"
 create-account-backend-network => "The server runs on %1, not %2." => "NONE"
 create-account-backends-section => "Backends" => "NONE"
 create-account-electrum => "Electrum:" => "Electrum:"
@@ -230,8 +230,8 @@ datadir-migration-failed-text
 => "Reckless non è riuscito a spostare i tuoi dati di Silent nella propria cartella, quindi per ora usa la cartella di Silent così com'è. Nulla è stato modificato o perso. Chiudi tutte le copie di Silent in esecuzione e avvia di nuovo Reckless per riprovare.\n\n%1";;
 delete-wallet-confirmation
 => "Delete wallet “%1”? This cannot be undone."
-=> "Eliminare il wallet '%1'? Non puo essere annullato.";;
-delete-wallet-title => "Delete Wallet" => "Elimina wallet"
+=> "Eliminare il portafoglio “%1”? L'operazione non può essere annullata.";;
+delete-wallet-title => "Delete Wallet" => "Elimina portafoglio"
 electrum-gave-up-message
 => "The connection to %1 dropped %2 times in the last minute, so Reckless stopped reconnecting. Check the server, then connect again from the status bar or the Settings."
 => "The connection to %1 dropped %2 times in the last minute, so Reckless stopped reconnecting. Check the server, then connect again from the status bar or the Settings.";;
@@ -430,13 +430,13 @@ flow-the-device => "the device" => "NONE"
 flow-unknown-key => "Unknown Key" => "NONE"
 flow-unregister-none-kept
 => "This device keeps no wallet registrations, so there is nothing to forget on it."
-=> "Questo dispositivo non conserva registrazioni di wallet, quindi non c'è niente da dimenticare.";;
+=> "Questo dispositivo non conserva registrazioni di portafogli, quindi non c'è niente da dimenticare.";;
 flow-unregister-not-held
 => "The device no longer holds this wallet. Reckless forgets its registration too: the next request carries the wallet again."
-=> "Il dispositivo non detiene più questo wallet. Anche Reckless dimentica la sua registrazione: la prossima richiesta invia di nuovo il wallet.";;
+=> "Il dispositivo non detiene più questo portafoglio. Anche Reckless dimentica la sua registrazione: la prossima richiesta invia di nuovo il portafoglio.";;
 flow-unregister-qr-hint
 => "Scan this code with the device. It asks you to confirm forgetting the wallet."
-=> "Scansiona questo codice con il dispositivo. Ti chiede di confermare di dimenticare il wallet.";;
+=> "Scansiona questo codice con il dispositivo. Ti chiede di confermare di dimenticare il portafoglio.";;
 flow-unregister-qr-title
 => "Show Unregistration Request"
 => "Mostra la richiesta di annullamento";;
@@ -451,7 +451,7 @@ flow-unregister-title
 => "Annulla registrazione sul dispositivo";;
 flow-unregister-usb-wait
 => "Unregistering the wallet on %1."
-=> "Annullamento della registrazione del wallet su %1.";;
+=> "Annullamento della registrazione del portafoglio su %1.";;
 flow-usb-confirm-title => "Confirm on the Device" => "NONE"
 flow-usb-disconnected-body
 => "%1 was disconnected. Reconnect and unlock it, then try again."
@@ -754,13 +754,13 @@ keys-sp-descriptor-unavailable
 => "NONE";;
 keys-unregister-account-tip
 => "Ask the device to forget this wallet, in the QR window"
-=> "Chiedi al dispositivo di dimenticare questo wallet, nella finestra QR";;
+=> "Chiedi al dispositivo di dimenticare questo portafoglio, nella finestra QR";;
 keys-unregister-unavailable
 => "Only a key with a QR route can unregister a wallet from its device."
-=> "Solo una chiave con un percorso QR può annullare la registrazione di un wallet dal suo dispositivo.";;
+=> "Solo una chiave con un percorso QR può annullare la registrazione di un portafoglio dal suo dispositivo.";;
 keys-unregister-unknown-wallet
 => "This wallet is not recorded on this key."
-=> "Questo wallet non è registrato su questa chiave.";;
+=> "Questo portafoglio non è registrato su questa chiave.";;
 keys-words-checksum
 => "These words are not a valid mnemonic. Check each word and their order."
 => "NONE";;
@@ -1003,7 +1003,7 @@ musig-shape-multi => "Several keys" => "NONE"
 musig-shape-single => "One key" => "NONE"
 musig-sign-lead-nonce
 => "Click each cosigner to prepare its nonce session."
-=> "Click each cosigner to add its nonce.";;
+=> "Fai clic su ogni cofirmatario per preparare la sua sessione di nonce.";;
 musig-sign-lead-partial
 => "Click each cosigner to add its partial signature."
 => "Click each cosigner to add its partial signature.";;
@@ -1253,7 +1253,7 @@ receive-title => "Receive" => "Ricevi"
 receive-verify-tooltip => "Verify on signing device" => "NONE"
 receive-verify-unavailable
 => "No signing device is available for address verification in this build."
-=> "Nessun dispositivo di firma e disponibile per la verifica degli indirizzi in questa build.";;
+=> "Nessun dispositivo di firma è disponibile per la verifica degli indirizzi in questa versione.";;
 restore-airgap-help
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:"
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:";;
@@ -1271,7 +1271,7 @@ restore-device-failed
 => "Failed to decrypt the file with this device";;
 restore-device-no-scan-key
 => "Gives no silent payment scan key"
-=> "This device cannot give the silent payment scan key that opens this backup";;
+=> "Non fornisce la chiave di scansione silent payment";;
 restore-device-trying
 => "Trying to decrypt with this device…"
 => "Trying to decrypt with this device…";;
@@ -1302,7 +1302,7 @@ restore-invalid-type
 => "The file has been decrypted but the content type is not supported."
 => "The file has been decrypted but the content type is not supported.";;
 restore-invalid-xpub => "Invalid xpub" => "Invalid xpub"
-restore-key-ask => "Ask for its scan key" => "Ask this key for its scan key"
+restore-key-ask => "Ask for its scan key" => "Chiedi la sua chiave di scansione"
 restore-key-ask-xpub
 => "Click to try this key"
 => "Fai clic per provare questa chiave";;
@@ -1325,7 +1325,7 @@ restore-mnemonic-cannot-decrypt
 restore-mnemonic-field => "Mnemonic:" => "Mnemonic:"
 restore-mnemonic-warning
 => "UNSAFE: this option is not secure. Entering a mnemonic on a computer may result in theft of the funds."
-=> "UNSAFE: this option is not secure. I understand that entering a mnemonic on a computer may result in theft of my funds.";;
+=> "NON SICURO: questa opzione non è sicura. Inserire una frase mnemonica su un computer può portare al furto dei fondi.";;
 restore-name-field => "Name:" => "Name:"
 restore-network-field => "Network:" => "Network:"
 restore-no-file => "No file chosen" => "No file chosen"
@@ -1371,26 +1371,30 @@ send-address-reuse-warning
 => "Avviso riutilizzo indirizzo";;
 send-amount => "Amount:" => "Importo:"
 send-amount-to-select => "Remaining to select:" => "Rimanente da selezionare:"
-send-auto-coin-selection => "Auto coin selection" => "Selezione automatica coin"
+send-auto-coin-selection
+=> "Auto coin selection"
+=> "Selezione automatica delle monete";;
 send-fee-absolute-unit => "sats" => "sats"
 send-fee-rate-label => "Fee rate" => "Tasso di commissione"
 send-fee-rate-unit => "sats/vb" => "sats/vb"
-send-inputs => "Coins selection" => "Input"
-send-inputs-already-spent => "Input(s) already spent:\n%1" => "Input gia spesi:\n%1"
-send-inputs-selected-many => "Coins · %1 selected" => "Monete (%1 selezionate)"
-send-inputs-selected-one => "Coins · 1 selected" => "Monete (1 selezionata)"
+send-inputs => "Coins selection" => "Selezione delle monete"
+send-inputs-already-spent
+=> "Input(s) already spent:\n%1"
+=> "Ingressi già spesi:\n%1";;
+send-inputs-selected-many => "Coins · %1 selected" => "Monete · %1 selezionate"
+send-inputs-selected-one => "Coins · 1 selected" => "Monete · 1 selezionata"
 send-invalid-transaction-template
 => "Invalid transaction template."
-=> "Template transazione non valido.";;
-send-label => "Description:" => "Etichetta:"
+=> "Modello di transazione non valido.";;
+send-label => "Description:" => "Descrizione:"
 send-max => "MAX" => "MAX"
 send-no-account-loaded => "No account loaded." => "Nessun account caricato."
 send-placeholder-address => "Address" => "Indirizzo"
 send-placeholder-amount => "0.002" => "0.002"
 send-placeholder-label => "Label" => "Etichetta"
-send-prepare-failed => "Prepare Failed" => "Preparazione fallita"
+send-prepare-failed => "Prepare Failed" => "Preparazione non riuscita"
 send-proceed-anyway => "Proceed anyway?" => "Procedere comunque?"
-send-recipients => "Payments" => "Destinatari"
+send-recipients => "Payments" => "Pagamenti"
 send-scan-address-hint
 => "Show the address QR code to the camera."
 => "Show the address QR code to the camera.";;
@@ -1399,7 +1403,7 @@ send-sent-message
 => "The transaction was broadcast."
 => "The transaction was broadcast.";;
 send-sent-title => "Transaction Sent" => "Transaction Sent"
-send-signing-failed => "Signing failed." => "Firma fallita."
+send-signing-failed => "Signing failed." => "Firma non riuscita."
 send-summary-change => "Change" => "Resto"
 send-summary-fee => "Network fee" => "Commissione di rete"
 send-summary-sending => "Sending" => "Invio"
@@ -1408,17 +1412,17 @@ send-summary-usd-placeholder => "0.00" => "0.00"
 send-total-selected => "Total selected:" => "Totale selezionato:"
 send-transaction-invalid
 => "Transaction is not valid"
-=> "La transazione non e valida";;
+=> "La transazione non è valida";;
 send-transaction-state-lost
 => "Transaction state lost."
-=> "Stato transazione perso.";;
+=> "Stato della transazione perso.";;
 send-transaction-title => "Transaction" => "Transazione"
 send-validation-error => "Validation Error" => "Errore di validazione"
 server-refuted-message
 => "Reckless stops using %1: it gave false data.\n\n%2\n\nYour coins stay spendable. Set another server in the Settings."
 => "Reckless non usa più %1: ha fornito dati falsi.\n\n%2\n\nLe tue monete restano spendibili. Imposta un altro server nelle Impostazioni.";;
 server-refuted-title => "Server Gave False Data" => "Il server ha fornito dati falsi"
-settings-backend-info => "Backend Info:" => "Info backend:"
+settings-backend-info => "Backend Info:" => "Info sul backend:"
 settings-backup => "Backup" => "Backup"
 settings-backup-text-multikey
 => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
@@ -1429,10 +1433,10 @@ settings-backup-text-sp
 settings-blindbit-address => "BlindBit URL" => "URL BlindBit"
 settings-blindbit-url => "BlindBit URL:" => "URL BlindBit:"
 settings-block-height => "Block Height:" => "Altezza blocco:"
-settings-capabilities => "Capabilities:" => "Capacita:"
+settings-capabilities => "Capabilities:" => "Capacità:"
 settings-capabilities-template
 => "Tweaks Only: %1\nFull Basic: %2\nFull + Dust Filter: %3\nCut-Through + Dust Filter: %4"
-=> "Solo Tweaks: %1\nFull Basic: %2\nFull + filtro dust: %3\nCut-Through + filtro dust: %4";;
+=> "Solo tweak: %1\nCompleto di base: %2\nCompleto + filtro dust: %3\nCut-through + filtro dust: %4";;
 settings-connection => "Connection" => "Connessione"
 settings-disable-account-one => "1 open account closes" => "NONE"
 settings-disable-account-one-text
@@ -1457,11 +1461,15 @@ settings-disable-title => "Disable Plugin" => "NONE"
 settings-electrum-address => "Electrum Address" => "Indirizzo Electrum"
 settings-electrum-height => "Electrum Block Height:" => "Electrum Block Height:"
 settings-electrum-server => "Electrum Server:" => "Server Electrum:"
-settings-extension-settings => "Extension Settings" => "Impostazioni estensioni"
+settings-extension-settings
+=> "Extension Settings"
+=> "Impostazioni delle estensioni";;
 settings-failed-start-electrum
 => "Failed to start electrum"
-=> "Avvio Electrum fallito";;
-settings-failed-start-scanner => "Failed to start scanner" => "Avvio scanner fallito"
+=> "Avvio di Electrum non riuscito";;
+settings-failed-start-scanner
+=> "Failed to start scanner"
+=> "Avvio dello scanner non riuscito";;
 settings-fee-mode => "Fee mode" => "Modalità commissioni"
 settings-fee-source => "Provider" => "Fornitore"
 settings-fees => "Transaction fees" => "Commissioni di transazione"
@@ -1478,7 +1486,7 @@ settings-placeholder-blindbit
 => "https://blindbit.example.com";;
 settings-placeholder-electrum
 => "host:port (e.g. 127.0.0.1:50001)"
-=> "host:port (es. 127.0.0.1:50001)";;
+=> "host:porta (es. 127.0.0.1:50001)";;
 settings-plugin-add-failed => "Could not add the plugin" => "NONE"
 settings-plugin-added => "%1 added, off: turn it on to load it." => "NONE"
 settings-plugin-bookkeeping-pending
@@ -1613,7 +1621,7 @@ status-connected-blindbit
 => "Connesso a blindbit-oracle su %1";;
 status-connected-electrum
 => "Connected to electrum at %1"
-=> "Connesso a electrum su %1";;
+=> "Connesso a Electrum su %1";;
 status-connecting => "Connecting..." => "Connessione..."
 status-disconnected => "Disconnected" => "Disconnesso"
 status-disconnecting => "Disconnecting..." => "Disconnessione..."
@@ -1671,7 +1679,7 @@ tx-status-mempool => "In the mempool" => "Nella mempool"
 tx-status-not-broadcast => "Not broadcast" => "Non trasmessa"
 tx-status-not-in-history
 => "Not in the account history"
-=> "Non presente nella cronologia del conto";;
+=> "Non presente nella cronologia dell'account";;
 tx-status-unverified => "%1 · unverified" => "%1 · non verificata"
 tx-status-verify-failed => "%1 · verification failed" => "%1 · verifica non riuscita"
 tx-unconfirmed => "Unconfirmed" => "Non confermato"

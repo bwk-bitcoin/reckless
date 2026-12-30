@@ -188,10 +188,10 @@ common-generate => "Generate" => "Generar"
 common-no => "No" => "No"
 common-proceed => "Proceed" => "Continuar"
 common-test => "Test" => "Probar"
-common-testing => "Testing…" => "Probando..."
-common-yes => "Yes" => "Si"
-confirm-send-broadcasting => "Broadcasting…" => "Transmitiendo..."
-confirm-send-failed => "Broadcast Failed\n\n%1" => "Fallo en la transmision\n\n%1"
+common-testing => "Testing…" => "Probando…"
+common-yes => "Yes" => "Sí"
+confirm-send-broadcasting => "Broadcasting…" => "Transmitiendo…"
+confirm-send-failed => "Broadcast Failed\n\n%1" => "Falló la transmisión\n\n%1"
 create-account-backend-network => "The server runs on %1, not %2." => "NONE"
 create-account-backends-section => "Backends" => "NONE"
 create-account-electrum => "Electrum:" => "Electrum:"
@@ -230,7 +230,7 @@ datadir-migration-failed-text
 => "Reckless no pudo mover sus datos de Silent a su propia carpeta, así que por ahora usa la carpeta de Silent tal como está. No se ha cambiado ni perdido nada. Cierre todas las copias de Silent en ejecución e inicie Reckless de nuevo para reintentarlo.\n\n%1";;
 delete-wallet-confirmation
 => "Delete wallet “%1”? This cannot be undone."
-=> "Eliminar la cartera '%1'? No se puede deshacer.";;
+=> "¿Eliminar la cartera «%1»? No se puede deshacer.";;
 delete-wallet-title => "Delete Wallet" => "Eliminar cartera"
 electrum-gave-up-message
 => "The connection to %1 dropped %2 times in the last minute, so Reckless stopped reconnecting. Check the server, then connect again from the status bar or the Settings."
@@ -344,7 +344,7 @@ flow-qr-density-hint
 flow-qr-part-pending => "Part – / –" => "NONE"
 flow-qr-rebuild-reason => "Wait for the code to rebuild." => "NONE"
 flow-qr-rebuilding => "Rebuilding the code…" => "NONE"
-flow-qr-refused-title => "The Device Refused" => "El dispositivo se negó"
+flow-qr-refused-title => "The Device Refused" => "El dispositivo la rechazó"
 flow-qr-settings-title => "QR Settings" => "QR Settings"
 flow-qr-speed => "Speed" => "NONE"
 flow-qr-speed-hint
@@ -506,7 +506,7 @@ flow-verify-usb-wait
 => "NONE";;
 history-amount => "Amount" => "Cantidad"
 history-date => "Date" => "Fecha"
-history-direction => "Direction" => "Direccion"
+history-direction => "Direction" => "Dirección"
 history-height => "Height" => "Altura"
 history-incoming => "Incoming" => "Entrante"
 history-label => "Label" => "Etiqueta"
@@ -1003,7 +1003,7 @@ musig-shape-multi => "Several keys" => "NONE"
 musig-shape-single => "One key" => "NONE"
 musig-sign-lead-nonce
 => "Click each cosigner to prepare its nonce session."
-=> "Click each cosigner to add its nonce.";;
+=> "Haga clic en cada cofirmante para preparar su sesión de nonces.";;
 musig-sign-lead-partial
 => "Click each cosigner to add its partial signature."
 => "Click each cosigner to add its partial signature.";;
@@ -1239,21 +1239,21 @@ receive-awaiting-taproot
 => "Taproot Addresses Awaiting Payment"
 => "Direcciones Taproot esperando pago";;
 receive-index => "Index" => "NONE"
-receive-label-placeholder => "Address label" => "Etiqueta de direccion"
+receive-label-placeholder => "Address label" => "Etiqueta de dirección"
 receive-no-previous-addresses
 => "No previous addresses."
 => "No hay direcciones anteriores.";;
-receive-segwit-address => "Segwit Address:" => "Direccion Segwit:"
+receive-segwit-address => "Segwit Address:" => "Dirección Segwit:"
 receive-show-qr => "Show QR code" => "NONE"
 receive-silent-payment-address
 => "Silent Payment Address:"
-=> "Silent Payment Address:";;
-receive-taproot-address => "Taproot Address:" => "Direccion Taproot:"
+=> "Dirección Silent Payment:";;
+receive-taproot-address => "Taproot Address:" => "Dirección Taproot:"
 receive-title => "Receive" => "Recibir"
 receive-verify-tooltip => "Verify on signing device" => "NONE"
 receive-verify-unavailable
 => "No signing device is available for address verification in this build."
-=> "No hay un dispositivo de firma disponible para verificar direcciones en esta compilacion.";;
+=> "No hay ningún dispositivo de firma disponible para verificar direcciones en esta versión.";;
 restore-airgap-help
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:"
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:";;
@@ -1271,7 +1271,7 @@ restore-device-failed
 => "Failed to decrypt the file with this device";;
 restore-device-no-scan-key
 => "Gives no silent payment scan key"
-=> "This device cannot give the silent payment scan key that opens this backup";;
+=> "No da la clave de escaneo silent payment";;
 restore-device-trying
 => "Trying to decrypt with this device…"
 => "Trying to decrypt with this device…";;
@@ -1302,7 +1302,7 @@ restore-invalid-type
 => "The file has been decrypted but the content type is not supported."
 => "The file has been decrypted but the content type is not supported.";;
 restore-invalid-xpub => "Invalid xpub" => "Invalid xpub"
-restore-key-ask => "Ask for its scan key" => "Ask this key for its scan key"
+restore-key-ask => "Ask for its scan key" => "Pedir su clave de escaneo"
 restore-key-ask-xpub => "Click to try this key" => "Haz clic para probar esta clave"
 restore-key-failed
 => "Its scan key cannot decrypt this file"
@@ -1323,7 +1323,7 @@ restore-mnemonic-cannot-decrypt
 restore-mnemonic-field => "Mnemonic:" => "Mnemonic:"
 restore-mnemonic-warning
 => "UNSAFE: this option is not secure. Entering a mnemonic on a computer may result in theft of the funds."
-=> "UNSAFE: this option is not secure. I understand that entering a mnemonic on a computer may result in theft of my funds.";;
+=> "INSEGURO: esta opción no es segura. Introducir un mnemónico en un ordenador puede provocar el robo de los fondos.";;
 restore-name-field => "Name:" => "Name:"
 restore-network-field => "Network:" => "Network:"
 restore-no-file => "No file chosen" => "No file chosen"
@@ -1363,34 +1363,36 @@ scan-progress-done => "All %1 parts received" => "NONE"
 scan-progress-parts => "%1 of %2 parts" => "NONE"
 scan-progress-waiting => "Waiting for the first part…" => "NONE"
 send-action-send => "Send" => "Enviar"
-send-address => "Address:" => "Direccion:"
+send-address => "Address:" => "Dirección:"
 send-address-reuse-warning
 => "Address Reuse Warning"
-=> "Advertencia de reutilizacion de direccion";;
+=> "Advertencia de reutilización de dirección";;
 send-amount => "Amount:" => "Cantidad:"
 send-amount-to-select => "Remaining to select:" => "Restante por seleccionar:"
-send-auto-coin-selection => "Auto coin selection" => "Seleccion automatica de coins"
+send-auto-coin-selection
+=> "Auto coin selection"
+=> "Selección automática de monedas";;
 send-fee-absolute-unit => "sats" => "sats"
-send-fee-rate-label => "Fee rate" => "Tasa de comision"
+send-fee-rate-label => "Fee rate" => "Tasa de comisión"
 send-fee-rate-unit => "sats/vb" => "sats/vb"
-send-inputs => "Coins selection" => "Entradas"
+send-inputs => "Coins selection" => "Selección de monedas"
 send-inputs-already-spent
 => "Input(s) already spent:\n%1"
-=> "Input(s) already spent:\n%1";;
-send-inputs-selected-many => "Coins · %1 selected" => "Monedas (%1 seleccionadas)"
-send-inputs-selected-one => "Coins · 1 selected" => "Monedas (1 seleccionada)"
+=> "Entradas ya gastadas:\n%1";;
+send-inputs-selected-many => "Coins · %1 selected" => "Monedas · %1 seleccionadas"
+send-inputs-selected-one => "Coins · 1 selected" => "Monedas · 1 seleccionada"
 send-invalid-transaction-template
 => "Invalid transaction template."
-=> "Invalid transaction template.";;
-send-label => "Description:" => "Etiqueta:"
+=> "Plantilla de transacción no válida.";;
+send-label => "Description:" => "Descripción:"
 send-max => "MAX" => "MAX"
 send-no-account-loaded => "No account loaded." => "No hay cuenta cargada."
-send-placeholder-address => "Address" => "Direccion"
+send-placeholder-address => "Address" => "Dirección"
 send-placeholder-amount => "0.002" => "0.002"
 send-placeholder-label => "Label" => "Etiqueta"
-send-prepare-failed => "Prepare Failed" => "Preparacion fallida"
-send-proceed-anyway => "Proceed anyway?" => "Continuar de todos modos?"
-send-recipients => "Payments" => "Destinatarios"
+send-prepare-failed => "Prepare Failed" => "Falló la preparación"
+send-proceed-anyway => "Proceed anyway?" => "¿Continuar de todos modos?"
+send-recipients => "Payments" => "Pagos"
 send-scan-address-hint
 => "Show the address QR code to the camera."
 => "Show the address QR code to the camera.";;
@@ -1399,21 +1401,21 @@ send-sent-message
 => "The transaction was broadcast."
 => "The transaction was broadcast.";;
 send-sent-title => "Transaction Sent" => "Transaction Sent"
-send-signing-failed => "Signing failed." => "Fallo al firmar."
+send-signing-failed => "Signing failed." => "Falló la firma."
 send-summary-change => "Change" => "Cambio"
-send-summary-fee => "Network fee" => "Tarifa de red"
+send-summary-fee => "Network fee" => "Comisión de red"
 send-summary-sending => "Sending" => "Enviando"
 send-summary-total => "Total" => "Total"
 send-summary-usd-placeholder => "0.00" => "0.00"
 send-total-selected => "Total selected:" => "Total seleccionado:"
 send-transaction-invalid
 => "Transaction is not valid"
-=> "La transaccion no es valida";;
+=> "La transacción no es válida";;
 send-transaction-state-lost
 => "Transaction state lost."
-=> "Estado de la transaccion perdido.";;
-send-transaction-title => "Transaction" => "Transaccion"
-send-validation-error => "Validation Error" => "Error de validacion"
+=> "Estado de la transacción perdido.";;
+send-transaction-title => "Transaction" => "Transacción"
+send-validation-error => "Validation Error" => "Error de validación"
 server-refuted-message
 => "Reckless stops using %1: it gave false data.\n\n%2\n\nYour coins stay spendable. Set another server in the Settings."
 => "Reckless deja de usar %1: dio datos falsos.\n\n%2\n\nSus monedas siguen siendo gastables. Configure otro servidor en los Ajustes.";;
@@ -1432,8 +1434,8 @@ settings-block-height => "Block Height:" => "Altura de bloque:"
 settings-capabilities => "Capabilities:" => "Capacidades:"
 settings-capabilities-template
 => "Tweaks Only: %1\nFull Basic: %2\nFull + Dust Filter: %3\nCut-Through + Dust Filter: %4"
-=> "Solo Tweaks: %1\nBasico completo: %2\nCompleto + filtro de polvo: %3\nCut-through + filtro de polvo: %4";;
-settings-connection => "Connection" => "Conexion"
+=> "Solo tweaks: %1\nBásico completo: %2\nCompleto + filtro de polvo: %3\nCut-through + filtro de polvo: %4";;
+settings-connection => "Connection" => "Conexión"
 settings-disable-account-one => "1 open account closes" => "NONE"
 settings-disable-account-one-text
 => "%1 comes from this plugin and will close. Enable the plugin again to reopen it."
@@ -1460,10 +1462,10 @@ settings-electrum-server => "Electrum Server:" => "Servidor Electrum:"
 settings-extension-settings => "Extension Settings" => "Ajustes de extensiones"
 settings-failed-start-electrum
 => "Failed to start electrum"
-=> "Failed to start electrum";;
+=> "No se pudo iniciar Electrum";;
 settings-failed-start-scanner
 => "Failed to start scanner"
-=> "Failed to start scanner";;
+=> "No se pudo iniciar el escáner";;
 settings-fee-mode => "Fee mode" => "Modo de comisión"
 settings-fee-source => "Provider" => "Proveedor"
 settings-fees => "Transaction fees" => "Comisiones de transacción"
@@ -1480,7 +1482,7 @@ settings-placeholder-blindbit
 => "https://blindbit.example.com";;
 settings-placeholder-electrum
 => "host:port (e.g. 127.0.0.1:50001)"
-=> "host:port (e.g. 127.0.0.1:50001)";;
+=> "host:puerto (p. ej. 127.0.0.1:50001)";;
 settings-plugin-add-failed => "Could not add the plugin" => "NONE"
 settings-plugin-added => "%1 added, off: turn it on to load it." => "NONE"
 settings-plugin-bookkeeping-pending
@@ -1538,7 +1540,7 @@ settings-remove-warning
 settings-section-belongs
 => "These settings belong to %1. Changes apply when you leave this page."
 => "NONE";;
-settings-section-fallback => "Section %1" => "Seccion %1"
+settings-section-fallback => "Section %1" => "Sección %1"
 settings-section-from => "From %1." => "NONE"
 settings-theme => "Theme:" => "Tema:"
 settings-theme-dark => "Dark" => "Oscuro"
@@ -1612,7 +1614,7 @@ status-backend-disconnected => "%1 disconnected" => "%1 disconnected"
 status-backend-missing => "%1 not installed" => "%1 not installed"
 status-connected-blindbit
 => "Connected to blindbit-oracle at %1"
-=> "Connected to blindbit-oracle at %1";;
+=> "Conectado a blindbit-oracle en %1";;
 status-connected-electrum
 => "Connected to electrum at %1"
 => "Conectado a Electrum en %1";;
@@ -1628,7 +1630,7 @@ status-scanning => "Scanning..." => "Escaneando..."
 status-scanning-progress => "Scanning... %1 / %2" => "Escaneando... %1 / %2"
 status-synced-watching
 => "Synced at block %1 - Watching..."
-=> "Synced at block %1 - Watching...";;
+=> "Sincronizado en el bloque %1 - Vigilando...";;
 time-ago-days => "%1 days ago" => "hace %1 días"
 time-ago-days-one => "1 day ago" => "hace 1 día"
 time-ago-hours => "%1 hours ago" => "hace %1 horas"
@@ -1645,7 +1647,7 @@ tx-details-failed
 => "Could not load the transaction"
 => "No se pudo cargar la transacción";;
 tx-details-fee-rate => "%1 sat/vB" => "%1 sat/vB"
-tx-details-fees => "Fees" => "Tarifas"
+tx-details-fees => "Fees" => "Comisiones"
 tx-details-inputs => "Inputs" => "Entradas"
 tx-details-loading => "Loading transaction…" => "Cargando la transacción…"
 tx-details-moved => "Moved" => "Movido"
@@ -1679,19 +1681,19 @@ tx-status-verify-failed => "%1 · verification failed" => "%1 · verificación f
 tx-unconfirmed => "Unconfirmed" => "Sin confirmar"
 tx-unknown => "Unknown" => "Desconocido"
 txflow-change => "CHANGE" => "CAMBIO"
-txflow-change-addr => "(returned to your wallet)" => "(devuelto a tu monedero)"
+txflow-change-addr => "(returned to your wallet)" => "(devuelto a su cartera)"
 txflow-change-title => "Change" => "Cambio"
 txflow-empty
 => "Enter a payment amount to preview the transaction shape."
-=> "Introduce un importe para previsualizar la forma de la transaccion.";;
-txflow-fee => "FEE" => "TARIFA"
-txflow-fee-addr => "(paid to miners)" => "(pagado a los mineros)"
-txflow-fee-title => "Network fee" => "Tarifa de red"
+=> "Introduzca un importe para previsualizar la forma de la transacción.";;
+txflow-fee => "FEE" => "COMISIÓN"
+txflow-fee-addr => "(paid to miners)" => "(pagada a los mineros)"
+txflow-fee-title => "Network fee" => "Comisión de red"
 txflow-input-count-one => "1 input" => "1 entrada"
 txflow-input-n => "Input #%1" => "Entrada #%1"
 txflow-inputs-count => "%1 inputs" => "%1 entradas"
 txflow-legend-change => "change" => "cambio"
-txflow-legend-fee => "fee" => "tarifa"
+txflow-legend-fee => "fee" => "comisión"
 txflow-legend-recipient => "recipient" => "destinatario"
 txflow-output-count-one => "1 output" => "1 salida"
 txflow-output-n => "Output #%1" => "Salida #%1"
