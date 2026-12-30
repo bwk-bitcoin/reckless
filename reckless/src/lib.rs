@@ -2223,6 +2223,12 @@ mod ffi {
 
         /// Set the active app theme name.
         fn app_set_active_theme(name: String);
+
+        /// Whether the screens shown before the state is unlocked are dark.
+        fn app_dark_before_unlock() -> bool;
+
+        /// Keeps whether the theme is dark where it is read before the unlock.
+        fn app_remember_dark(dark: bool);
         fn app_fee_preferences() -> RustFeePreferences;
         fn app_set_fee_preferences(preferences: RustFeePreferences) -> String;
         fn app_price_source() -> String;
@@ -3987,14 +3993,15 @@ pub use account_storage::{
 };
 
 pub use crate::app_state::{
-    app_active_theme, app_begin_plugin_removal, app_disable_plugin, app_enabled_plugins,
-    app_fee_preferences, app_language, app_last_endpoint, app_plugin_access,
+    app_active_theme, app_begin_plugin_removal, app_dark_before_unlock, app_disable_plugin,
+    app_enabled_plugins, app_fee_preferences, app_language, app_last_endpoint, app_plugin_access,
     app_plugin_access_history, app_plugin_access_request, app_plugin_access_revision,
     app_plugin_answers, app_plugin_grants, app_plugin_history, app_price_currency,
-    app_price_source, app_qr_camera_contrast_level, app_qr_display_levels, app_removing_plugins,
-    app_set_active_theme, app_set_fee_preferences, app_set_language, app_set_last_endpoint,
-    app_set_plugin_access, app_set_plugin_access_if_current, app_set_plugin_enabled,
-    app_set_price_selection, app_set_qr_camera_contrast_level, app_set_qr_display_levels,
+    app_price_source, app_qr_camera_contrast_level, app_qr_display_levels, app_remember_dark,
+    app_removing_plugins, app_set_active_theme, app_set_fee_preferences, app_set_language,
+    app_set_last_endpoint, app_set_plugin_access, app_set_plugin_access_if_current,
+    app_set_plugin_enabled, app_set_price_selection, app_set_qr_camera_contrast_level,
+    app_set_qr_display_levels,
 };
 pub use account::{
     new_account, new_account_offline, Account, NotificationReceiver, Poll, PsbtResult,

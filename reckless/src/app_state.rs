@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -19,6 +19,9 @@ use crate::{
 };
 
 const DEFAULT_THEME: &str = "light";
+const DARK_THEME: &str = "dark";
+/// Empty, as a state file found in clear stops the app: there when the theme is dark.
+const DARK_MARKER: &str = "dark.theme";
 /// The QR display steppers' middle level, as the C++ side's `qr::DEFAULT_LEVEL`.
 const DEFAULT_QR_LEVEL: u8 = 3;
 
@@ -485,6 +488,7 @@ pub fn app_active_theme() -> String {
 }
 
 pub fn app_set_active_theme(name: String) {
+    app_remember_dark(name == DARK_THEME);
     update_settings(|state| {
         state.active_theme = if name.is_empty() {
             default_active_theme()
@@ -492,6 +496,27 @@ pub fn app_set_active_theme(name: String) {
             name
         };
     });
+}
+
+/// Whether the screens shown before the state is unlocked are dark.
+pub fn app_dark_before_unlock() -> bool {
+    datadir().join(DARK_MARKER).exists()
+}
+
+/// Keeps out of the encrypted state whether the theme is dark, as an empty file.
+pub fn app_remember_dark(dark: bool) {
+    let marker = datadir().join(DARK_MARKER);
+    let kept = if dark {
+        fs::File::create(&marker).map(|_| ())
+    } else {
+        match fs::remove_file(&marker) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    };
+    if let Err(error) = kept {
+        log::error!("{}: {error}", marker.display());
+    }
 }
 
 pub fn app_language() -> String {
@@ -2477,6 +2502,25 @@ mod tests {
                 vec![access("aa", PluginGrant::Allowed, PluginGrant::Allowed)],
                 "forgetting both answers drops the entry"
             );
+        });
+    }
+
+    #[test]
+    fn a_dark_theme_is_known_before_the_unlock() {
+        with_isolated_datadir(|_base| {
+            state_crypt::unlock_for_tests();
+            assert!(!app_dark_before_unlock(), "light by default");
+            app_set_active_theme("dark".into());
+            state_crypt::lock();
+            assert!(app_dark_before_unlock(), "read while locked");
+            assert_eq!(
+                state_crypt::clear_state_file(),
+                None,
+                "its file is no state found in clear"
+            );
+            state_crypt::unlock_for_tests();
+            app_set_active_theme("light".into());
+            assert!(!app_dark_before_unlock(), "light again");
         });
     }
 

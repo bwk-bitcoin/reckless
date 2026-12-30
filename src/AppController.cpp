@@ -324,12 +324,14 @@ auto AppController::applyPersistedThemeAtStartup() -> void {
 
     if (activeTheme.compare(QStringLiteral("dark"), Qt::CaseInsensitive) == 0) {
         theme->setMode(ThemeMode::Dark);
+        app_remember_dark(true);
         m_startup_custom_theme_applied = true;
         return;
     }
 
     if (activeTheme.compare(QStringLiteral("light"), Qt::CaseInsensitive) == 0) {
         theme->setMode(ThemeMode::Light);
+        app_remember_dark(false);
         m_startup_custom_theme_applied = true;
         return;
     }

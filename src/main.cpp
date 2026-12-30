@@ -96,6 +96,11 @@ auto main(int argc, char *argv[]) -> int {
             TR("datadir-migration-failed"), TR("datadir-migration-failed-text").arg(error)));
     }
 
+    // The theme picked is in the encrypted state: whether it is dark is kept beside it.
+    if (app_dark_before_unlock()) {
+        Theme::get()->setMode(ThemeMode::Dark);
+    }
+
     // The state is encrypted: nothing reads it before it is unlocked. The language
     // picked is in it, so the unlock screens are in the default one.
     if (!state::unlockAtStartup()) {
