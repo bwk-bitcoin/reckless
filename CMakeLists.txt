@@ -516,6 +516,26 @@ set(SOURCES
 # Any new `i18n/reckless_<locale>.lang` file is embedded automatically.
 file(GLOB TRANSLATION_LANG_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/i18n/reckless_*.lang)
 
+# Links Qt and qontrol into an ELF host, every symbol exported: plugins link neither and take
+# both from the host. The static archives go whole in one link option, not through
+# $<LINK_LIBRARY:WHOLE_ARCHIVE>, which CMake refuses beside the plain links Qt's own targets
+# have.
+function(link_exported_qt HOST)
+    set(LIBS Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg qontrol)
+    set(ARCHIVES)
+    foreach(LIB ${LIBS})
+        get_target_property(LIB_TYPE ${LIB} TYPE)
+        if(LIB_TYPE STREQUAL "STATIC_LIBRARY")
+            string(APPEND ARCHIVES ",$<TARGET_FILE:${LIB}>")
+        endif()
+    endforeach()
+    target_link_options(${HOST} PRIVATE "-Wl,--export-dynamic")
+    if(ARCHIVES)
+        target_link_options(${HOST} PRIVATE "-Wl,--whole-archive${ARCHIVES},--no-whole-archive")
+    endif()
+    target_link_libraries(${HOST} PRIVATE ${LIBS})
+endfunction()
+
 qt_add_executable(${BIN}
     ${SOURCES}
 )
@@ -565,29 +585,7 @@ target_link_libraries(${BIN}
 )
 
 if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
-    target_link_options(${BIN} PRIVATE
-        "-Wl,--export-dynamic"
-    )
-
-    set(RECKLESS_QT_AND_QONTROL_LIBS
-        Qt6::Core
-        Qt6::Gui
-        Qt6::Widgets
-        Qt6::Svg
-        qontrol
-    )
-
-    set(RECKLESS_ELF_LINK_LIBS)
-    foreach(RECKLESS_LIB ${RECKLESS_QT_AND_QONTROL_LIBS})
-        get_target_property(RECKLESS_LIB_TYPE ${RECKLESS_LIB} TYPE)
-        if(RECKLESS_LIB_TYPE STREQUAL "STATIC_LIBRARY")
-            list(APPEND RECKLESS_ELF_LINK_LIBS "$<LINK_LIBRARY:WHOLE_ARCHIVE,${RECKLESS_LIB}>")
-        else()
-            list(APPEND RECKLESS_ELF_LINK_LIBS "${RECKLESS_LIB}")
-        endif()
-    endforeach()
-
-    target_link_libraries(${BIN} PRIVATE ${RECKLESS_ELF_LINK_LIBS})
+    link_exported_qt(${BIN})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # Windows host-symbol export for plugin DLLs. Plugins link only against the
     # host import library, so a single static Qt lives in the host and plugins
@@ -953,29 +951,7 @@ if(RECKLESS_BUILD_HOST_SMOKE)
     )
 
     if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
-        target_link_options(${SMOKE} PRIVATE
-            "-Wl,--export-dynamic"
-        )
-
-        set(SMOKE_QT_AND_QONTROL_LIBS
-            Qt6::Core
-            Qt6::Gui
-            Qt6::Widgets
-            Qt6::Svg
-            qontrol
-        )
-
-        set(SMOKE_ELF_LINK_LIBS)
-        foreach(SMOKE_LIB ${SMOKE_QT_AND_QONTROL_LIBS})
-            get_target_property(SMOKE_LIB_TYPE ${SMOKE_LIB} TYPE)
-            if(SMOKE_LIB_TYPE STREQUAL "STATIC_LIBRARY")
-                list(APPEND SMOKE_ELF_LINK_LIBS "$<LINK_LIBRARY:WHOLE_ARCHIVE,${SMOKE_LIB}>")
-            else()
-                list(APPEND SMOKE_ELF_LINK_LIBS "${SMOKE_LIB}")
-            endif()
-        endforeach()
-
-        target_link_libraries(${SMOKE} PRIVATE ${SMOKE_ELF_LINK_LIBS})
+        link_exported_qt(${SMOKE})
     else()
         target_link_libraries(${SMOKE}
             PRIVATE
@@ -1025,21 +1001,7 @@ if(RECKLESS_BUILD_DEVICE_E2E)
     )
 
     if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
-        target_link_options(${DEVICE_E2E} PRIVATE
-            "-Wl,--export-dynamic"
-        )
-
-        set(DEVICE_E2E_ELF_LINK_LIBS)
-        foreach(DEVICE_E2E_LIB Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg qontrol)
-            get_target_property(DEVICE_E2E_LIB_TYPE ${DEVICE_E2E_LIB} TYPE)
-            if(DEVICE_E2E_LIB_TYPE STREQUAL "STATIC_LIBRARY")
-                list(APPEND DEVICE_E2E_ELF_LINK_LIBS "$<LINK_LIBRARY:WHOLE_ARCHIVE,${DEVICE_E2E_LIB}>")
-            else()
-                list(APPEND DEVICE_E2E_ELF_LINK_LIBS "${DEVICE_E2E_LIB}")
-            endif()
-        endforeach()
-
-        target_link_libraries(${DEVICE_E2E} PRIVATE ${DEVICE_E2E_ELF_LINK_LIBS})
+        link_exported_qt(${DEVICE_E2E})
     else()
         target_link_libraries(${DEVICE_E2E}
             PRIVATE

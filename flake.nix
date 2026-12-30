@@ -61,7 +61,14 @@
 
       # GCC 12 is the oldest one Bitcoin Core builds with, and its libstdc++ is the one of
       # Ubuntu 22.04 and Debian 12.
-      linuxPkgs = import nixpkgs-linux { inherit system; };
+      linuxBasePkgs = import nixpkgs-linux { inherit system; };
+      # Debian and Ubuntu build OpenSSL without IDEA: a binary built against one that has it
+      # does not start there. Not an overlay, which would rebuild all that uses OpenSSL.
+      linuxPkgs = linuxBasePkgs // {
+        openssl = linuxBasePkgs.openssl.overrideAttrs (old: {
+          configureFlags = old.configureFlags ++ [ "no-idea" ];
+        });
+      };
       linuxStdenv = linuxPkgs.gcc12Stdenv;
 
       # The Qt tools (moc, rcc, uic) the Windows and macOS Qt builds run on the build machine.
@@ -76,9 +83,11 @@
         qt6Source = qt_src;
         inherit qtVersion;
       }).overrideAttrs (old: {
+        # Plugins take Qt from the host: its symbols stay visible, to be exported.
         # Qt's own copies of the libraries distributions ship under different sonames
         # (libjpeg) or do not install by default.
         cmakeFlags = old.cmakeFlags ++ [
+          "-DFEATURE_reduce_exports=OFF"
           "-DFEATURE_system_doubleconversion=OFF"
           "-DFEATURE_system_harfbuzz=OFF"
           "-DFEATURE_system_jpeg=OFF"
