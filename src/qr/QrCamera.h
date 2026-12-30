@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -40,25 +41,28 @@ public:
 signals:
     void frame(const qr::CameraFrame &frame);
     void stateChanged(qr::QrCamera::State state);
-    // The opened camera's raw pointer, re-owned by onOpened().
-    void opened(quint64 attempt, CameraHandle *handle);
 
 public slots:
-    void onOpened(quint64 attempt, CameraHandle *handle);
+    void onOpened();
     void onPollTick();
 
 protected:
     void setState(State state);
 
 private:
-    std::optional<rust::Box<CameraHandle>> m_handle;
+    using Handle = std::optional<rust::Box<CameraHandle>>;
+
+    Handle m_handle;
+    // Where the open() made last puts its camera. Its thread holds it too: one stopped, or
+    // outliving this object, releases the device as its thread is deleted.
+    std::shared_ptr<Handle> m_opening;
+    // The thread of that open(), nullptr when none runs.
+    const QObject *m_opening_thread = nullptr;
     QTimer *m_poll_timer = nullptr;
     QStringList m_names;
     // Parallel to m_names: the id camera_open() takes.
     QList<std::string> m_ids;
     int m_camera = 0;
-    // The open() made last; an older one's handle is dropped as it lands.
-    quint64 m_attempt = 0;
     quint64 m_last_seq = 0;
     State m_state = State::Starting;
 };

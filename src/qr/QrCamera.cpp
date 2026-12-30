@@ -26,7 +26,6 @@ QrCamera::QrCamera(QObject *parent) : QObject(parent) {
     m_poll_timer = new QTimer(this);
     m_poll_timer->setInterval(POLL_INTERVAL_MS);
     connect(m_poll_timer, &QTimer::timeout, this, &QrCamera::onPollTick, qontrol::UNIQUE);
-    connect(this, &QrCamera::opened, this, &QrCamera::onOpened, qontrol::UNIQUE);
 }
 
 QrCamera::~QrCamera() {
@@ -62,17 +61,20 @@ void QrCamera::open(int camera) {
     stop();
     m_camera = camera;
     setState(State::Starting);
-    quint64 attempt = m_attempt;
+    auto opening = std::make_shared<Handle>();
     std::string id = m_ids.at(camera);
-    auto *thread = QThread::create(
-        [this, attempt, id]() { emit opened(attempt, ::camera_open(id).into_raw()); });
+    auto *thread = QThread::create([opening, id]() { opening->emplace(::camera_open(id)); });
+    m_opening = opening;
+    m_opening_thread = thread;
+    connect(thread, &QThread::finished, this, &QrCamera::onOpened, qontrol::UNIQUE);
     connect(thread, &QThread::finished, thread, &QThread::deleteLater, qontrol::UNIQUE);
     thread->start();
 }
 
 void QrCamera::stop() {
-    // An open still running lands on a stale attempt and is dropped.
-    ++m_attempt;
+    // An open still running is dropped as it lands.
+    m_opening.reset();
+    m_opening_thread = nullptr;
     m_poll_timer->stop();
     m_handle.reset();
 }
@@ -89,18 +91,23 @@ auto QrCamera::state() const -> State {
     return m_state;
 }
 
-void QrCamera::onOpened(quint64 attempt, CameraHandle *handle) {
-    auto box = rust::Box<CameraHandle>::from_raw(handle);
-    if (attempt != m_attempt) {
-        // Dropping `box` releases the device.
+void QrCamera::onOpened() {
+    if (m_opening_thread == nullptr || sender() != m_opening_thread) {
         return;
     }
-    if (!box->is_ok()) {
-        qWarning() << "camera open:" << toQt(box->get_error());
+    Handle opened = std::move(*m_opening);
+    m_opening.reset();
+    m_opening_thread = nullptr;
+    if (!opened.has_value()) {
         setState(State::Failed);
         return;
     }
-    m_handle = std::move(box);
+    if (!opened.value()->is_ok()) {
+        qWarning() << "camera open:" << toQt(opened.value()->get_error());
+        setState(State::Failed);
+        return;
+    }
+    m_handle = std::move(opened);
     m_last_seq = 0;
     m_poll_timer->start();
 }
