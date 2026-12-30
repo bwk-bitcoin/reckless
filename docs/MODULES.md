@@ -1820,6 +1820,8 @@ payments. The document holds:
 | Height synced to         | `last_height` of the first account: the SP scan's, the blockchain backend plugin's tip, or the tip of the headers validated from its Electrum server; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Key names                | `keys` of the first account: `{fingerprint: {key, alias}}` for each of its keys Keys has a name for |
+| Registrations            | each account's `name`: the alias the devices know it by; `proof_of_registration` in its `keys`: the proofs that hold for it; `registered`, `descriptor_checksum` and `descriptor_stored` of the `signers`' devices |
+| Exporter                 | `exporter`: `Reckless <version>`                                   |
 | Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
 | Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
 | Signing devices          | `signers`: the devices of each of the account's keys; with its descriptors, their aliases and registrations in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
@@ -1872,9 +1874,9 @@ on the servers the network's last account used; a BIP139 document from another w
 the BIP329 labels Reckless has (`addr`, `output`, `tx`), its confirmed transactions, its
 signing devices and, for a Multikey account, its PSBTs, imported as from a file. The review
 warns of what it holds that is not restored: an SP account's PSBTs, and proofs of registration
-of a wallet other than Liana. A proof only holds for the alias it was registered under, which
-BIP139 has no field for: a document whose `exporter` is `Liana <version>` gives it as its
-account's `name` (`Liana-<checksum>`), and its proofs are restored with it. A
+of a wallet other than Liana and Reckless. A proof only holds for the alias it was registered
+under, which BIP139 has no field for: a document whose `exporter` is `Liana <version>` or
+`Reckless <version>` gives it as its account's `name`, and its proofs are restored with it. A
 document needs the fields BIP139 makes mandatory and the version `BIP139-1`; an account of
 type `multi_bip380` or `bip388`, or the networks `testnet4` and `mutinynet`, are
 `Unsupported`. Anything else is refused as `Unknown`,

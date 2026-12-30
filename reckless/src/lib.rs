@@ -658,8 +658,8 @@ mod ffi {
     /// What a BIP139 document of another wallet holds that a restore does not bring back.
     #[derive(Debug, Clone, Default)]
     pub struct BackupDropped {
-        /// The proofs that a device registered the account's descriptor, of a wallet other
-        /// than Liana: they hold for the alias it registered it under, which is not known.
+        /// The proofs that a device registered the account's descriptor, of a wallet
+        /// not known to give the alias it registered it under: they only hold for it.
         pub registrations: bool,
         /// The PSBTs of a silent payment account, which saves none.
         pub psbts: bool,

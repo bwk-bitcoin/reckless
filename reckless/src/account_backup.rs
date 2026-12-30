@@ -33,7 +33,9 @@ use bwk_sp::{
     bwk_sign::{
         bwk_descriptor::sp_descriptor::SpDescriptor,
         hot_signer::HotSigner,
-        miniscript::{Descriptor, DescriptorPublicKey, ForEachKey},
+        miniscript::{
+            descriptor::checksum::desc_checksum, Descriptor, DescriptorPublicKey, ForEachKey,
+        },
     },
     receiver::scan_path,
 };
@@ -52,7 +54,7 @@ use crate::{
         BackupFailure, BackupRestore, BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
         SavedPsbtRecord,
     },
-    keys::{Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
+    keys::{DescriptorEntry, Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
 };
@@ -584,32 +586,96 @@ fn account_descriptors(config: &Config) -> [&str; 3] {
     ]
 }
 
+/// Adds to `document` the alias the devices know each account by, as its name, and the
+/// proofs of their registrations, which only hold for it. Returns the entry each key's
+/// signer names, by fingerprint, with its descriptor's checksum.
+fn add_registrations(
+    document: &mut WalletBackup,
+    records: &[(String, KeyRecord)],
+) -> Result<BTreeMap<String, (DescriptorEntry, String)>, String> {
+    let mut signers = BTreeMap::new();
+    for account in &mut document.accounts {
+        let Some(descriptor) = account.descriptor.as_str().map(str::to_string) else {
+            continue;
+        };
+        let entries: Vec<(&String, &KeyRecord, &DescriptorEntry)> = records
+            .iter()
+            .filter_map(|(fingerprint, record)| {
+                let mut entries = record.descriptors.iter();
+                let entry = entries.find(|entry| entry.descriptor == descriptor)?;
+                Some((fingerprint, record, entry))
+            })
+            .collect();
+        let registered =
+            |entry: &DescriptorEntry| entry.hmac.is_some() || entry.stored || entry.proof.is_some();
+        // The keys may know it by several aliases: an account has one name.
+        let Some(alias) = entries
+            .iter()
+            .find(|(_, _, entry)| registered(entry))
+            .or(entries.first())
+            .map(|(_, _, entry)| entry.alias.clone())
+        else {
+            continue;
+        };
+        let body = descriptor
+            .rsplit_once('#')
+            .map_or(descriptor.as_str(), |(body, _)| body);
+        let checksum = desc_checksum(body).map_err(|e| e.to_string())?;
+        for (fingerprint, record, entry) in entries {
+            if entry.alias != alias || !registered(entry) {
+                continue;
+            }
+            let proofs: Vec<Value> = backup_state::registration_proofs(entry, &record.devices)
+                .into_iter()
+                .map(|proof| serde_json::json!([descriptor, proof]))
+                .collect();
+            if !proofs.is_empty() {
+                account.keys[fingerprint]["key"] = fingerprint.as_str().into();
+                account.keys[fingerprint]["proof_of_registration"] = proofs.into();
+            }
+            // BIP139 gives a device one descriptor: the first account's.
+            signers
+                .entry(fingerprint.clone())
+                .or_insert_with(|| (entry.clone(), checksum.clone()));
+        }
+        account.name = Some(alias);
+    }
+    Ok(signers)
+}
+
 /// Adds to `document` what Keys holds of the account's keys: their names in its first
-/// account, their devices as BIP139 signers. Returns what only Reckless reads of them.
+/// account, their registrations, their devices as BIP139 signers. Returns what only Reckless
+/// reads of them.
 fn add_keys(
     document: &mut WalletBackup,
     config: &Config,
 ) -> Result<serde_json::Map<String, Value>, String> {
-    let mut names = serde_json::Map::new();
     let mut signers = vec![];
     let mut states = serde_json::Map::new();
-    for (fingerprint, record) in key_records(config) {
+    let records = key_records(config);
+    let registrations = add_registrations(document, &records)?;
+    for (fingerprint, record) in records {
         if !record.alias.is_empty() {
-            let key = serde_json::json!({ "key": fingerprint, "alias": record.alias });
-            names.insert(fingerprint.clone(), key);
+            let keys = &mut document.accounts[0].keys;
+            keys[&fingerprint]["key"] = fingerprint.as_str().into();
+            keys[&fingerprint]["alias"] = record.alias.as_str().into();
         }
         let state = KeyState::of(&record, &account_descriptors(config));
         if state.is_empty() {
             continue;
         }
         if !state.devices.is_empty() {
-            signers.push(backup_state::signer_object(&fingerprint, &state.devices));
+            let registration = registrations
+                .get(&fingerprint)
+                .map(|(entry, checksum)| (entry, checksum.as_str()));
+            signers.push(backup_state::signer_object(
+                &fingerprint,
+                &state.devices,
+                registration,
+            ));
         }
         let state = serde_json::to_value(&state).map_err(|e| e.to_string())?;
         states.insert(fingerprint, state);
-    }
-    if !names.is_empty() {
-        document.accounts[0].keys = names.into();
     }
     if !signers.is_empty() {
         document.signers = signers.into();
@@ -694,6 +760,7 @@ fn document(
     }
     let mut document = WalletBackup {
         name: Some(config.account_name.clone()),
+        exporter: Some(format!("Reckless {}", env!("CARGO_PKG_VERSION"))),
         ..WalletBackup::new(network_name(config.network).into(), accounts)
     };
     let psbts = backup_state::saved_for_backup(&psbts);
@@ -1005,6 +1072,7 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
         .proprietary
         .as_ref()
         .and_then(|proprietary| proprietary.get(PROPRIETARY_KEY));
+    let own_keys = own.and_then(|own| own.get(KEYS_ENTRY));
     let settings = own.map(Settings::read).unwrap_or_default();
     let plugin_id = if settings.plugin_id.is_empty() {
         let any_sp = descriptors(&document)?
@@ -1029,10 +1097,11 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
         settings,
         dropped: BackupDropped {
             registrations: document.has_registrations()
-                && backup_state::liana_alias(&document).is_none(),
+                && own_keys.is_none()
+                && backup_state::registered_alias(&document).is_none(),
             psbts: false,
         },
-        key_states: backup_state::key_states(&document, own.and_then(|own| own.get(KEYS_ENTRY))),
+        key_states: backup_state::key_states(&document, own_keys),
         ..Default::default()
     };
     match restorable.plugin_id.as_str() {

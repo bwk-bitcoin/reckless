@@ -1347,7 +1347,14 @@ fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
     let document = document_of(&bytes, xpub_key(keys[0].1.split(']').nth(1).expect("xpub")));
     assert_eq!(
         fields(&document),
-        ["accounts", "name", "network", "proprietary", "version"],
+        [
+            "accounts",
+            "exporter",
+            "name",
+            "network",
+            "proprietary",
+            "version"
+        ],
         "the wallet holds registered fields only"
     );
     assert_eq!(
@@ -1542,9 +1549,62 @@ fn a_liana_export_restores_with_its_registrations() {
         document["accounts"][0]["keys"],
         serde_json::json!({
             "28645006": { "key": "28645006", "alias": "Carol" },
-            "73c5da0a": { "key": "73c5da0a", "alias": "Alice" },
+            "73c5da0a": {
+                "key": "73c5da0a",
+                "alias": "Alice",
+                "proof_of_registration": [[
+                    config.get_descriptor(),
+                    "d2c58bc79bc7a9efc9783f469b9a09d99142ea5025d9c6fca415771dcb80f38c",
+                ]],
+            },
+            "b8688df1": {
+                "key": "b8688df1",
+                "proof_of_registration": [[
+                    config.get_descriptor(),
+                    "90f1cd9d2493294451796fb6f68b173dcca64a52560700c5ffffbc720160eb2a",
+                ]],
+            },
         }),
-        "its own backup holds the aliases"
+        "its own backup holds the aliases of the keys and the proofs"
+    );
+    assert_eq!(
+        document["accounts"][0]["name"], "Liana-uacwhmkg",
+        "with the alias the proofs hold for"
+    );
+    let exporter = document["exporter"].as_str().expect("an exporter");
+    assert!(exporter.starts_with("Reckless "), "written by {exporter}");
+    let fixture: serde_json::Value =
+        serde_json::from_slice(include_bytes!("fixtures/liana.bip139"))
+            .expect("the fixture is JSON");
+    let registered = |document: &serde_json::Value| -> Vec<_> {
+        let mut signers = document["signers"].as_array().expect("signers").clone();
+        signers.sort_by_key(|signer| signer["fingerprints"][0].to_string());
+        signers
+            .iter()
+            .flat_map(|signer| signer["devices"].as_array().expect("devices").clone())
+            .map(|device| {
+                (
+                    device["registered"] == true,
+                    device["descriptor_checksum"].clone(),
+                    device["descriptor_stored"].clone(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        registered(&document),
+        registered(&fixture),
+        "its devices are registered as Liana's export says"
+    );
+    // Without what only Reckless reads, the standard fields give the same registrations.
+    let mut standard = document.clone();
+    standard["proprietary"]["silent"] = serde_json::json!({});
+    let standard = serde_json::to_vec(&standard).expect("JSON");
+    let contents = inspect_account_backup(&standard, vec![], String::new());
+    assert!(contents.is_ok, "inspect it: {}", contents.error);
+    assert!(
+        !contents.dropped.registrations,
+        "the proofs of a Reckless backup are read from its standard fields"
     );
     assert!(account.shutdown_backend().is_empty(), "close the account");
     cleanup_test_account(&name);
