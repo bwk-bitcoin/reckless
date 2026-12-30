@@ -68,7 +68,8 @@ public:
     }
 
     [[nodiscard]] auto meta() const -> QMap<QString, QString> override {
-        return {{QStringLiteral("id"), QStringLiteral("custom.widget.module")}};
+        return {{QStringLiteral("id"), QStringLiteral("custom.widget.module")},
+                {QStringLiteral("launcher.deletable"), QStringLiteral("false")}};
     }
 
     auto list() -> ReqId override {

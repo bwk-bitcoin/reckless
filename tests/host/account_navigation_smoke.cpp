@@ -268,6 +268,15 @@ auto launcherButton(MenuTab &launcher, const QString &id) -> QPushButton * {
     return nullptr;
 }
 
+auto deleteButtonShown(MenuTab &launcher, const QString &id) -> bool {
+    for (auto *button : launcher.findChildren<QPushButton *>()) {
+        if (button->property("accountName").toString() == id && button->isVisibleTo(&launcher)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void openRemainingAccount(MainWindow &window, MenuTab &launcher, PluginRegistry &registry) {
     window.showTab(&launcher);
     launcher.onRefreshLauncherItems();
@@ -320,6 +329,9 @@ void customWidget(MainWindow &window) {
         QApplication::processEvents();
         auto *button = launcherButton(*launcher, QStringLiteral("custom-widget-instance"));
         require(button != nullptr && button->isEnabled(), "launcher lists reloaded fixture");
+        require(!deleteButtonShown(*launcher, QStringLiteral("custom-widget-instance")) &&
+                    deleteButtonShown(*launcher, QStringLiteral("boundary-sp")),
+                "only the entry of a module that keeps no account has no delete button");
         click(button);
         auto widgets = window.findChildren<QPushButton *>(QStringLiteral("custom-plugin-widget"));
         require(widgets.size() == 1, "exactly one recreated custom page with no dangling page");

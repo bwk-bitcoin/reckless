@@ -412,6 +412,8 @@ An instance is brought up by one of:
   "<type>.restore" one, named after the create entry (`PluginRegistry::creatorLaunchers()`).
   Picking a type that has both offers Create or Restore, each starting its entry; a type
   with one entry starts it at once.
+  Every other entry has a button to delete it, unless its module keeps no account and says
+  so with `launcher.deletable` = `"false"` in its `meta()`.
 - **Another instance**: an instance may ask a module to start further instances.
 
 Because instances appear and disappear at runtime, **discovery is dynamic**:
