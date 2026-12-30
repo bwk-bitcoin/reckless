@@ -158,6 +158,11 @@ impl Funding {
         }
     }
 
+    /// Whether `locks` are met for the block after the tip.
+    pub(crate) fn meets(&self, locks: Locks) -> bool {
+        locks.maturity(self.context.as_ref()) == Ok(Maturity::Mature)
+    }
+
     pub(crate) fn coinbase_maturity(&self) -> Maturity {
         match (self.coinbase, &self.context) {
             (Some(false), _) => Maturity::Mature,
@@ -329,16 +334,20 @@ pub(crate) fn sp_coin(
     Ok(public_coin(coin, network, variants))
 }
 
+/// The kind of the output `coin` is, as RustCoin names it.
+pub(crate) fn account_type(coin: &Coin) -> &'static str {
+    match coin.source() {
+        CoinSourceKind::SilentPayment => "SP",
+        CoinSourceKind::Segwit => "Segwit",
+        CoinSourceKind::Taproot => "Taproot",
+        CoinSourceKind::Other => "Other",
+    }
+}
+
 fn public_coin(coin: &Coin, network: Network, variants: Vec<RustSpendVariant>) -> RustSpendCoin {
     RustSpendCoin {
         outpoint: coin.outpoint.to_string(),
-        account_type: match coin.source() {
-            CoinSourceKind::SilentPayment => "SP",
-            CoinSourceKind::Segwit => "Segwit",
-            CoinSourceKind::Taproot => "Taproot",
-            CoinSourceKind::Other => "Other",
-        }
-        .into(),
+        account_type: account_type(coin).into(),
         network,
         value: coin.value().to_sat(),
         height: coin.height.unwrap_or(0),

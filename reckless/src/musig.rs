@@ -7,16 +7,18 @@ use std::{
 };
 
 use bitcoin::{
+    bip32::Fingerprint,
     consensus::encode::{deserialize_hex, serialize_hex},
     taproot::TapLeafHash,
     OutPoint, ScriptBuf,
 };
 use bwk::{
     account::{Account as BwkAccount, SpendLeaf, SpendPath},
-    bwk_coin::{CoinStatus, KeyChain},
+    bwk_coin::{Coin, CoinStatus, KeyChain},
     bwk_descriptor::{
         descriptor::{Descriptor, DescriptorDerivator},
-        wallet::WalletDescriptorExt,
+        spend::Locks,
+        wallet::{WalletDescriptorExt, WalletKey},
     },
     bwk_electrum::{
         address_store::AddressEntry, label_store::LabelKey,
@@ -29,6 +31,7 @@ use bwk::{
         transaction::Amount,
         tx_builder::TxBuilder,
     },
+    miniscript,
 };
 use bwk_sp::receiver::RecipientAddress;
 
@@ -60,6 +63,8 @@ use crate::{
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
+    spend_paths::{lift_paths, locks, script_path, LiftedPath},
+    spending::{account_type, Funding},
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
 
@@ -619,8 +624,7 @@ impl MusigAccount {
                     })
                     .unwrap_or_default(),
                 spent: matches!(entry.status(), CoinStatus::Spent | CoinStatus::BeingSpend),
-                // A musig account is a taproot wallet.
-                account_type: "Taproot".to_string(),
+                account_type: account_type(&entry.coin).to_string(),
             })
             .collect()
     }
@@ -915,7 +919,8 @@ impl MusigAccount {
     }
 
     /// Every spend path for the coins `outpoints`: the key path first (left out when the
-    /// internal key is unspendable), then leaves in DFS order.
+    /// internal key is unspendable), then leaves in DFS order. For a wsh() the paths of its
+    /// policy.
     pub fn spend_leaves(&self, outpoints: Vec<String>) -> MusigSpendLeaves {
         let error = |error: String| MusigSpendLeaves {
             is_ok: false,
@@ -941,7 +946,7 @@ impl MusigAccount {
             Ok(leaves) => MusigSpendLeaves {
                 is_ok: true,
                 error: String::new(),
-                leaves: leaves.into_iter().map(spend_leaf).collect(),
+                leaves,
             },
             Err(e) => error(format!("Failed to list spend paths: {e}")),
         }
@@ -1033,13 +1038,6 @@ impl MusigAccount {
         spend: &MusigSpendLeaf,
         psbt: &mut bitcoin::Psbt,
     ) -> Result<MusigSpendLeaf, String> {
-        let path = if spend.key_path {
-            SpendPath::KeyPath
-        } else {
-            let leaf_hash = TapLeafHash::from_str(&spend.leaf_hash)
-                .map_err(|e| format!("Invalid leaf hash '{}': {e}", spend.leaf_hash))?;
-            SpendPath::Leaf(leaf_hash)
-        };
         let outpoints: Vec<_> = psbt
             .unsigned_tx
             .input
@@ -1049,14 +1047,13 @@ impl MusigAccount {
         let spend = spend_leaves(&inner.account, chain, &outpoints)
             .map_err(|error| format!("Cannot resolve selected spend path: {error}"))?
             .into_iter()
-            .find(|leaf| leaf.path == path)
-            .map(spend_leaf)
+            .find(|leaf| same_path(leaf, spend))
             .ok_or("Selected spend path is not available for these inputs")?;
         let network = inner.config.network.into();
         pays_template(inner.account.scanner(), chain, psbt, tx_template, network)?;
         let recipients = template_recipients(tx_template, network);
         register_change(inner.account.scanner(), chain, psbt, &recipients)?;
-        restrict_spend_path(&inner.account, chain, psbt, path)
+        restrict_spend_path(&inner.account, chain, psbt, &spend)
             .map_err(|e| format!("Failed to restrict the spend path: {e}"))?;
         Ok(spend)
     }
@@ -1103,6 +1100,7 @@ impl MusigAccount {
         };
         let psbt_v2_hex = result.bytes_v2_hex();
         let signers = spend.fingerprints.clone();
+        let signatures_required = spend.threshold;
         match self
             .saved_store()
             .and_then(|mut store| store.create(tx_template, spend, psbt_v2_hex.clone()))
@@ -1119,6 +1117,7 @@ impl MusigAccount {
             is_ok: true,
             psbt_v2_hex,
             signers,
+            signatures_required,
             record_id: result.saved_record_id.clone(),
             save_error: result.save_error.clone(),
             ..Default::default()
@@ -1221,7 +1220,7 @@ impl MusigAccount {
             .as_ref()
             .ok_or_else(|| NOT_INITIALIZED.to_string())?;
         let mut entry = frozen_entry(record)?;
-        entry.signatures_required = record.spend.fingerprints.len() as u32;
+        entry.signatures_required = record.spend.threshold;
         entry.signatures_known = entry.signatures_required > 0;
         entry.signatures_complete = self.signatures_in(
             record,
@@ -1267,7 +1266,7 @@ impl MusigAccount {
         Ok(entry)
     }
 
-    /// The signers of `record` whose signatures `psbt_v2_hex` holds: all of them once
+    /// How many of the signatures `record` needs `psbt_v2_hex` holds: all of them once
     /// `finalized`.
     fn signatures_in(
         &self,
@@ -1275,19 +1274,19 @@ impl MusigAccount {
         psbt_v2_hex: &str,
         finalized: bool,
     ) -> Result<u32, String> {
+        if finalized {
+            return Ok(record.spend.threshold);
+        }
         let status = self.round_status(psbt_v2_hex);
         if !status.is_ok {
             return Err(status.error);
         }
         let psbt = decode_psbt(psbt_v2_hex)?;
-        Ok(record
+        let signed = record
             .spend
             .fingerprints
             .iter()
             .filter(|fingerprint| {
-                if finalized {
-                    return true;
-                }
                 if let Some(cosigner) = status
                     .cosigners
                     .iter()
@@ -1295,10 +1294,11 @@ impl MusigAccount {
                 {
                     return cosigner.expected > 0 && cosigner.partial_sigs == cosigner.expected;
                 }
-                bitcoin::bip32::Fingerprint::from_str(fingerprint)
+                Fingerprint::from_str(fingerprint)
                     .is_ok_and(|fp| ordinary_signature_complete(&psbt, fp))
             })
-            .count() as u32)
+            .count() as u32;
+        Ok(signed.min(record.spend.threshold))
     }
 
     pub fn saved_psbts(&self, include_confirmed: bool) -> SavedPsbtList {
@@ -1470,10 +1470,9 @@ impl MusigAccount {
             .into_iter()
             .find(|leaf| {
                 let mut restricted = psbt.clone();
-                restrict_spend_path(&inner.account, chain, &mut restricted, leaf.path).is_ok()
+                restrict_spend_path(&inner.account, chain, &mut restricted, leaf).is_ok()
                     && restricted == psbt
             })
-            .map(spend_leaf)
             .ok_or("The PSBT is not restricted to one spend path of this account")?;
         let network: bitcoin::Network = inner.config.network.into();
         let scanner = inner.account.scanner();
@@ -1756,6 +1755,7 @@ impl MusigAccount {
             tx_hex: record.finalized_tx_hex.clone(),
             record_id: record.id.clone(),
             signers: record.spend.fingerprints.clone(),
+            signatures_required: record.spend.threshold,
             reset_pending: record.reset_pending,
             save_error: restored.save_error.clone(),
             ..Default::default()
@@ -1865,8 +1865,7 @@ impl MusigAccount {
                 timestamp: 0,
                 label: labels.outpoint(coin.outpoint).unwrap_or_default(),
                 spent: matches!(coin.status, CoinStatus::Spent | CoinStatus::BeingSpend),
-                // A musig account is a taproot wallet.
-                account_type: "Taproot".to_string(),
+                account_type: account_type(coin).to_string(),
             })
             .collect())
     }
@@ -2369,32 +2368,141 @@ fn spend_leaves(
     account: &BwkAccount,
     chain: Option<&ChainView>,
     outpoints: &[OutPoint],
-) -> Result<Vec<SpendLeaf>, String> {
-    let Some(chain) = chain else {
-        return account.spend_leaves(outpoints).map_err(|e| e.to_string());
-    };
+) -> Result<Vec<MusigSpendLeaf>, String> {
     let coins = outpoints
         .iter()
         .map(|outpoint| {
-            chain
-                .coin(outpoint)
-                .cloned()
-                .ok_or_else(|| format!("unknown coin {outpoint}"))
+            match chain {
+                Some(chain) => chain.coin(outpoint).cloned(),
+                None => account.scanner().get_coin(outpoint),
+            }
+            .ok_or_else(|| format!("unknown coin {outpoint}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    account
-        .spend_leaves_for(&coins, chain.tip())
-        .map_err(|e| e.to_string())
+    let tip = match chain {
+        Some(chain) => chain.tip(),
+        None => account.header_store().and_then(|headers| headers.tip()),
+    };
+    let leaves = account
+        .spend_leaves_for(&coins, tip)
+        .map_err(|e| e.to_string())?;
+    let descriptor = account.scanner().descriptor();
+    if let miniscript::Descriptor::Tr(tr) = &descriptor {
+        let mut scripts = tr.iter_scripts();
+        return Ok(leaves
+            .into_iter()
+            .map(|leaf| {
+                let threshold = match leaf.path {
+                    SpendPath::KeyPath => None,
+                    // bwk leaves unspendable leaves out, the others keep their order.
+                    SpendPath::Leaf(_) => scripts
+                        .find(|(_, script)| script_signers(script) == signer_set(&leaf.signers))
+                        .and_then(|(_, script)| script_path(script))
+                        .map(|path| path.signers_required()),
+                };
+                spend_leaf(leaf, threshold)
+            })
+            .collect());
+    }
+    let satisfaction_wu = leaves.first().map_or(0, |leaf| leaf.satisfaction_wu);
+    match lift_paths(&descriptor) {
+        Ok(paths) => paths
+            .iter()
+            .map(|path| policy_leaf(path, &coins, tip, satisfaction_wu))
+            .collect(),
+        // Such an account can no longer be added, one already there keeps bwk's only path.
+        Err(error) => {
+            log::warn!("spend paths of the account: {error}");
+            Ok(leaves
+                .into_iter()
+                .map(|leaf| spend_leaf(leaf, None))
+                .collect())
+        }
+    }
 }
 
-/// Keeps only `path` in every input of `psbt` spending a coin of `chain` while the account
-/// syncs from it, of the Electrum scanner otherwise.
+fn signer_set(signers: &[Fingerprint]) -> BTreeSet<Fingerprint> {
+    signers.iter().copied().collect()
+}
+
+fn script_signers<Ctx: miniscript::ScriptContext>(
+    script: &miniscript::Miniscript<WalletKey, Ctx>,
+) -> BTreeSet<Fingerprint> {
+    script
+        .iter_pk()
+        .flat_map(|key| key.master_fingerprints())
+        .collect()
+}
+
+/// `path` of a wsh() policy as a spend path for `coins` at `tip`.
+fn policy_leaf(
+    path: &LiftedPath,
+    coins: &[Coin],
+    tip: Option<u32>,
+    satisfaction_wu: u64,
+) -> Result<MusigSpendLeaf, String> {
+    let locks = path.locks()?;
+    let met = |coin: &Coin| {
+        let height = coin.height.and_then(|height| u32::try_from(height).ok());
+        Funding::at_height(tip, height, false).meets(locks)
+    };
+    Ok(MusigSpendLeaf {
+        key_path: false,
+        leaf_hash: String::new(),
+        fingerprints: path
+            .fingerprints()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        threshold: path.signers_required(),
+        relative: path.relative,
+        absolute: path.absolute,
+        spendable: locks == Locks::default() || (!coins.is_empty() && coins.iter().all(met)),
+        satisfaction_wu,
+    })
+}
+
+/// Whether `leaf` is a path of a wsh() policy, which has no tap leaf to name it.
+fn is_policy_leaf(leaf: &MusigSpendLeaf) -> bool {
+    !leaf.key_path && leaf.leaf_hash.is_empty()
+}
+
+fn same_path(a: &MusigSpendLeaf, b: &MusigSpendLeaf) -> bool {
+    a.key_path == b.key_path
+        && a.leaf_hash == b.leaf_hash
+        && (!is_policy_leaf(a)
+            || (a.fingerprints == b.fingerprints
+                && a.threshold == b.threshold
+                && a.relative == b.relative
+                && a.absolute == b.absolute))
+}
+
+/// Keeps only the path of `leaf` in every input of `psbt` spending a coin of `chain` while the
+/// account syncs from it, of the Electrum scanner otherwise. A path of a wsh() policy only
+/// sets its timelock: the script and its key origins are the same for all of them.
 fn restrict_spend_path(
     account: &BwkAccount,
     chain: Option<&ChainView>,
     psbt: &mut bitcoin::Psbt,
-    path: SpendPath,
+    leaf: &MusigSpendLeaf,
 ) -> Result<(), String> {
+    if is_policy_leaf(leaf) {
+        let locks = locks(leaf.relative, leaf.absolute)?;
+        let mut tx = psbt.unsigned_tx.clone();
+        for input in 0..tx.input.len() {
+            locks.apply(&mut tx, input).map_err(|e| e.to_string())?;
+        }
+        psbt.unsigned_tx = tx;
+        return Ok(());
+    }
+    let path = if leaf.key_path {
+        SpendPath::KeyPath
+    } else {
+        SpendPath::Leaf(
+            TapLeafHash::from_str(&leaf.leaf_hash)
+                .map_err(|e| format!("Invalid leaf hash '{}': {e}", leaf.leaf_hash))?,
+        )
+    };
     let Some(chain) = chain else {
         return account
             .restrict_spend_path(psbt, path)
@@ -2421,7 +2529,7 @@ fn chain_tx_builder(inner: &MusigAccountInner, chain: &ChainView) -> TxBuilder {
 }
 
 /// The coin `outpoint` of `chain` a template spends, refused unless it can be spent.
-fn chain_input(chain: &ChainView, outpoint: &str) -> Result<bwk::bwk_coin::Coin, TemplateError> {
+fn chain_input(chain: &ChainView, outpoint: &str) -> Result<Coin, TemplateError> {
     let parsed = parse_outpoint(outpoint)?;
     let coin = chain
         .coin(&parsed)
@@ -2742,7 +2850,8 @@ fn verify_info(descriptor: &Descriptor, keychain: KeyChain, index: u32) -> Addre
     }
 }
 
-fn spend_leaf(leaf: SpendLeaf) -> MusigSpendLeaf {
+/// `leaf` for the bridge, all its signers needed when `threshold` is not known.
+fn spend_leaf(leaf: SpendLeaf, threshold: Option<u32>) -> MusigSpendLeaf {
     let (key_path, leaf_hash) = match leaf.path {
         SpendPath::KeyPath => (true, String::new()),
         SpendPath::Leaf(leaf_hash) => (false, leaf_hash.to_string()),
@@ -2750,6 +2859,7 @@ fn spend_leaf(leaf: SpendLeaf) -> MusigSpendLeaf {
     MusigSpendLeaf {
         key_path,
         leaf_hash,
+        threshold: threshold.unwrap_or(leaf.signers.len() as u32),
         fingerprints: leaf.signers.iter().map(ToString::to_string).collect(),
         relative: u32::from(leaf.relative.unwrap_or(0)),
         absolute: leaf.absolute.unwrap_or(0),
@@ -2794,6 +2904,7 @@ mod tests {
             ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigSpendLeaf, Network,
             Output, SpendAvailability, TransactionTemplate,
         },
+        keys::bridge::usb_sign_payload,
         musig::MusigAccount,
         state_crypt,
     };
@@ -3219,14 +3330,27 @@ mod tests {
         }
     }
 
+    /// Signs the active attempt with the hot key of `seed` and hands the answer back.
+    fn sign_active(account: &MusigAccount, seed: u8) -> MusigAttemptSnapshot {
+        let mut psbt =
+            PsbtV2::deserialize(&hex::decode(account.active_attempt().psbt_v2_hex).expect("hex"))
+                .expect("PSBT");
+        let descriptor = Descriptor::from_str(&account.descriptor()).expect("descriptor");
+        HotSigner::new_from_xpriv(bitcoin::Network::Regtest, chain_master(seed))
+            .sign_v2(&mut psbt, descriptor.as_miniscript().expect("policy"))
+            .expect("hot signature");
+        account.accept_signed_progress(&hex::encode(psbt.serialize().expect("signed PSBT")))
+    }
+
     /// Adopts `unsigned`, the PSBT of `template`, on `spend`, signs it with the hot key of
-    /// `seed` and hands the answer back: the transaction it finalizes.
+    /// each of `seeds` in turn and hands each answer back: the transaction the last one
+    /// finalizes, none before it.
     fn sign_adopted(
         account: &MusigAccount,
         template: TransactionTemplate,
         spend: MusigSpendLeaf,
         unsigned: &[u8],
-        seed: u8,
+        seeds: &[u8],
     ) -> Transaction {
         let prepared = account.adopt_transaction(template, spend, unsigned);
         assert!(
@@ -3234,20 +3358,20 @@ mod tests {
             "the spend is adopted: {}",
             prepared.get_psbt_error()
         );
-        let mut psbt =
-            PsbtV2::deserialize(&hex::decode(prepared.bytes_v2_hex()).expect("hex")).expect("PSBT");
-        let descriptor = Descriptor::from_str(&account.descriptor()).expect("descriptor");
-        HotSigner::new_from_xpriv(bitcoin::Network::Regtest, chain_master(seed))
-            .sign_v2(&mut psbt, descriptor.as_miniscript().expect("policy"))
-            .expect("hot signature");
-        let snapshot =
-            account.accept_signed_progress(&hex::encode(psbt.serialize().expect("signed PSBT")));
-        assert!(
-            snapshot.is_ok && snapshot.finalize_error.is_empty(),
-            "the signature is accepted and finalizes: {} {}",
-            snapshot.error,
-            snapshot.finalize_error
-        );
+        let mut snapshot = account.active_attempt();
+        for seed in seeds {
+            assert!(
+                snapshot.tx_hex.is_empty(),
+                "nothing is finalized before the signature of key {seed}"
+            );
+            snapshot = sign_active(account, *seed);
+            assert!(
+                snapshot.is_ok && snapshot.finalize_error.is_empty(),
+                "the signature is accepted: {} {}",
+                snapshot.error,
+                snapshot.finalize_error
+            );
+        }
         deserialize_hex(&snapshot.tx_hex).expect("finalized transaction")
     }
 
@@ -3373,7 +3497,7 @@ mod tests {
             crafted.transaction,
             leaves.leaves[0].clone(),
             &unsigned.psbt,
-            CHAIN_SEED,
+            &[CHAIN_SEED],
         );
         assert_eq!(
             tx.input[0].previous_output.to_string(),
@@ -3429,7 +3553,7 @@ mod tests {
         let template = payment(vec![spendable.clone()]);
         let unsigned = account.finalize_transaction(template.clone());
         assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
-        let tx = sign_adopted(&account, template, leaf, &unsigned.psbt, 92);
+        let tx = sign_adopted(&account, template, leaf, &unsigned.psbt, &[92]);
         assert_eq!(
             (
                 tx.input[0].previous_output.to_string(),
@@ -3443,6 +3567,195 @@ mod tests {
             3,
             "a leaf spend: the signature, the leaf script and its control block"
         );
+    }
+
+    /// The policy of a Liana wsh(): keys 91 and 92 now, two of 91, 92 and 93 after 10 blocks.
+    fn liana_wsh() -> String {
+        format!(
+            "wsh(or_i(and_v(v:thresh(2,pkh({}),a:pkh({}),a:pkh({})),older(10)),and_v(v:pk({}),pk({}))))",
+            chain_key(CHAIN_SEED, 2),
+            chain_key(92, 2),
+            chain_key(93, 0),
+            chain_key(CHAIN_SEED, 0),
+            chain_key(92, 0)
+        )
+    }
+
+    /// The policy of a Liana tr(): key 91 now, two of 91, 92 and 93 after 10 blocks, key 94
+    /// after 20.
+    fn liana_tr() -> String {
+        format!(
+            "tr({},{{and_v(v:multi_a(2,{},{},{}),older(10)),and_v(v:pk({}),older(20))}})",
+            chain_key(CHAIN_SEED, 0),
+            chain_key(CHAIN_SEED, 2),
+            chain_key(92, 0),
+            chain_key(93, 0),
+            chain_key(94, 0)
+        )
+    }
+
+    /// An account of `descriptor` whose backend reports one coin, confirmed at 150, with its
+    /// tip at `tip`.
+    fn policy_account(descriptor: &str, tip: u64) -> (TempDir, MusigAccount, String) {
+        let (directory, account) = chain_account_of(descriptor);
+        let mut view = chain_view(&account, 20);
+        view.tip = tip;
+        let outpoint = view.outputs[0].outpoint.clone();
+        assert!(account.set_chain_view(view), "report taken");
+        (directory, account, outpoint)
+    }
+
+    #[test]
+    fn a_wsh_policy_spends_its_primary_path() {
+        let (_directory, account, coin) = policy_account(&liana_wsh(), 155);
+        let leaves = account.spend_leaves(vec![coin.clone()]);
+        assert!(leaves.is_ok, "spend paths: {}", leaves.error);
+        assert_eq!(
+            leaves
+                .leaves
+                .iter()
+                .map(|leaf| (
+                    leaf.threshold,
+                    leaf.fingerprints.len(),
+                    leaf.relative,
+                    leaf.spendable
+                ))
+                .collect::<Vec<_>>(),
+            [(2, 2, 0, true), (2, 3, 10, false)],
+            "the primary path, then the recovery path its timelock still holds"
+        );
+        let template = payment(vec![coin]);
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let tx = sign_adopted(
+            &account,
+            template,
+            leaves.leaves[0].clone(),
+            &unsigned.psbt,
+            &[CHAIN_SEED, 92],
+        );
+        assert!(
+            !tx.input[0].sequence.is_relative_lock_time(),
+            "the primary path has no timelock"
+        );
+    }
+
+    #[test]
+    fn a_wsh_policy_spends_its_recovery_path_with_two_of_three_keys() {
+        let (_directory, account, coin) = policy_account(&liana_wsh(), CHAIN_TIP);
+        let recovery = account.spend_leaves(vec![coin.clone()]).leaves[1].clone();
+        assert!(recovery.spendable, "its timelock is met 50 blocks on");
+        let template = payment(vec![coin]);
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let adopted = account.adopt_transaction(template, recovery, &unsigned.psbt);
+        assert!(adopted.is_ok(), "adopted: {}", adopted.get_psbt_error());
+        assert_eq!(
+            account.active_attempt().signatures_required,
+            2,
+            "two of its three keys sign"
+        );
+
+        let first = sign_active(&account, 92);
+        assert!(
+            first.is_ok && first.tx_hex.is_empty(),
+            "one signature is not enough: {}",
+            first.error
+        );
+        let saved = account.saved_psbts(false);
+        assert_eq!(
+            (
+                saved.entries[0].signatures_complete,
+                saved.entries[0].signatures_required
+            ),
+            (1, 2),
+            "the saved PSBT counts the ECDSA signature"
+        );
+        assert!(account.clear_active_attempt(), "the session is closed");
+        let reopened = account.activate_saved_psbt(&saved.entries[0].record.id);
+        assert!(reopened.is_ok, "reopened: {}", reopened.error);
+
+        let last = sign_active(&account, 93);
+        assert!(
+            last.is_ok && last.finalize_error.is_empty(),
+            "the second signature finalizes: {} {}",
+            last.error,
+            last.finalize_error
+        );
+        let tx: Transaction = deserialize_hex(&last.tx_hex).expect("finalized transaction");
+        assert_eq!(
+            tx.input[0].sequence,
+            bitcoin::Sequence::from_height(10),
+            "the input waits for the recovery timelock"
+        );
+        assert_eq!(
+            account.saved_psbts(false).entries[0].signatures_complete,
+            2,
+            "finalized with the threshold, not with every key"
+        );
+    }
+
+    #[test]
+    fn a_tapscript_multisig_needs_its_threshold() {
+        let (_directory, account, coin) = policy_account(&liana_tr(), CHAIN_TIP);
+        let leaves = account.spend_leaves(vec![coin.clone()]).leaves;
+        assert_eq!(
+            leaves
+                .iter()
+                .map(|leaf| (leaf.threshold, leaf.fingerprints.len()))
+                .collect::<Vec<_>>(),
+            [(1, 1), (2, 3), (1, 1)],
+            "the key path and each leaf"
+        );
+        let template = payment(vec![coin]);
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let tx = sign_adopted(
+            &account,
+            template,
+            leaves[1].clone(),
+            &unsigned.psbt,
+            &[CHAIN_SEED, 93],
+        );
+        assert_eq!(
+            tx.input[0].sequence,
+            bitcoin::Sequence::from_height(10),
+            "the input waits for the leaf's timelock"
+        );
+    }
+
+    #[test]
+    fn a_bitbox_is_given_the_keys_of_the_chosen_path_alone() {
+        let (_directory, account, coin) = policy_account(&liana_wsh(), CHAIN_TIP);
+        let leaves = account.spend_leaves(vec![coin.clone()]).leaves;
+        let template = payment(vec![coin]);
+        for (leaf, kept) in leaves
+            .into_iter()
+            .zip([["0/3", "0/3"].as_slice(), ["0/3", "2/3", "2/3"].as_slice()])
+        {
+            let unsigned = account.finalize_transaction(template.clone());
+            let exported = account.adopt_transaction(template.clone(), leaf, &unsigned.psbt);
+            assert!(exported.is_ok(), "adopted: {}", exported.get_psbt_error());
+            let origins = |one_path| {
+                let payload = usb_sign_payload(
+                    &exported.bytes_v2_hex(),
+                    &account.descriptor(),
+                    false,
+                    one_path,
+                );
+                assert!(payload.is_ok, "payload: {}", payload.error);
+                let psbt = Psbt::from_str(&payload.psbt_base64).expect("PSBT v0");
+                let mut paths: Vec<_> = psbt.inputs[0]
+                    .bip32_derivation
+                    .values()
+                    .map(|(_, path)| path.to_string())
+                    .collect();
+                paths.sort();
+                paths
+            };
+            assert_eq!(origins(true), kept, "only the keys of the path");
+            assert_eq!(origins(false).len(), 5, "another device gets every key");
+        }
     }
 
     /// A change index the backend reports used, past the scanner's look-ahead of 20.
@@ -3510,7 +3823,7 @@ mod tests {
             template,
             leaves.leaves[0].clone(),
             &unsigned.psbt,
-            CHAIN_SEED,
+            &[CHAIN_SEED],
         );
         let scanner = account.inner.as_ref().expect("account").account.scanner();
         let change = scanner.change_at(CHAIN_USED_CHANGE + 1).script_pubkey();

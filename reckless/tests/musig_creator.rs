@@ -186,6 +186,7 @@ fn a_spend_leaf_is_matched_to_its_path() {
         key_path,
         relative,
         fingerprints: signers.map(fingerprint).to_vec(),
+        threshold: 2,
         ..Default::default()
     };
 

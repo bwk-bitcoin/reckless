@@ -695,6 +695,8 @@ pub fn musig_completed_fingerprints(
         .collect())
 }
 
+/// Whether `fingerprint` signed every input it has a key in, one of its keys being enough:
+/// an ECDSA input does not tell which of them its spend path takes.
 pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> bool {
     let mut required = false;
     for input in &psbt.inputs {
@@ -706,7 +708,13 @@ pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> boo
                 *origin == fingerprint && (!restricted || !leaves.is_empty())
             })
             .collect();
-        if origins.is_empty() {
+        let ecdsa_keys: Vec<_> = input
+            .bip32_derivation
+            .iter()
+            .filter(|(_, (origin, _))| *origin == fingerprint)
+            .map(|(key, _)| key)
+            .collect();
+        if origins.is_empty() && ecdsa_keys.is_empty() {
             continue;
         }
         required = true;
@@ -719,6 +727,10 @@ pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> boo
                 .as_ref()
                 .is_some_and(|script| !script.is_empty());
         let complete = finalized
+            || input
+                .partial_sigs
+                .keys()
+                .any(|signed| ecdsa_keys.contains(&&signed.inner))
             || origins.iter().any(|(key, (leaves, _))| {
                 if !leaves.is_empty() {
                     leaves

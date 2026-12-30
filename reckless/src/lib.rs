@@ -32,6 +32,7 @@ pub mod psbt_transfer;
 mod removal_process_tests;
 pub mod saved_psbt;
 mod services;
+mod spend_paths;
 pub mod spending;
 pub mod state_crypt;
 pub mod storage;
@@ -942,6 +943,8 @@ mod ffi {
         pub tx_hex: String,
         pub record_id: String,
         pub signers: Vec<String>,
+        /// How many of `signers` have to sign.
+        pub signatures_required: u32,
         pub reset_pending: bool,
         /// A nonce session was durably taken from cache for this attempt: Reset
         /// exists from here on, even when nothing was published with it.
@@ -1750,15 +1753,18 @@ mod ffi {
     }
 
     /// One way to spend a musig account's coins: the key path or one tap leaf
-    /// (bwk `SpendLeaf`). Picked before round 1 (decision 15).
+    /// (bwk `SpendLeaf`), or one path of a wsh() policy, with neither key_path nor
+    /// leaf_hash. Picked before round 1 (decision 15).
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
     pub struct MusigSpendLeaf {
         /// The key path (internal key); leaf_hash is empty.
         pub key_path: bool,
         /// Hex tap leaf hash.
         pub leaf_hash: String,
-        /// Master fingerprints of the keys that sign it.
+        /// Master fingerprints of the keys that can sign it.
         pub fingerprints: Vec<String>,
+        /// How many of `fingerprints` have to sign.
+        pub threshold: u32,
         /// `older()` blocks, 0 for none.
         pub relative: u32,
         /// `after()` height, 0 for none.
@@ -1773,7 +1779,7 @@ mod ffi {
     pub struct MusigSpendLeaves {
         pub is_ok: bool,
         pub error: String,
-        /// Key path first, then leaves in DFS order.
+        /// Key path first, then leaves in DFS order. A wsh() policy's by timelock.
         pub leaves: Vec<MusigSpendLeaf>,
     }
 
@@ -2086,7 +2092,8 @@ mod ffi {
         /// Takes each key's role xpub as its role key, builds the bwk-bup Policy and
         /// compiles it, every multisig to MuSig2.
         fn compile_policy(spec: PolicySpec) -> PolicyCompileResult;
-        /// `Policy::from_descriptor` of BIP-390 text, key types read from R.
+        /// The spend paths of BIP-390 text: `Policy::from_descriptor` for a tr(), key types
+        /// read from R, the lifted miniscript for any other.
         fn review_policy(descriptor: String) -> PolicyReview;
         /// For each of `leaves`, the index in `review_policy(descriptor)` of the path it
         /// spends, -1 when none or several fit it.
@@ -3112,11 +3119,14 @@ mod ffi {
         /// `descriptor` whose internal key is a musig(), an input listing no MuSig2
         /// participants gets the internal key's: the Coldcard needs a MuSig2 session
         /// for such a wallet even on a single-key leaf. The nonce it may add for that
-        /// key path is dropped by `usb_merge_signed`.
+        /// key path is dropped by `usb_merge_signed`. With `one_path` (a BitBox) each
+        /// input keeps only the key origins of the spend path the transaction was made
+        /// for: the device signs with the first key of its own it finds.
         fn usb_sign_payload(
             psbt_v2_hex: &str,
             descriptor: &str,
             open_musig_session: bool,
+            one_path: bool,
         ) -> PsbtPayloadResult;
 
         /// The PSBT to ask of a USB device that binds its MuSig2 nonces to the

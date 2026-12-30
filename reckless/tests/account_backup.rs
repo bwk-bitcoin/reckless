@@ -26,9 +26,9 @@ use reckless::{
     bip139::WalletBackup,
     config_from_file, create_musig_account, create_sp_account, inspect_account_backup,
     new_account_offline, new_keys_module, new_musig_account_offline, restore_account_backup,
-    saved_key_name, segwit_descriptor_for, BackendServer, BackupBackend, BackupContents,
-    BackupEndpoint, BackupFailure, BackupRestore, LabelKind, LabelSnapshot, MusigCreationRequest,
-    Network, SpCreationRequest, MUSIG_PLUGIN_ID,
+    review_policy, saved_key_name, segwit_descriptor_for, BackendServer, BackupBackend,
+    BackupContents, BackupEndpoint, BackupFailure, BackupRestore, LabelKind, LabelSnapshot,
+    MusigCreationRequest, Network, PolicyLocktime, SpCreationRequest, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -1396,6 +1396,42 @@ fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
             { "type": "addr", "ref": handed.address.address, "label": "invoice" }
         ]),
         "its BIP329 labels"
+    );
+}
+
+#[test]
+fn a_liana_policy_is_reviewed_and_an_unreadable_one_refused() {
+    let document: serde_json::Value =
+        serde_json::from_slice(include_bytes!("fixtures/liana.bip139")).expect("JSON");
+    let descriptor = document["accounts"][0]["descriptor"]
+        .as_str()
+        .expect("the descriptor of the export");
+    let review = review_policy(descriptor.into());
+    assert!(review.is_ok, "review: {}", review.error);
+    assert_eq!(
+        review
+            .paths
+            .iter()
+            .map(|path| (path.threshold, path.keys.len(), path.locktime_value))
+            .collect::<Vec<_>>(),
+        [(2, 2, 0), (2, 3, 52596)],
+        "two keys now, two of three after 52596 blocks"
+    );
+    assert!(
+        review.paths[0].locktime == PolicyLocktime::None
+            && review.paths[1].locktime == PolicyLocktime::Relative,
+        "the primary path, then the recovery path"
+    );
+
+    let hash = format!(
+        "wsh(and_v(v:pk([28645006]{LIANA_XPUB}/<0;1>/*),sha256({})))",
+        "11".repeat(32)
+    );
+    let contents = inspect_account_backup(hash.as_bytes(), vec![], String::new());
+    assert!(
+        !contents.is_ok && contents.failure == BackupFailure::InvalidDescriptor,
+        "a wsh() that needs a preimage is not taken: {}",
+        contents.error
     );
 }
 

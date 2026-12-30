@@ -57,6 +57,7 @@ use crate::{
     keys::{DescriptorEntry, Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
+    spend_paths::lift_paths,
 };
 
 const SP_PLUGIN_ID: &str = "sp";
@@ -1049,6 +1050,17 @@ fn sp_accounts(document: &WalletBackup, restorable: &mut Restorable) -> Result<(
     Ok(())
 }
 
+/// Refuses a Multikey `descriptor` whose spend paths cannot be listed: only what one of them
+/// needs can be signed. A tr() lists its leaves whatever they hold.
+fn readable_paths(descriptor: &str) -> Result<(), Failure> {
+    let parsed = parse_musig_descriptor(descriptor)
+        .map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
+    if !matches!(parsed, Descriptor::Tr(_)) {
+        lift_paths(&parsed).map_err(Failure::InvalidDescriptor)?;
+    }
+    Ok(())
+}
+
 /// A Multikey account: one policy account.
 fn multikey_account(document: &WalletBackup, restorable: &mut Restorable) -> Result<(), Failure> {
     let descriptors = descriptors(document)?;
@@ -1057,7 +1069,7 @@ fn multikey_account(document: &WalletBackup, restorable: &mut Restorable) -> Res
             "A Multikey backup holds one account".into(),
         ));
     };
-    parse_musig_descriptor(descriptor).map_err(|e| Failure::InvalidDescriptor(e.to_string()))?;
+    readable_paths(descriptor)?;
     restorable.descriptor = (*descriptor).into();
     restorable.birthday_height = account.birth_block;
     restorable
@@ -1162,7 +1174,12 @@ fn from_descriptor(descriptor: String) -> Restorable {
 fn restorable(plaintext: Plaintext) -> Result<Restorable, Failure> {
     match plaintext {
         Plaintext::Document(document) => from_document(*document),
-        Plaintext::Descriptor(descriptor) => Ok(from_descriptor(descriptor)),
+        Plaintext::Descriptor(descriptor) => {
+            if plugin_of(&descriptor) == MUSIG_PLUGIN_ID {
+                readable_paths(&descriptor)?;
+            }
+            Ok(from_descriptor(descriptor))
+        }
     }
 }
 

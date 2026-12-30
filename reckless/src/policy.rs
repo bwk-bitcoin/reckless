@@ -10,7 +10,10 @@ use bitcoin::{
     secp256k1::Secp256k1,
     NetworkKind,
 };
-use bwk::bwk_descriptor::{descriptor::Descriptor, musig::musig_descriptor_to_string};
+use bwk::{
+    bwk_descriptor::{descriptor::Descriptor, musig::musig_descriptor_to_string},
+    miniscript::{Descriptor as MiniscriptDescriptor, DescriptorPublicKey},
+};
 use bwk_bup::{
     cltv_align, infer_policy_type, policy::MAX_LEAVES, Bip87Account, KeyType, Locktime, OXpub,
     Path, Policy, PolicyError, PolicyType, Semantic, TapPosition,
@@ -21,6 +24,7 @@ use crate::ffi::{
     PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
     PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec,
 };
+use crate::spend_paths::{lift_paths, LiftedPath};
 
 const SECONDS_PER_BLOCK: u64 = 600;
 const BLOCKS_PER_DAY: u64 = 144;
@@ -185,7 +189,7 @@ pub fn compile_policy(spec: PolicySpec) -> PolicyCompileResult {
 
 pub fn review_policy(descriptor: String) -> PolicyReview {
     match lift(&descriptor) {
-        Ok(policy) => to_review(&policy),
+        Ok(review) => review,
         Err(error) => PolicyReview {
             is_ok: false,
             error,
@@ -227,7 +231,7 @@ fn spends_path(leaf: &MusigSpendLeaf, path: &PolicyReviewPath) -> bool {
     let signs = |key: &PolicyReviewKey| leaf.fingerprints.contains(&key.fingerprint);
     leaf.relative == relative
         && leaf.absolute == absolute
-        && leaf.fingerprints.len() == path.threshold as usize
+        && leaf.threshold == path.threshold
         && path.keys.iter().filter(|key| signs(key)).count() == leaf.fingerprints.len()
         && path.keys.iter().all(|key| !key.mandatory || signs(key))
 }
@@ -460,11 +464,61 @@ fn from_key_type(key_type: Option<KeyType>) -> PolicyKeyType {
     }
 }
 
-fn lift(text: &str) -> Result<Policy, String> {
+fn lift(text: &str) -> Result<PolicyReview, String> {
     let descriptor = Descriptor::from_str(text)
         .and_then(Descriptor::into_miniscript)
         .map_err(|e| e.to_string())?;
-    Policy::from_descriptor(&descriptor).map_err(|e| e.to_string())
+    if matches!(descriptor, MiniscriptDescriptor::Tr(_)) {
+        return Policy::from_descriptor(&descriptor)
+            .map(|policy| to_review(&policy))
+            .map_err(|e| e.to_string());
+    }
+    Ok(PolicyReview {
+        is_ok: true,
+        error: String::new(),
+        paths: lift_paths(&descriptor)?.iter().map(lifted_path).collect(),
+        leaf_count: 0,
+    })
+}
+
+/// A path of a descriptor with no tap tree.
+fn lifted_path(path: &LiftedPath) -> PolicyReviewPath {
+    let (locktime, locktime_value) = match (path.relative, path.absolute) {
+        (0, 0) => (PolicyLocktime::None, 0),
+        (0, height) => (PolicyLocktime::Absolute, height),
+        (blocks, _) => (PolicyLocktime::Relative, blocks),
+    };
+    PolicyReviewPath {
+        semantic: if path.keys.len() == 1 {
+            PolicySemantic::Single
+        } else {
+            PolicySemantic::Multi
+        },
+        threshold: path.threshold,
+        locktime,
+        locktime_value,
+        keys: path.keys.iter().map(lifted_key).collect(),
+        leaf_count: 0,
+        key_path: false,
+    }
+}
+
+fn lifted_key(key: &DescriptorPublicKey) -> PolicyReviewKey {
+    let (origin, xpub) = match key {
+        DescriptorPublicKey::Single(key) => (&key.origin, String::new()),
+        DescriptorPublicKey::XPub(key) => (&key.origin, key.xkey.to_string()),
+        DescriptorPublicKey::MultiXPub(key) => (&key.origin, key.xkey.to_string()),
+    };
+    PolicyReviewKey {
+        fingerprint: key.master_fingerprint().to_string(),
+        origin_path: origin
+            .as_ref()
+            .map(|(_, path)| format!("m/{path}"))
+            .unwrap_or_default(),
+        xpub,
+        key_type: PolicyKeyType::Unknown,
+        mandatory: false,
+    }
 }
 
 fn to_review(policy: &Policy) -> PolicyReview {

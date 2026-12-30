@@ -49,6 +49,7 @@ use crate::{
         store::KeyStore,
         Error, KEYS_DIR_NAME,
     },
+    spend_paths::keep_path_origins,
 };
 
 /// Owns the manager and the QR session. The only file in `keys/` that names `cxx` or
@@ -1602,6 +1603,7 @@ pub fn usb_sign_payload(
     psbt_v2_hex: &str,
     descriptor: &str,
     open_musig_session: bool,
+    one_path: bool,
 ) -> ffi::PsbtPayloadResult {
     let bytes = match hex::decode(psbt_v2_hex) {
         Ok(bytes) => bytes,
@@ -1621,13 +1623,19 @@ pub fn usb_sign_payload(
             }
         }
     }
-    let v0 = match parsed.into_bitcoin_psbt() {
+    let mut v0 = match parsed.into_bitcoin_psbt() {
         Ok(v0) => v0,
         Err(PsbtV2Error::MissingOutputScript) => {
             return failed_psbt_payload(&Error::SpOutputsPending.to_string())
         }
         Err(e) => return failed_psbt_payload(&Error::PsbtParse(e.to_string()).to_string()),
     };
+    // Not a Multikey descriptor, or one with no list of paths: the PSBT goes whole.
+    if let Some(wallet) = parse_musig_descriptor(descriptor).ok().filter(|_| one_path) {
+        if let Err(e) = keep_path_origins(&mut v0, &wallet) {
+            log::warn!("usb_sign_payload: {e}");
+        }
+    }
     ffi::PsbtPayloadResult {
         is_ok: true,
         error: String::new(),
@@ -2059,7 +2067,7 @@ pub fn ledger_nonce_sign(
             if ledger_nonces::requested_by(&real, fp)? {
                 return Err("policy does not cover the requested Ledger MuSig inputs".into());
             }
-            let payload = usb_sign_payload(psbt_v2_hex, policy, false);
+            let payload = usb_sign_payload(psbt_v2_hex, policy, false, false);
             if !payload.is_ok {
                 return Err(payload.error.into());
             }

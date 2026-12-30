@@ -127,11 +127,13 @@ void DeviceSign::onBound() {
     }
     // A Coldcard needs a MuSig2 session open for a wallet with a musig() internal key,
     // even on a single-key leaf: the payload then lists that key's participants.
-    bool coldcard = host::ask(m_device.data(), &ISigner::brand)
-                        .startsWith(QStringLiteral("coldcard"), Qt::CaseInsensitive);
+    auto brand = host::ask(m_device.data(), &ISigner::brand);
+    bool coldcard = brand.startsWith(QStringLiteral("coldcard"), Qt::CaseInsensitive);
+    // A BitBox signs with one key: it is shown those of the chosen spend path alone.
+    bool bitbox = brand.startsWith(QStringLiteral("bitbox"), Qt::CaseInsensitive);
     auto psbt = m_psbt_v2_hex.toStdString();
     auto wallet = m_descriptor.toStdString();
-    auto payload = ::usb_sign_payload(rust::Str(psbt), rust::Str(wallet), coldcard);
+    auto payload = ::usb_sign_payload(rust::Str(psbt), rust::Str(wallet), coldcard, bitbox);
     if (!payload.is_ok) {
         fail(UsbError::Failed, KeysModule::toQt(payload.error));
         return;

@@ -812,7 +812,7 @@ fn qr_0x0d_is_a_musig_session_error() {
 
 /// The v0 PSBT of a `usb_sign_payload` answer.
 fn usb_payload_psbt(original: &PsbtV2) -> Psbt {
-    let payload = reckless::usb_sign_payload(&hex::encode(v2_bytes(original)), "", false);
+    let payload = reckless::usb_sign_payload(&hex::encode(v2_bytes(original)), "", false, false);
     assert!(payload.is_ok, "usb payload refused: {}", payload.error);
     let bytes = BASE64_STANDARD
         .decode(&payload.psbt_base64)
