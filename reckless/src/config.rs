@@ -114,6 +114,9 @@ pub struct Config {
     /// None for the built-in Electrum.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blockchain_backend: Option<String>,
+    /// The id of the plugin that module is of: None for the built-in Electrum.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blockchain_backend_plugin: Option<String>,
     /// When a Multikey account was created, in unix seconds: None for an account created
     /// before it was recorded, or restored from a backup, which tells a height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,6 +213,7 @@ impl Config {
             scan_start: None,
             plugin_id: default_plugin_id(),
             blockchain_backend: None,
+            blockchain_backend_plugin: None,
             birthday_time: None,
             birthday_height: None,
             path_names: Vec::new(),
@@ -464,13 +468,15 @@ impl Config {
         self.blockchain_backend.clone().unwrap_or_default()
     }
 
-    /// Set the module id of the blockchain backend, empty for Electrum.
-    pub fn set_blockchain_backend(&mut self, module_id: String) {
-        self.blockchain_backend = if module_id.is_empty() {
-            None
-        } else {
-            Some(module_id)
-        };
+    /// The id of the blockchain backend's plugin, empty for Electrum.
+    pub fn get_blockchain_backend_plugin(&self) -> String {
+        self.blockchain_backend_plugin.clone().unwrap_or_default()
+    }
+
+    /// Set the module id of the blockchain backend and its plugin's id, empty for Electrum.
+    pub fn set_blockchain_backend(&mut self, module_id: String, plugin_id: String) {
+        self.blockchain_backend = Some(module_id).filter(|id| !id.is_empty());
+        self.blockchain_backend_plugin = Some(plugin_id).filter(|id| !id.is_empty());
     }
 
     /// When the account was created, in unix seconds: 0 when unknown.
@@ -1013,13 +1019,13 @@ pub fn delete_config(account_name: String) -> bool {
     }
 }
 
-/// Saves the blockchain backend of the account `account_name`, a module id, empty for
-/// Electrum. Blocks on storage I/O.
-pub fn save_blockchain_backend(account_name: String, module_id: String) -> bool {
+/// Saves the blockchain backend of the account `account_name`, a module id and its plugin's
+/// id, empty for Electrum. Blocks on storage I/O.
+pub fn save_blockchain_backend(account_name: String, module_id: String, plugin_id: String) -> bool {
     match Config::from_file(account_name.clone())
         .map_err(|e| e.to_string())
         .and_then(|mut config| {
-            config.set_blockchain_backend(module_id);
+            config.set_blockchain_backend(module_id, plugin_id);
             config.write_file()
         }) {
         Ok(()) => true,

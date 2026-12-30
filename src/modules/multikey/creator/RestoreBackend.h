@@ -66,8 +66,9 @@ protected:
     // The picker over the backends on, the backup's selected.
     void listBackends(const QList<PluginRegistry::BlockchainBackend> &backends);
     void showNotice(const QString &text);
-    // Restores the account over `module_id`, empty for Electrum.
-    void choose(const QString &module_id);
+    // Restores the account over `backend`, as extension::RESTORE_BACKEND takes it, null for
+    // Electrum.
+    void choose(const QJsonValue &backend);
     // Shows the settings of the plugin's module, prefilled when it is the backup's.
     void openSettings(IModule *module, const QString &module_id);
     void closeSettings();

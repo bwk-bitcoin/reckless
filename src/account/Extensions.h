@@ -37,8 +37,8 @@ inline const QString ENDPOINTS_BUSY = QStringLiteral("reckless.endpointsBusy");
 // A built-in restore target's (IAccountBackend) valueEvent(), before each backupInspected():
 // the blockchain backend plugin the backed up account synced from, as {"moduleId",
 // "pluginId" (empty when unknown), "name", "endpoints": [{"id", "url", "verifyCertificate"}]},
-// null for Electrum. value(), payload a module id, empty for Electrum: the backend the next
-// restore() saves for the account.
+// null for Electrum. value(), payload {"moduleId", "pluginId"}, null for Electrum: the
+// backend the next restore() saves for the account.
 inline const QString RESTORE_BACKEND = QStringLiteral("reckless.restoreBackend");
 
 // A built-in restore target's (IAccountBackend) valueEvent(), before restored(): the account

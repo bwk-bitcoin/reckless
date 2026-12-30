@@ -87,6 +87,7 @@ void MusigAccountController::onAccountLoaded() {
     auto error = installLoadedConfig();
     if (hasAccountMetadata()) {
         m_blockchain_backend = toQString(accountConfig().get_blockchain_backend());
+        m_backend_plugin = toQString(accountConfig().get_blockchain_backend_plugin());
     }
     m_account = std::move(*m_loading_account);
     m_loading_account = nullptr;
@@ -401,18 +402,22 @@ void MusigAccountController::chooseBlockchainBackend(const QString &module_id) {
         return;
     }
     m_backend_saving = true;
+    auto pluginId = pluginOf(module_id);
     auto saved = std::make_shared<bool>(false);
     enqueueStorage(
-        [account = m_services->account().toStdString(), id = module_id.toStdString(), saved] {
-            *saved = ::save_blockchain_backend(rust::String(account), rust::String(id));
+        [account = m_services->account().toStdString(), id = module_id.toStdString(),
+         plugin = pluginId.toStdString(), saved] {
+            *saved = ::save_blockchain_backend(rust::String(account), rust::String(id),
+                                               rust::String(plugin));
         },
-        [this, module_id, saved] {
+        [this, module_id, pluginId, saved] {
             m_backend_saving = false;
             if (!*saved) {
                 emit blockchainBackendFailed(TR("musig-backend-save-failed"));
                 return;
             }
             m_blockchain_backend = module_id;
+            m_backend_plugin = pluginId;
             reassemble();
             followBlockchainBackend();
         });
@@ -457,16 +462,26 @@ auto MusigAccountController::blockchainBackendName() const -> QString {
             return backend.name;
         }
     }
-    return m_blockchain_backend;
+    return m_backend_plugin.isEmpty() ? m_blockchain_backend
+                                      : registry->pluginName(m_backend_plugin);
 }
 
+// An account saved before the plugin's id was finds it while the plugin is on.
 auto MusigAccountController::blockchainBackendPlugin() const -> QString {
+    return m_backend_plugin.isEmpty() ? pluginOf(m_blockchain_backend) : m_backend_plugin;
+}
+
+auto MusigAccountController::pluginOf(const QString &module_id) -> QString {
     auto *registry = AppController::get()->pluginRegistry();
-    auto *backend = backendModule();
-    if (registry == nullptr || backend == nullptr) {
+    if (registry == nullptr) {
         return {};
     }
-    return registry->caller(backend).value_or(plugin::Caller{}).pluginId;
+    for (const auto &backend : registry->blockchainBackends()) {
+        if (backend.moduleId == module_id) {
+            return backend.pluginId;
+        }
+    }
+    return {};
 }
 
 auto MusigAccountController::services() const -> account::ServiceContext * {

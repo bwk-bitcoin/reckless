@@ -534,6 +534,7 @@ auto PluginRegistry::blockchainBackends() const -> QList<BlockchainBackend> {
         }
         backends.append({.module = module,
                          .moduleId = ownerIt->module_id,
+                         .pluginId = ownerIt->plugin_id,
                          .name = pluginName(ownerIt->plugin_id)});
     }
     return backends;

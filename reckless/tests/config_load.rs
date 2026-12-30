@@ -255,19 +255,26 @@ fn blockchain_backend_round_trips_through_the_multikey_config() {
     );
 
     assert!(
-        save_blockchain_backend(account_name.to_string(), "bitcoind".to_string()),
+        save_blockchain_backend(
+            account_name.to_string(),
+            "bitcoind.backend".to_string(),
+            "bitcoind".to_string()
+        ),
         "the backend choice saves"
     );
     let chosen = config_from_file(account_name.to_string());
     assert!(chosen.is_ok(), "the config loads: {}", chosen.get_error());
     assert_eq!(
-        chosen.get_blockchain_backend(),
-        "bitcoind",
-        "the chosen module id reads back"
+        (
+            chosen.get_blockchain_backend(),
+            chosen.get_blockchain_backend_plugin()
+        ),
+        ("bitcoind.backend".to_string(), "bitcoind".to_string()),
+        "the chosen module id and its plugin's id read back"
     );
     assert_eq!(
         stored_entry(&chosen, "blockchain_backend"),
-        Some(serde_json::Value::from("bitcoind")),
+        Some(serde_json::Value::from("bitcoind.backend")),
         "the module id is stored as blockchain_backend"
     );
     assert_eq!(
@@ -277,13 +284,16 @@ fn blockchain_backend_round_trips_through_the_multikey_config() {
     );
 
     assert!(
-        save_blockchain_backend(account_name.to_string(), String::new()),
+        save_blockchain_backend(account_name.to_string(), String::new(), String::new()),
         "Electrum saves back"
     );
     let electrum = config_from_file(account_name.to_string());
     assert_eq!(
-        electrum.get_blockchain_backend(),
-        "",
+        (
+            electrum.get_blockchain_backend(),
+            electrum.get_blockchain_backend_plugin()
+        ),
+        (String::new(), String::new()),
         "an empty module id reads back as Electrum"
     );
     assert_eq!(
@@ -298,7 +308,11 @@ fn blockchain_backend_of_a_missing_account_does_not_save() {
     shared_datadir();
 
     assert!(
-        !save_blockchain_backend("no_such_account".to_string(), "bitcoind".to_string()),
+        !save_blockchain_backend(
+            "no_such_account".to_string(),
+            "bitcoind.backend".to_string(),
+            "bitcoind".to_string()
+        ),
         "a missing account saves no backend"
     );
 }
@@ -380,7 +394,11 @@ fn a_multikey_config_without_a_birthday_loads_with_none() {
     );
     assert_eq!(saved.get_birthday_time(), 0, "it reads as no birthday");
     assert!(
-        save_blockchain_backend(account_name.to_string(), "bitcoind".to_string()),
+        save_blockchain_backend(
+            account_name.to_string(),
+            "bitcoind.backend".to_string(),
+            "bitcoind".to_string()
+        ),
         "the backend choice saves"
     );
     let rewritten = config_from_file(account_name.to_string());
@@ -430,7 +448,11 @@ fn a_multikey_birthday_height_round_trips_through_the_config() {
         "the birthday height is stored as birthday_height and reads back"
     );
     assert!(
-        save_blockchain_backend(account_name.to_string(), "bitcoind".to_string()),
+        save_blockchain_backend(
+            account_name.to_string(),
+            "bitcoind.backend".to_string(),
+            "bitcoind".to_string()
+        ),
         "the backend choice saves"
     );
     assert_eq!(

@@ -87,7 +87,7 @@ void RestoreBackend::onBackupInspected([[maybe_unused]] backend::RequestId reque
 
 void RestoreBackend::showBackend() {
     closeSettings();
-    choose(QString());
+    choose(QJsonValue());
     showNotice(QString());
     m_title->setVisible(false);
     m_picker->setVisible(false);
@@ -107,7 +107,7 @@ void RestoreBackend::showBackend() {
         listBackends(backends);
         return;
     }
-    // A backup made while its plugin was off names no plugin.
+    // An older backup may name no plugin.
     auto isInstalled =
         pluginId.isEmpty() || (registry != nullptr && registry->isPluginInstalled(pluginId));
     showNotice(isInstalled ? TR("musig-restore-backend-off").arg(name)
@@ -132,22 +132,24 @@ void RestoreBackend::showNotice(const QString &text) {
     m_notice->setVisible(!text.isEmpty());
 }
 
-void RestoreBackend::choose(const QString &module_id) {
+void RestoreBackend::choose(const QJsonValue &backend) {
     if (m_target != nullptr) {
-        m_target->value(account::nextRequestId(), account::extension::RESTORE_BACKEND, module_id);
+        m_target->value(account::nextRequestId(), account::extension::RESTORE_BACKEND, backend);
     }
 }
 
 void RestoreBackend::onBackendPicked(int index) {
     closeSettings();
     auto moduleId = m_picker->itemData(index).toString();
-    choose(moduleId);
+    choose(QJsonValue());
     auto *registry = AppController::get()->pluginRegistry();
     if (moduleId.isEmpty() || registry == nullptr) {
         return;
     }
     for (const auto &backend : registry->blockchainBackends()) {
         if (backend.moduleId == moduleId) {
+            choose(QJsonObject{{QStringLiteral("moduleId"), moduleId},
+                               {QStringLiteral("pluginId"), backend.pluginId}});
             openSettings(backend.module, moduleId);
             return;
         }

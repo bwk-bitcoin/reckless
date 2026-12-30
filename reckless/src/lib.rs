@@ -677,9 +677,8 @@ mod ffi {
     pub struct BackupBackend {
         /// The module id the account saves as its backend, empty for the built-in Electrum.
         pub module_id: String,
-        /// Empty when the plugin was not on as the backup was made.
         pub plugin_id: String,
-        /// What the user is shown, the module id when the plugin was not on.
+        /// What the user is shown, the plugin id when the plugin was not installed.
         pub name: String,
         /// The endpoints the plugin declares fit for a backup.
         pub endpoints: Vec<BackupEndpoint>,
@@ -2532,10 +2531,14 @@ mod ffi {
         /// Load config from file.
         fn config_from_file(account_name: String) -> Box<Config>;
 
-        /// Saves the blockchain backend of a Multikey account, a module id, empty for
-        /// Electrum. False, logged, when the config cannot be read or written. Blocks on
-        /// I/O.
-        fn save_blockchain_backend(account_name: String, module_id: String) -> bool;
+        /// Saves the blockchain backend of a Multikey account, a module id and its plugin's
+        /// id, empty for Electrum. False, logged, when the config cannot be read or
+        /// written. Blocks on I/O.
+        fn save_blockchain_backend(
+            account_name: String,
+            module_id: String,
+            plugin_id: String,
+        ) -> bool;
 
         /// List all existing configs.
         fn list_configs() -> Vec<String>;
@@ -2622,6 +2625,9 @@ mod ffi {
 
         /// The module id of the blockchain backend, empty for Electrum.
         fn get_blockchain_backend(self: &Config) -> String;
+
+        /// The id of the blockchain backend's plugin, empty for Electrum.
+        fn get_blockchain_backend_plugin(self: &Config) -> String;
 
         /// When a Multikey account was created, in unix seconds: 0 when unknown.
         fn get_birthday_time(self: &Config) -> u64;

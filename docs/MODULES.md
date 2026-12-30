@@ -1633,7 +1633,7 @@ Blockchain backend picker above its policy: Electrum, then each such module by i
 name, listed again when a plugin is enabled or disabled.
 
 - The choice is saved in the account's config as `blockchain_backend`, the module's `meta()`
-  id; absent means Electrum.
+  id, and `blockchain_backend_plugin`, its plugin's id; absent means Electrum.
 - With a plugin chosen, the settings come from that module too, so Settings shows its
   endpoints and no Electrum server: a module that supplies no settings shows none. The
   account, transaction and labels services still come from Multikey; the
@@ -1807,7 +1807,7 @@ payments. The document holds:
 | Height synced to         | `last_height` of the first account: the SP scan's, or the blockchain backend plugin's tip; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
-| Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`; `plugin_id` is empty when the plugin was off |
+| Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
 and leave out, as `BackupInfo` says:
 

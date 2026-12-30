@@ -94,9 +94,9 @@ public:
     // The chosen blockchain backend plugin's service once assembled, null for Electrum or a
     // missing plugin.
     [[nodiscard]] auto blockchainBackendService() const -> backend::IBlockchain *;
-    // The name of the chosen backend's plugin, its module id when it is not installed.
+    // The name of the chosen backend's plugin, its id when it is not installed.
     [[nodiscard]] auto blockchainBackendName() const -> QString;
-    // The id of the chosen backend's plugin, empty for Electrum or a missing plugin.
+    // The id of the chosen backend's plugin, on or not, empty for Electrum.
     [[nodiscard]] auto blockchainBackendPlugin() const -> QString;
     [[nodiscard]] auto services() const -> account::ServiceContext *;
     auto module() -> IModule * override;
@@ -290,6 +290,8 @@ protected:
     // The module supplying the chosen blockchain backend, null for Electrum or when none
     // does.
     [[nodiscard]] auto backendModule() const -> IModule *;
+    // The id of the plugin on whose module is `module_id`, empty when none is.
+    [[nodiscard]] static auto pluginOf(const QString &module_id) -> QString;
     // The account's descriptor for the backend to watch, checksummed, with the time it was
     // created at when it records one. Unset when the descriptor does not parse.
     [[nodiscard]] auto accountWatch() const -> std::optional<backend::AccountWatch>;
@@ -366,6 +368,8 @@ private:
     bool m_endpoint_connect = false;
     // The saved blockchain backend, a module id, empty for Electrum.
     QString m_blockchain_backend;
+    // The id of its plugin, saved with it.
+    QString m_backend_plugin;
     // The module the assembled blockchain comes from, null for Electrum or a missing one.
     QPointer<IModule> m_chain_module;
     bool m_backend_saving = false;

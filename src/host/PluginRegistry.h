@@ -50,6 +50,7 @@ public:
         IModule *module = nullptr;
         // Its meta() id.
         QString moduleId;
+        QString pluginId;
         // Its plugin's name.
         QString name;
     };

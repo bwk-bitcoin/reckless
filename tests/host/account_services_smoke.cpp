@@ -913,7 +913,8 @@ void captureSettings(MainWindow &window, MusigAccountWidget *widget, const QStri
 auto openChainAccount(MainWindow &window, account::AccountModule *module, const QString &name,
                       MusigAccountWidget *opened) -> MusigAccountWidget * {
     require(::save_blockchain_backend(rust::String(name.toStdString()),
-                                      rust::String(CHAIN_MODULE.toStdString())),
+                                      rust::String(CHAIN_MODULE.toStdString()),
+                                      rust::String(CHAIN.toStdString())),
             "the account chooses the chain plugin");
     module->startInstance(name);
     MusigAccountWidget *widget = nullptr;
@@ -1543,7 +1544,8 @@ void chainSpendSmoke() {
                                rust::String("127.0.0.1:1"), 0, rust::String("musig"));
     require(config->save().empty(), "the Multikey account saves");
     require(::save_blockchain_backend(rust::String(MULTIKEY.toStdString()),
-                                      rust::String(CHAIN_MODULE.toStdString())),
+                                      rust::String(CHAIN_MODULE.toStdString()),
+                                      rust::String(CHAIN.toStdString())),
             "the account chooses the chain plugin as its blockchain backend");
     MainWindow window;
     controller->start(&window);
@@ -1668,7 +1670,8 @@ void blockchainBackendSmoke() {
                                rust::String(""), 0, rust::String("musig"));
     require(config->save().empty(), "the Multikey account saves");
     require(::save_blockchain_backend(rust::String(MULTIKEY.toStdString()),
-                                      rust::String(CHAIN_MODULE.toStdString())),
+                                      rust::String(CHAIN_MODULE.toStdString()),
+                                      rust::String(CHAIN.toStdString())),
             "the account chooses the chain plugin as its blockchain backend");
     MainWindow window;
     controller->start(&window);
@@ -1742,6 +1745,10 @@ void blockchainBackendSmoke() {
         },
         "the chain plugin stops");
     requireMissingBackend(widget, "the chosen backend disabled, Settings names it again");
+    auto offBackup = backedUp(widget).backend;
+    require(std::string(offBackup.module_id) == CHAIN_MODULE.toStdString() &&
+                std::string(offBackup.plugin_id) == CHAIN.toStdString(),
+            "a backup made with the plugin off names it still");
     restoresOnElectrum(CHAIN_MODULE, CHAIN,
                        TR("musig-restore-backend-off").arg(QStringLiteral("Bitcoin Core")));
     restoresOnElectrum(QStringLiteral("absent.backend"), QStringLiteral("absent"),
