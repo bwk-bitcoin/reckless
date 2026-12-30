@@ -8,14 +8,7 @@ import sys
 from pathlib import Path
 
 
-CATALOGS = [
-    ("reckless_en.lang", "reckless_en.ts", "en_US", "en"),
-    ("reckless_fr.lang", "reckless_fr.ts", "fr", "en"),
-    ("reckless_it.lang", "reckless_it.ts", "it", "en"),
-    ("reckless_de.lang", "reckless_de.ts", "de", "en"),
-    ("reckless_pt.lang", "reckless_pt.ts", "pt", "en"),
-    ("reckless_es.lang", "reckless_es.ts", "es", "en"),
-]
+SOURCE_LANGUAGE = "en"
 
 
 def main() -> int:
@@ -39,19 +32,20 @@ def main() -> int:
         str(lang_dir),
     ], check=True)
 
-    for lang_file, ts_file, language, source_language in CATALOGS:
+    for lang_path in sorted(lang_dir.glob("reckless_*.lang")):
+        locale = lang_path.stem.removeprefix("reckless_")
         cmd = [
             sys.executable,
             str(script_path),
             "to-ts",
             "--lang-file",
-            str(lang_dir / lang_file),
+            str(lang_path),
             "--ts-file",
-            str(out_dir / ts_file),
+            str(out_dir / f"{lang_path.stem}.ts"),
             "--language",
-            language,
+            "en_US" if locale == SOURCE_LANGUAGE else locale,
             "--source-language",
-            source_language,
+            SOURCE_LANGUAGE,
         ]
         subprocess.run(cmd, check=True)
 

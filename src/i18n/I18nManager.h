@@ -1,12 +1,20 @@
 #pragma once
 
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QString>
 #include <QTranslator>
 
 class QApplication;
 
 namespace i18n {
+
+// A language of the app, under its own name.
+struct Language {
+    QString locale;
+    QString autonym;
+};
 
 class I18nManager : public QObject {
     Q_OBJECT
@@ -16,6 +24,8 @@ public:
 
     void init(QApplication *app);
     [[nodiscard]] auto selectedLocale() const -> QString;
+    // Every language the app can show: English first, then by name.
+    [[nodiscard]] auto languages() const -> QList<Language>;
     [[nodiscard]] auto applyLocale(const QString &locale, bool persist = true) -> bool;
     auto registerPluginTranslations(const QString &plugin_id, const QString &dir) -> bool;
     // A plugin's catalogs held in memory, by file name (reckless_en.lang): an external
@@ -34,6 +44,7 @@ private:
     QTranslator *m_base_translator = nullptr;
     QTranslator *m_translator = nullptr;
     QString m_current_locale;
+    QList<Language> m_builtin_languages;
     bool m_base_translator_installed = false;
     bool m_translator_installed = false;
 

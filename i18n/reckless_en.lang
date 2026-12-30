@@ -2,6 +2,7 @@
 # Format: id => "Text"
 # Use \n for line breaks
 
+language-name => "English"
 musig-menu-psbt => "PSBT"
 psbt-transaction => "Transaction"
 psbt-status => "Status"

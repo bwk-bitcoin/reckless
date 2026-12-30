@@ -6,6 +6,8 @@ import argparse
 import re
 from pathlib import Path
 
+from sync_lang import UNTRANSLATED, escape_text, sync_all
+
 
 ID_RE = re.compile(r"^[a-z0-9\-]+$")
 ENTRY_RE = re.compile(r'^(?P<id>[a-z0-9\-]+)\s*=>')
@@ -25,10 +27,6 @@ def append_if_missing(file_path: Path, entry_lines: list[str], msg_id: str) -> N
         lines.append("")
     lines.extend(entry_lines)
     file_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def escape_text(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
 def format_single(msg_id: str, english_text: str) -> list[str]:
@@ -74,12 +72,13 @@ def main() -> int:
             continue
         append_if_missing(
             locale_file,
-            format_pair(args.msg_id, args.english_text, "NONE"),
+            format_pair(args.msg_id, args.english_text, UNTRANSLATED),
             args.msg_id,
         )
 
+    sync_all(lang_dir, check=False)
+
     print(f"Added id '{args.msg_id}' to {en_file.name} and locale placeholders")
-    print("Run: python3 scripts/i18n/sync_lang.py --lang-dir i18n")
     print("Run: just build-local")
     return 0
 

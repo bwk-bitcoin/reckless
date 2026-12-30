@@ -65,18 +65,6 @@ const char *const K_SECTION_ID = "sectionId";
 const QString LIGHT = QStringLiteral("light");
 const QString DARK = QStringLiteral("dark");
 
-struct LanguageOption {
-    const char *label;
-    const char *code;
-};
-
-// Each language under its own name.
-constexpr LanguageOption LANGUAGES[] = {
-    {.label = "English", .code = "en"},   {.label = "Français", .code = "fr"},
-    {.label = "Italiano", .code = "it"},  {.label = "Deutsch", .code = "de"},
-    {.label = "Português", .code = "pt"}, {.label = "Español", .code = "es"},
-};
-
 auto foldable(const QString &label) -> catalog::Section * {
     auto *section = new catalog::Section(label);
     section->header()->setFoldable(true);
@@ -160,9 +148,8 @@ void AppSettings::initMain() {
 
     m_language_picker = new catalog::ComboBox;
     m_language_picker->setFixedWidth(metric::SETTINGS_PICKER_WIDTH);
-    for (const auto &language : LANGUAGES) {
-        m_language_picker->addItem(QString::fromUtf8(language.label),
-                                   QString::fromLatin1(language.code));
+    for (const auto &language : i18n::I18nManager::get()->languages()) {
+        m_language_picker->addItem(language.autonym, language.locale);
     }
     int localeIndex = m_language_picker->findData(i18n::I18nManager::get()->selectedLocale());
     if (localeIndex < 0) {

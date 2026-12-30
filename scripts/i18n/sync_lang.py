@@ -11,6 +11,10 @@ INLINE_RE = re.compile(r'^(?P<id>[a-z0-9\-]+)\s*=>\s*(?P<rest>.+)$')
 BLOCK_START_RE = re.compile(r'^(?P<id>[a-z0-9\-]+)\s*$')
 BLOCK_VALUE_RE = re.compile(r'^=>\s*"(?P<text>(?:\\.|[^"\\])*)"\s*(?P<end>;;)?\s*$')
 QUOTED_RE = re.compile(r'"((?:\\.|[^"\\])*)"')
+# A translation still to write: the entry falls back to English.
+UNTRANSLATED = "NONE"
+# The entry holding a catalog's language, named in that language.
+LANGUAGE_NAME_ID = "language-name"
 
 
 def escape_text(value: str) -> str:
@@ -133,7 +137,7 @@ def sync_all(lang_dir: Path, check: bool) -> bool:
         existing = parse_lang(lang_path)
         merged: dict[str, tuple[str, str]] = {}
         for msg_id, en_text in en_map.items():
-            localized = existing.get(msg_id, (en_text, en_text))[1]
+            localized = existing.get(msg_id, (en_text, UNTRANSLATED))[1]
             merged[msg_id] = (en_text, localized)
         rendered = render_lang(merged)
         current = lang_path.read_text(encoding="utf-8")

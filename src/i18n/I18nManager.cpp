@@ -2,14 +2,18 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
-#include <QLocale>
 #include <QLoggingCategory>
 #include <QTextStream>
+#include <algorithm>
 #include <reckless.h>
 
 namespace i18n {
 
 namespace {
+const QString ENGLISH = QStringLiteral("en");
+// The catalog entry holding the language's own name.
+const char *const K_LANGUAGE_NAME = "language-name";
+
 auto unescapeText(const QString &value) -> QString {
     QString out;
     out.reserve(value.size());
@@ -172,6 +176,7 @@ private:
     QHash<QString, QString> m_messages;
 };
 
+// The locale, its language, then English.
 auto resolveCandidateLocales(const QString &locale) -> QStringList {
     QStringList candidates;
     auto normalized = locale.trimmed();
@@ -185,18 +190,33 @@ auto resolveCandidateLocales(const QString &locale) -> QStringList {
         }
     }
 
-    auto systemLocale = QLocale::system().name();
-    if (!systemLocale.isEmpty()) {
-        candidates << systemLocale;
-        int sep = systemLocale.indexOf('_');
-        if (sep > 0) {
-            candidates << systemLocale.left(sep);
-        }
-    }
-
-    candidates << "en";
+    candidates << ENGLISH;
     candidates.removeDuplicates();
     return candidates;
+}
+
+auto languageLess(const Language &a, const Language &b) -> bool {
+    if ((a.locale == ENGLISH) != (b.locale == ENGLISH)) {
+        return a.locale == ENGLISH;
+    }
+    return QString::localeAwareCompare(a.autonym, b.autonym) < 0;
+}
+
+// The catalogs embedded in the app, one per language.
+auto builtinLanguages() -> QList<Language> {
+    QList<Language> languages;
+    const QDir dir(QStringLiteral(":/i18n"));
+    for (const auto &file : dir.entryInfoList({QStringLiteral("reckless_*.lang")}, QDir::Files)) {
+        const QString locale = file.completeBaseName().section('_', 1);
+        CatalogTranslator catalog;
+        QString autonym;
+        if (catalog.loadLangResource(file.filePath())) {
+            autonym = catalog.translate(nullptr, K_LANGUAGE_NAME, nullptr, -1);
+        }
+        languages.append({.locale = locale, .autonym = autonym.isEmpty() ? locale : autonym});
+    }
+    std::sort(languages.begin(), languages.end(), languageLess);
+    return languages;
 }
 } // namespace
 
@@ -213,6 +233,7 @@ void I18nManager::init(QApplication *app) {
     m_app = app;
     m_base_translator = new CatalogTranslator();
     m_translator = new CatalogTranslator();
+    m_builtin_languages = builtinLanguages();
 
     QString startupLocale = QString::fromStdString(std::string(app_language()));
     if (startupLocale.isEmpty()) {
@@ -224,6 +245,10 @@ void I18nManager::init(QApplication *app) {
 
 auto I18nManager::selectedLocale() const -> QString {
     return m_current_locale;
+}
+
+auto I18nManager::languages() const -> QList<Language> {
+    return m_builtin_languages;
 }
 
 auto I18nManager::applyLocale(const QString &locale, bool persist) -> bool {

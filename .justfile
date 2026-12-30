@@ -128,13 +128,13 @@ clean:
     rm -rf lib/include
 
 # Add i18n language boilerplate (locale + autonym)
-i18n-add locale name:
-    python3 scripts/i18n/add_lang.py {{locale}} {{name}}
+add-lang locale autonym:
+    python3 scripts/i18n/add_lang.py {{quote(locale)}} {{quote(autonym)}}
 
 # Add new i18n id + NONE placeholders for locales
-i18n-id id text:
-    python3 scripts/i18n/add_entry.py {{id}} {{text}}
+add-i18n id text:
+    python3 scripts/i18n/add_entry.py {{quote(id)}} {{quote(text)}}
 
 # List pending untranslated locale entries (NONE)
 i18n-pending:
-    rg '=> "NONE"$' i18n/reckless_*.lang
+    rg -B2 '=> "NONE"(;;)?$' i18n/ || echo "No untranslated entry"
