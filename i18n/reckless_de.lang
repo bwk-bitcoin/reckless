@@ -158,10 +158,10 @@ backup-warning-saved-psbts
 => "Gespeicherte PSBTs und Signiersitzungen sind nicht in der Sicherung: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Unbestätigt"
-btn-add-a-key => "+ Add a Key" => "+ Schlüssel hinzufügen"
+btn-add-a-key => "+ Add a Key" => "+ Schlüssel"
 btn-add-a-label => "Add a Label" => "Bezeichnung hinzufügen"
 btn-add-key => "Add Key" => "Schlüssel hinzufügen"
-btn-add-payment => "+ Add Payment" => "+ Zahlung hinzufügen"
+btn-add-payment => "+ Add Payment" => "+ Neue Zahlung"
 btn-add-route => "Add Route" => "Route hinzufügen"
 btn-add-this-route => "Add This Route" => "Diese Route hinzufügen"
 btn-all-settings => "All Settings" => "Alle Einstellungen"

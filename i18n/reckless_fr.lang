@@ -160,10 +160,10 @@ backup-warning-saved-psbts
 => "Les PSBT enregistrés et les sessions de signature ne sont pas dans la sauvegarde : une transaction en cours de signature est à préparer à nouveau.";;
 balance-title => "Balance" => "Solde"
 balance-unconfirmed => "Unconfirmed" => "Non confirmé"
-btn-add-a-key => "+ Add a Key" => "+ Ajouter une clé"
+btn-add-a-key => "+ Add a Key" => "+ Nouvelle clé"
 btn-add-a-label => "Add a Label" => "Ajouter un libellé"
 btn-add-key => "Add Key" => "Ajouter la clé"
-btn-add-payment => "+ Add Payment" => "+ Ajouter un paiement"
+btn-add-payment => "+ Add Payment" => "+ Nouveau paiement"
 btn-add-route => "Add Route" => "Ajouter une route"
 btn-add-this-route => "Add This Route" => "Ajouter cette route"
 btn-all-settings => "All Settings" => "Tous les paramètres"

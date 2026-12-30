@@ -148,10 +148,10 @@ backup-warning-saved-psbts
 => "Os PSBTs salvos e as sessões de assinatura não estão no backup: uma transação em processo de assinatura é preparada novamente.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Não confirmado"
-btn-add-a-key => "+ Add a Key" => "+ Adicionar uma chave"
+btn-add-a-key => "+ Add a Key" => "+ Nova chave"
 btn-add-a-label => "Add a Label" => "Adicionar um rótulo"
 btn-add-key => "Add Key" => "Adicionar chave"
-btn-add-payment => "+ Add Payment" => "+ Adicionar pagamento"
+btn-add-payment => "+ Add Payment" => "+ Novo pagamento"
 btn-add-route => "Add Route" => "Adicionar rota"
 btn-add-this-route => "Add This Route" => "Adicionar esta rota"
 btn-all-settings => "All Settings" => "Todas as configurações"
