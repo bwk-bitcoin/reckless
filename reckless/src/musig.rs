@@ -42,9 +42,9 @@ use crate::{
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
     ffi::{
-        AccountBackup, AddressVerifyInfo, BroadcastRecord, BroadcastReport, ChainChange,
-        ChainReceive, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
-        LabelSnapshot, MusigAttemptSnapshot, MusigCosignerStatus, MusigDescriptorResult,
+        AccountBackup, AddressVerifyInfo, BackupBackend, BroadcastRecord, BroadcastReport,
+        ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
+        LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCosignerStatus, MusigDescriptorResult,
         MusigElectrumUrlResult, MusigFinalizeResult, MusigReceiveAddress, MusigRound,
         MusigRoundStatus, MusigSpendLeaf, MusigSpendLeaves, Network, Output, ReceiveAddress,
         ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
@@ -2236,13 +2236,17 @@ impl MusigAccount {
     }
 
     pub fn backup(&self) -> AccountBackup {
-        account_backup::backup_result(self.encrypted_backup())
+        self.backup_with_backend(BackupBackend::default())
+    }
+
+    pub fn backup_with_backend(&self, backend: BackupBackend) -> AccountBackup {
+        account_backup::backup_result(self.encrypted_backup(&backend))
     }
 
     /// The config, the indexes the account handed out and every label, RAM edits
     /// included. The saved PSBTs stay out: restoring them could not bring back the
     /// nonces their signers already used.
-    fn encrypted_backup(&self) -> Result<(Vec<u8>, Vec<String>), String> {
+    fn encrypted_backup(&self, backend: &BackupBackend) -> Result<(Vec<u8>, Vec<String>), String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let labels = self.labels();
         if !labels.is_ok {
@@ -2252,6 +2256,7 @@ impl MusigAccount {
         let last_height = self.chain_view().ok().flatten().and_then(|view| view.tip());
         account_backup::backup(
             &inner.config,
+            backend,
             None,
             last_height,
             vec![account_backup::scanner_tip(inner.account.scanner())],

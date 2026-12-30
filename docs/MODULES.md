@@ -1523,8 +1523,12 @@ account's `account::ServiceContext`, which the account controller owns:
 | `IBlockchain`      | `reckless.transactionExtras`       | txid           | `{version, lockTime, chainTip?, scripts}` of a fetched transaction, `scripts` by output index for outputs paying no address |
 | `IBackendSettings` | `reckless.endpointCapabilities`    | endpoint id    | the BlindBit server's `{tweaksOnly, tweaksFullBasic, tweaksFullWithDustFilter, tweaksCutThroughWithDustFilter}` |
 | `IBackendSettings` | `reckless.endpointsBusy`           | none           | whether an endpoint operation runs; also sent as a `valueEvent()` of that name when it changes |
-| `IBackendSettings` | `reckless.endpointPresentation`    | none           | per endpoint id: `{label, placeholder, connect, disconnect}` texts in the current language, `transport` (SSL and certificate toggles), `capabilities` (`reckless.endpointCapabilities` under its row) |
+| `IBackendSettings` | `reckless.endpointPresentation`    | none           | per endpoint id: `{label, placeholder, connect, disconnect}` texts in the current language, `transport` (SSL and certificate toggles), `capabilities` (`reckless.endpointCapabilities` under its row), `backup` (its URL holds no secret: an account's backup keeps it) |
 | `IAccountBackend`  | `reckless.addressKindTitles`       | none           | per address kind id: the title of its list of addresses awaiting payment, in the current language |
+| `IAccountBackend`, a restore target | `reckless.restoreBackend` | module id | none: the blockchain backend the next `restore()` saves, empty for Electrum; also sent as a `valueEvent()` of that name before `backupInspected()`, with the backup's backend `{moduleId, pluginId, name, endpoints}`, null for Electrum |
+
+A restore target also sends `reckless.restoredAccount` as a `valueEvent()` before
+`restored()`: `{account, backendSaved}`.
 
 `finalize()` returns no reason: a built-in provider whose `finalize()` builds nothing logs why
 and reports it as `error()` with request id 0, during the call. The kinds' names are
@@ -1803,6 +1807,7 @@ payments. The document holds:
 | Height synced to         | `last_height` of the first account: the SP scan's, or the blockchain backend plugin's tip; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
+| Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`; `plugin_id` is empty when the plugin was off |
 
 and leave out, as `BackupInfo` says:
 
@@ -1811,6 +1816,20 @@ and leave out, as `BackupInfo` says:
 - coins and history: the restored account finds them again by scanning;
 - a Multikey account's saved PSBTs and signing sessions (`warnings`): restoring them could
   bring back a signing round whose nonces a signer already used.
+
+A backend's endpoint is written only when its plugin declares it fit for a backup (`backup` in
+its `reckless.endpointPresentation` answer) and its URL is an absolute path or holds neither
+`@` nor `?`, where credentials go: nothing else of the plugin's settings is. In
+`proprietary.silent`, an entry missing, malformed or unknown is ignored.
+
+A restore never waits for the blockchain backend (`musig::RestoreBackend`, under the review):
+
+- its plugin on: a picker selects it, Electrum beside it, over the plugin's own settings,
+  prefilled from the backup and tested. Once the account is restored, the settings that
+  differ from the plugin's are saved in it when they passed their test; otherwise they are
+  not and a notice says so;
+- its plugin off, or not installed: the account is restored on Electrum, and a notice says to
+  turn on or install the plugin, then to pick it in the account's Settings.
 
 A restore reads, from the file's contents and in this order: BIP138(BIP139),
 BIP138(descriptor), a plain BIP139 document, a plain descriptor, and restores what each

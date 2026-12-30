@@ -257,9 +257,13 @@ public:
         emit error(request_id, noAccount(operation));
     }
 
-    void value(backend::RequestId request_id, QString operation,
-               [[maybe_unused]] QJsonValue payload) override {
-        emit error(request_id, noAccount(operation));
+    void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
+        if (operation != extension::RESTORE_BACKEND) {
+            emit error(request_id, noAccount(operation));
+            return;
+        }
+        m_blockchain_backend = payload.toString();
+        emit valueResult(request_id, {});
     }
 
     // No account yet: empty identity, no address.
@@ -325,13 +329,20 @@ public:
             return;
         }
         auto restored = std::make_shared<BackupRestore>();
-        auto *worker = QThread::create([restored, plugin = m_plugin_id.toStdString(), backup, xpubs,
-                                        mnemonic, name, network = *rustNetwork] {
+        auto backendSaved = std::make_shared<bool>(true);
+        auto *worker = QThread::create([restored, backendSaved, plugin = m_plugin_id.toStdString(),
+                                        backup, xpubs, mnemonic, name, network = *rustNetwork,
+                                        chain = m_blockchain_backend.toStdString()] {
             *restored = ::restore_account_backup(
                 rust::Str(plugin), services::toSlice(backup), services::toRustStrings(xpubs),
                 services::toRustString(mnemonic), rust::String(name.toStdString()), network);
+            // The account restored stays, on Electrum, when its backend is not saved.
+            if (restored->is_ok && !chain.empty()) {
+                *backendSaved = ::save_blockchain_backend(restored->account, rust::String(chain));
+            }
         });
-        m_restores.insert(worker, {.request = request_id, .restored = restored});
+        m_restores.insert(
+            worker, {.request = request_id, .restored = restored, .backendSaved = backendSaved});
         start(worker, &RestoreService::onRestored);
     }
 
@@ -356,6 +367,7 @@ public slots:
             emit error(inspection.request, TR("backup-other-kind"));
             return;
         }
+        emit valueEvent(extension::RESTORE_BACKEND, services::toRestoreBackend(contents.backend));
         emit backupInspected(inspection.request, services::toBackupInfo(contents));
     }
 
@@ -369,6 +381,11 @@ public slots:
             emit error(restore.request, services::backupError(restored.failure, restored.error));
             return;
         }
+        emit valueEvent(extension::RESTORED_ACCOUNT,
+                        QJsonObject{
+                            {QStringLiteral("account"), services::toQString(restored.account)},
+                            {QStringLiteral("backendSaved"), *restore.backendSaved},
+                        });
         emit this->restored(restore.request);
     }
 
@@ -392,9 +409,12 @@ private:
     struct Restore {
         backend::RequestId request = 0;
         std::shared_ptr<BackupRestore> restored;
+        std::shared_ptr<bool> backendSaved;
     };
 
     QString m_plugin_id;
+    // The module id of the blockchain backend the next restore saves, empty for Electrum.
+    QString m_blockchain_backend;
     QHash<QThread *, Inspection> m_inspections;
     QHash<QThread *, Restore> m_restores;
 };

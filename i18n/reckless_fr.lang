@@ -1308,6 +1308,24 @@ musig-rescan-placeholder => "Block height" => "Hauteur de bloc"
 musig-rescan-started
 => "The blockchain backend scans again from block %1."
 => "La source de blockchain scanne à nouveau depuis le bloc %1.";;
+musig-restore-backend-not-installed
+=> "This account used %1 (plugin %2). Install it, then pick it in the account's Settings."
+=> "Ce compte utilisait %1 (plugin %2). Installez-le, puis choisissez-le dans les paramètres du compte.";;
+musig-restore-backend-off
+=> "This account used %1. Turn the %1 plugin on, then pick it in the account's Settings."
+=> "Ce compte utilisait %1. Activez le plugin %1, puis choisissez-le dans les paramètres du compte.";;
+musig-restore-backend-unsaved
+=> "The account's blockchain backend could not be saved: it uses Electrum. Pick the backend in the account's Settings."
+=> "La source de la blockchain du compte n'a pas pu être enregistrée : il utilise Electrum. Choisissez-la dans les paramètres du compte.";;
+musig-restore-settings-failed
+=> "The settings of %1 were not saved: %2. Set them in the account's Settings."
+=> "Les paramètres de %1 n'ont pas été enregistrés : %2. Définissez-les dans les paramètres du compte.";;
+musig-restore-settings-text
+=> "Check the settings of %1, taken from the backup where it has them: restoring saves the changed ones in the plugin, once they pass the test."
+=> "Vérifiez les paramètres de %1, repris de la sauvegarde quand elle les contient : la restauration enregistre dans le plugin ceux qui ont changé, une fois le test réussi.";;
+musig-restore-settings-unsaved
+=> "The settings of %1 did not pass their test and were not saved. Set them in the account's Settings."
+=> "Les paramètres de %1 n'ont pas réussi le test et n'ont pas été enregistrés. Définissez-les dans les paramètres du compte.";;
 musig-review-backed-up => "Descriptor backed up." => "Descripteur sauvegardé."
 musig-review-backup-excluded
 => "Left out of the backup, so their holders cannot decrypt it with them: %1"

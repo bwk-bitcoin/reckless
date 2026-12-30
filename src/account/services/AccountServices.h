@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QThread>
 #include <common.h>
+#include <functional>
 #include <optional>
 #include <reckless.h>
 #include <string>
@@ -136,20 +137,7 @@ public:
 
     // On a worker: it reads the account's stores.
     void backup(backend::RequestId token) override {
-        auto *wallet = rustAccount();
-        if (wallet == nullptr) {
-            emit failed(token, busy());
-            return;
-        }
-        startWork(token, QThread::create([this, wallet, token] {
-                      auto result = wallet->backup();
-                      if (result.is_ok) {
-                          emit backupCreated(token, services::toBytes(result.bytes),
-                                             services::toQStrings(result.excluded));
-                      } else {
-                          emit failed(token, services::toQString(result.error));
-                      }
-                  }));
+        startBackup(token, [](const Rust &wallet) { return wallet.backup(); });
     }
 
     void inspectBackup(backend::RequestId token, const QByteArray &backup, const QStringList &xpubs,
@@ -170,6 +158,24 @@ public:
     }
 
 protected:
+    // Makes the backup `make` answers on a worker.
+    void startBackup(backend::RequestId token, std::function<AccountBackup(const Rust &)> make) {
+        auto *wallet = rustAccount();
+        if (wallet == nullptr) {
+            emit failed(token, busy());
+            return;
+        }
+        startWork(token, QThread::create([this, wallet, token, make = std::move(make)] {
+                      auto result = make(*wallet);
+                      if (result.is_ok) {
+                          emit backupCreated(token, services::toBytes(result.bytes),
+                                             services::toQStrings(result.excluded));
+                      } else {
+                          emit failed(token, services::toQString(result.error));
+                      }
+                  }));
+    }
+
     // The account, null while the controller has none (loading, closing, or handed to an
     // endpoint change).
     [[nodiscard]] auto rustAccount() const -> Rust * {

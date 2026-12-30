@@ -175,6 +175,7 @@ auto MusigAccountController::assembleServices() -> bool {
     // The account crafts from the plugin's blockchain, or from its Electrum scanner.
     m_services->attachChain(blockchainBackendService(),
                             request.watch.has_value() ? request.watch->gapLimit : 0);
+    m_services->attachSettings(m_chain_module != nullptr ? shell()->services().settings : nullptr);
     emit blockchainBackendChanged();
     return true;
 }
@@ -233,6 +234,7 @@ auto MusigAccountController::accountWatch() const -> std::optional<backend::Acco
 
 void MusigAccountController::reassemble() {
     m_services->attachChain(nullptr, 0);
+    m_services->attachSettings(nullptr);
     shell()->release();
     loadPanels();
 }
@@ -456,6 +458,15 @@ auto MusigAccountController::blockchainBackendName() const -> QString {
         }
     }
     return m_blockchain_backend;
+}
+
+auto MusigAccountController::blockchainBackendPlugin() const -> QString {
+    auto *registry = AppController::get()->pluginRegistry();
+    auto *backend = backendModule();
+    if (registry == nullptr || backend == nullptr) {
+        return {};
+    }
+    return registry->caller(backend).value_or(plugin::Caller{}).pluginId;
 }
 
 auto MusigAccountController::services() const -> account::ServiceContext * {

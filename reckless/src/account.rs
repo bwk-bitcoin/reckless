@@ -34,11 +34,11 @@ use crate::{
     account_storage::Factory,
     config::Config,
     ffi::{
-        AccountBackup, AddressVerifyInfo, BackendErrorKind, BroadcastReport, CoinState,
-        CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind, LabelSnapshot, Notification,
-        NotificationFlag, Output, PsbtImport, ReceiveAddress, ReceiveAddressResult, ReceiveKind,
-        RustChainTip, RustCoin, RustTx, RustTxDetails, TransactionSimulation, TransactionTemplate,
-        TxResult, UnsignedPsbt,
+        AccountBackup, AddressVerifyInfo, BackendErrorKind, BackupBackend, BroadcastReport,
+        CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind, LabelSnapshot,
+        Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress, ReceiveAddressResult,
+        ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, TransactionSimulation,
+        TransactionTemplate, TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
@@ -1682,6 +1682,7 @@ impl Account {
         let scan_start = Some(inner.account.scan_start());
         account_backup::backup(
             &config,
+            &BackupBackend::default(),
             scan_start,
             inner.account.last_scanned_height(),
             tips,

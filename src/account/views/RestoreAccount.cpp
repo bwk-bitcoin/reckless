@@ -58,10 +58,11 @@ const char *const K_INSTANCE = "instance";
 } // namespace
 
 RestoreAccount::RestoreAccount(backend::IAccountBackend *target, IModule *module,
-                               DeviceName device_name)
+                               DeviceName device_name, QWidget *extras)
     : m_target(target),
       m_module(module),
-      m_device_name(device_name) {
+      m_device_name(device_name),
+      m_extras(extras) {
     target->setParent(this);
     init();
     doConnect();
@@ -680,13 +681,16 @@ void RestoreAccount::connectReview() {
 auto RestoreAccount::viewReview() -> QWidget * {
     m_review_fields->addField(TR("restore-name-field"), m_name_input)
         ->addField(TR("restore-network-field"), m_network_combo);
-    return (new qontrol::Column)
-        ->spacing(resolve(Spacing::M))
-        ->push(m_review_opened)
-        ->push(m_review_account)
-        ->push(m_review_fields)
-        ->push(m_review_lists)
-        ->push(m_review_error);
+    auto *review = (new qontrol::Column)
+                       ->spacing(resolve(Spacing::M))
+                       ->push(m_review_opened)
+                       ->push(m_review_account)
+                       ->push(m_review_fields)
+                       ->push(m_review_lists);
+    if (m_extras != nullptr) {
+        review->push(m_extras);
+    }
+    return review->push(m_review_error);
 }
 
 void RestoreAccount::showReview(const backend::BackupInfo &info) {
@@ -774,13 +778,16 @@ void RestoreAccount::connectRestored() {
     connect(m_done, &QPushButton::clicked, this, &RestoreAccount::onNextClicked, qontrol::UNIQUE);
 }
 
-auto RestoreAccount::viewRestored() -> QWidget * {
+auto RestoreAccount::viewRestored() -> qontrol::Column * {
     return (new qontrol::Column)->spacing(resolve(Spacing::M))->push(m_restored_notice);
 }
 
 void RestoreAccount::showRestored() {
     m_view = View::Restored;
     m_restored_notice->setText(TR("restore-done").arg(m_account));
+    if (m_extras != nullptr) {
+        m_restored_view->push(m_extras);
+    }
     setHeader(nullptr);
     setBody(m_restored_view);
     setFooter(m_restored_actions);

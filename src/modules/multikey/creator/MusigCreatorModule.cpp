@@ -9,6 +9,7 @@
 #include "modules/keys/DeviceName.h"
 #include "modules/multikey/MusigModule.h"
 #include "modules/multikey/creator/CreatePolicy.h"
+#include "modules/multikey/creator/RestoreBackend.h"
 
 #include <QList>
 #include <QPair>
@@ -66,8 +67,8 @@ void MusigCreatorModule::startInstance(const QString &id) {
         auto *target = account::restoreTarget(QString::fromLatin1(MUSIG_PLUGIN_ID), nullptr);
         connect(target, &backend::IAccountBackend::restored, this,
                 &MusigCreatorModule::onAccountRestored, qontrol::UNIQUE);
-        AppController::execModal(
-            new account::view::RestoreAccount(target, this, &keys::deviceName));
+        AppController::execModal(new account::view::RestoreAccount(
+            target, this, &keys::deviceName, new musig::RestoreBackend(target)));
         return;
     }
     emit error(std::nullopt, TR("musig-creator-unknown-instance").arg(id));

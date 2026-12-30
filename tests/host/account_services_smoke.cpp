@@ -6,8 +6,9 @@
 // and the account shell over one plugin and over two, its panels showing each one's data.
 // Apart, a Multikey account's blockchain backend: the plugins its Settings offers, its
 // services assembled over the chosen one with the account's watch, a created account's
-// birthday in it, the rescan from a height Settings offers with a plugin chosen alone, and a
-// chosen backend that is not installed.
+// birthday in it, the rescan from a height Settings offers with a plugin chosen alone, a
+// chosen backend that is not installed, and its backup, restored with the plugin on, off and
+// not installed.
 
 #include "AppController.h"
 #include "MainWindow.h"
@@ -17,8 +18,10 @@
 #include "account/PsbtTransfer.h"
 #include "account/RequestId.h"
 #include "account/SendSigning.h"
+#include "account/services/ServiceAdapters.h"
 #include "catalog/Button.h"
 #include "catalog/display/Label.h"
+#include "catalog/form/EndpointRow.h"
 #include "catalog/form/LabelCell.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/inputs/ComboBox.h"
@@ -34,6 +37,7 @@
 #include "interfaces/backend/transaction.h"
 #include "interfaces/keys.h"
 #include "interfaces/module.h"
+#include "modules/keys/DeviceName.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -64,7 +68,10 @@
 #include <utility>
 
 #define private public
+#define protected public
+#include "account/views/RestoreAccount.h"
 #include "catalog/StatusBarItem.h"
+#include "catalog/feedback/Notice.h"
 #include "modules/multikey/MusigAccountController.h"
 #include "modules/multikey/MusigAccountWidget.h"
 #include "modules/multikey/MusigPlugin.h"
@@ -72,6 +79,8 @@
 #include "modules/multikey/SettingsExtras.h"
 #include "modules/multikey/SignModal.h"
 #include "modules/multikey/SigningSection.h"
+#include "modules/multikey/creator/RestoreBackend.h"
+#undef protected
 #undef private
 
 namespace smoke {
@@ -111,6 +120,10 @@ constexpr int SHOT_SETTLE_MS = 500;
 constexpr quint64 RESCAN_HEIGHT = 150;
 // The chain fixture's module id: the backend the Multikey account chooses.
 const QString CHAIN_MODULE = CHAIN + QStringLiteral(".module");
+// The xpub of the first key of MULTIKEY_DESCRIPTOR.
+const char *const MULTIKEY_XPUB =
+    "tpubDFGmrfdE8Bya4CPLde4Q54gxkY4KKJzzs6y5tGWxVEcrfmzZb17aCamvX9k1Uw"
+    "KPPHtd7u5WqyS5SiRwxBZvHhbCJumqwECQQycuAmYtfzZ";
 const char *const MULTIKEY_DESCRIPTOR =
     "tr(musig([4ba43603/87'/1'/0'/2]tpubDFGmrfdE8Bya4CPLde4Q54gxkY4KKJzzs6y5tGWxVEcrfmzZb17aCamv"
     "X9k1UwKPPHtd7u5WqyS5SiRwxBZvHhbCJumqwECQQycuAmYtfzZ,[8dfc9b34/87'/1'/0'/2]tpubDFWeBGy8cbQXd"
@@ -998,6 +1011,141 @@ void restoredAccountBirthday(MainWindow &window, account::AccountModule *module,
     closeAndDelete(module, RESTORED_MULTIKEY);
 }
 
+// What the backup of the account of `widget`, opened with an xpub of its policy, holds.
+auto backedUp(MusigAccountWidget *widget) -> BackupContents {
+    auto *service = widget->shell()->services().account;
+    QByteArray backup;
+    QObject context;
+    QObject::connect(service, &backend::IAccountBackend::backupCreated, &context,
+                     [&backup](backend::RequestId, const QByteArray &bytes) { backup = bytes; });
+    service->backup(account::nextRequestId());
+    waitFor([&backup] { return !backup.isEmpty(); }, "the Multikey account is backed up");
+    auto contents = ::inspect_account_backup(
+        rust::Slice<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(backup.constData()),
+                                        static_cast<std::size_t>(backup.size())),
+        {rust::String(MULTIKEY_XPUB)}, rust::String(""));
+    require(contents.is_ok, "the backup is read");
+    return contents;
+}
+
+// A restore modal of the Multikey creator and what it adds under the review.
+struct BackendRestore {
+    std::unique_ptr<account::view::RestoreAccount> modal;
+    musig::RestoreBackend *backend = nullptr;
+
+    [[nodiscard]] auto notice() const -> QString {
+        return backend->m_notice->isHidden() ? QString() : backend->m_notice->m_text->text();
+    }
+};
+
+// Reviews a backup of a Multikey account synced from the module `module_id` of the plugin
+// `plugin_id`, its endpoint the chain fixture's at `url`.
+auto reviewBackend(const QString &module_id, const QString &plugin_id, const QString &url)
+    -> BackendRestore {
+    QJsonObject backend{
+        {QStringLiteral("module_id"), module_id},
+        {QStringLiteral("plugin_id"), plugin_id},
+        {QStringLiteral("name"), QStringLiteral("Bitcoin Core")},
+        {QStringLiteral("endpoints"),
+         QJsonArray{
+             QJsonObject{{QStringLiteral("id"), CHAIN}, {QStringLiteral("url"), url}},
+             QJsonObject{{QStringLiteral("id"), QStringLiteral("gone")},
+                         {QStringLiteral("url"), QStringLiteral("/gone")}},
+         }},
+    };
+    auto document = QJsonDocument(QJsonObject{
+        {QStringLiteral("version"), QStringLiteral("BIP139-1")},
+        {QStringLiteral("network"), QStringLiteral("regtest")},
+        {QStringLiteral("accounts"),
+         QJsonArray{QJsonObject{
+             {QStringLiteral("type"), QStringLiteral("bip380")},
+             {QStringLiteral("descriptor"), QString::fromLatin1(MULTIKEY_DESCRIPTOR)}}}},
+        {QStringLiteral("proprietary"),
+         QJsonObject{{QStringLiteral("silent"),
+                      QJsonObject{{QStringLiteral("blockchain_backend"), backend}}}}},
+    });
+    auto *target = account::restoreTarget(QStringLiteral("musig"), nullptr);
+    BackendRestore restore;
+    restore.backend = new musig::RestoreBackend(target);
+    restore.modal = std::make_unique<account::view::RestoreAccount>(
+        target, nullptr, static_cast<account::view::RestoreAccount::DeviceName>(&keys::deviceName),
+        restore.backend);
+    restore.modal->m_backup = document.toJson();
+    restore.modal->m_backup_path = QStringLiteral("/backups/account.json");
+    restore.modal->showFile();
+    restore.modal->onNextClicked();
+    waitFor(
+        [&restore] { return restore.modal->m_view == account::view::RestoreAccount::View::Review; },
+        "the backup is reviewed");
+    restore.modal->m_name_input->setText(RESTORED_MULTIKEY);
+    require(restore.modal->m_restore->isEnabled(), "a named account can be restored");
+    return restore;
+}
+
+// Restores the account reviewed, then deletes it: the blockchain backend it was saved with.
+auto restoredBackend(const BackendRestore &restore) -> QString {
+    restore.modal->onNextClicked();
+    waitFor(
+        [&restore] {
+            return restore.modal->m_view == account::view::RestoreAccount::View::Restored;
+        },
+        "the account is restored");
+    auto name = rust::String(RESTORED_MULTIKEY.toStdString());
+    auto backend =
+        QString::fromStdString(std::string(::config_from_file(name)->get_blockchain_backend()));
+    require(::delete_musig_account(name).empty(), "the restored account is deleted");
+    return backend;
+}
+
+// The backup's backend on: selected, its endpoint prefilled and tested. The account is
+// restored over it, its settings saved in the plugin only once they pass; or on Electrum
+// when picked.
+void restoresOverBackend(IModule *chain) {
+    const QString url = QStringLiteral("/backup/datadir");
+    using State = catalog::EndpointRow::State;
+    {
+        auto restore = reviewBackend(CHAIN_MODULE, CHAIN, url);
+        auto &rows = restore.backend->m_rows;
+        require(!restore.backend->isHidden() && restore.notice().isEmpty() &&
+                    restore.backend->m_picker->currentData().toString() == CHAIN_MODULE &&
+                    rows.size() == 1 && rows.front().field->input()->text() == url &&
+                    rows.front().field->state() == State::Ok,
+                "the backup's backend is selected, its endpoint prefilled and tested");
+        require(restoredBackend(restore) == CHAIN_MODULE && restore.notice().isEmpty() &&
+                    chain->property("savedUrl").toString() == url,
+                "the account is restored over the backend, the tested settings saved");
+    }
+    {
+        auto restore = reviewBackend(CHAIN_MODULE, CHAIN, QStringLiteral("refused"));
+        require(restore.backend->m_rows.front().field->state() == State::Failed,
+                "an endpoint the plugin refuses shows it failed");
+        require(restoredBackend(restore) == CHAIN_MODULE &&
+                    restore.notice() == TR("musig-restore-settings-unsaved").arg(CHAIN) &&
+                    chain->property("savedUrl").toString() == url,
+                "settings that failed keep no account from being restored, and are not saved");
+    }
+    {
+        auto restore = reviewBackend(CHAIN_MODULE, CHAIN, url);
+        auto *picker = restore.backend->m_picker;
+        picker->setCurrentIndex(0);
+        emit picker->activated(0);
+        require(restore.backend->m_rows.empty() && restoredBackend(restore).isEmpty(),
+                "Electrum picked, the account is restored on it");
+    }
+    deleteDeferred();
+}
+
+// The backup's backend not on: the account is restored on Electrum, `notice` shown before
+// and after.
+void restoresOnElectrum(const QString &module_id, const QString &plugin_id, const QString &notice) {
+    auto restore = reviewBackend(module_id, plugin_id, QStringLiteral("/backup/datadir"));
+    require(!restore.backend->isHidden() && restore.backend->m_picker->isHidden() &&
+                restore.notice() == notice,
+            "the review says what to do with the backup's backend");
+    require(restoredBackend(restore).isEmpty() && restore.notice() == notice,
+            "the account is restored on Electrum, the notice kept");
+}
+
 // How long a probe of a server nothing listens on takes at most.
 constexpr int PROBE_MS = 2000;
 // A regtest address of no test account (BIP-173).
@@ -1578,6 +1726,13 @@ void blockchainBackendSmoke() {
     chooseBackend(widget, CHAIN_MODULE);
     require(shownServers(widget) == QStringList{CHAIN},
             "Settings shows the chosen backend's own endpoint, not Electrum's");
+    auto backup = backedUp(widget).backend;
+    require(std::string(backup.module_id) == CHAIN_MODULE.toStdString() &&
+                std::string(backup.plugin_id) == CHAIN.toStdString() &&
+                backup.endpoints.size() == 1 &&
+                std::string(backup.endpoints[0].url) == CHAIN.toStdString(),
+            "a backup names the backend, with the endpoint it declares fit for one");
+    restoresOverBackend(chain);
 
     require(registry->setEnabled(CHAIN, false), "the chain plugin disable is admitted");
     waitFor(
@@ -1587,6 +1742,11 @@ void blockchainBackendSmoke() {
         },
         "the chain plugin stops");
     requireMissingBackend(widget, "the chosen backend disabled, Settings names it again");
+    restoresOnElectrum(CHAIN_MODULE, CHAIN,
+                       TR("musig-restore-backend-off").arg(QStringLiteral("Bitcoin Core")));
+    restoresOnElectrum(QStringLiteral("absent.backend"), QStringLiteral("absent"),
+                       TR("musig-restore-backend-not-installed")
+                           .arg(QStringLiteral("Bitcoin Core"), QStringLiteral("absent")));
     chooseBackend(widget, QString());
     QPointer<musig::SettingsExtras> open = backendExtras(widget);
     require(backendChoices(open) == QStringList{QString()},

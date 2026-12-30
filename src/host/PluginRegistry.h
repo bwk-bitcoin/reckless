@@ -100,6 +100,8 @@ public:
     // Calls list() on every active module and applies each answer through
     // applyModuleInstances, the path activateModule uses.
     void relistModules();
+    // Installed and not being removed, enabled or not.
+    [[nodiscard]] auto isPluginInstalled(const QString &plugin_id) const -> bool;
     [[nodiscard]] bool isPluginEnabled(const QString &plugin_id) const;
     [[nodiscard]] bool isPluginBuiltin(const QString &plugin_id) const;
     [[nodiscard]] bool isBuiltinModule(IModule *module) const;

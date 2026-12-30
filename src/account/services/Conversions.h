@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
 #include <QStringList>
 #include <optional>
@@ -51,6 +52,8 @@ auto spBackupDescription() -> backend::BackupDescription;
 auto multikeyBackupDescription() -> backend::BackupDescription;
 // What a backup holds and needs, said in the current language.
 auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo;
+// The blockchain backend a backup names, as extension::RESTORE_BACKEND sends it.
+auto toRestoreBackend(const BackupBackend &backend) -> QJsonValue;
 // Why a backup was not made, read or restored, said in the current language.
 auto backupError(BackupFailure failure, const rust::String &error) -> QString;
 

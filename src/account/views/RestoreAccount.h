@@ -56,14 +56,16 @@ namespace account::view {
 // the keys of Keys that can give one. `module` asks
 // for the devices to be polled while they are
 // listed, none when null; `device_name` names each one, as the keys module does (the shared
-// account page reaches no module). The modal takes `target` as its child.
+// account page reaches no module). `extras`, when set, is what the module adds under the
+// review, still shown once restored. The modal takes `target` and `extras` as its children.
 class RestoreAccount final : public catalog::Modal {
     Q_OBJECT
 
 public:
     using DeviceName = QString (*)(const ISigner &signer);
 
-    RestoreAccount(backend::IAccountBackend *target, IModule *module, DeviceName device_name);
+    RestoreAccount(backend::IAccountBackend *target, IModule *module, DeviceName device_name,
+                   QWidget *extras = nullptr);
     ~RestoreAccount() override;
 
 public slots:
@@ -201,7 +203,7 @@ protected:
     // Restored view
     void initRestored();
     void connectRestored();
-    auto viewRestored() -> QWidget *;
+    auto viewRestored() -> qontrol::Column *;
     void showRestored();
     void hideRestored();
 
@@ -212,6 +214,7 @@ private:
     QPointer<backend::IAccountBackend> m_target;
     IModule *m_module = nullptr;
     DeviceName m_device_name = nullptr;
+    QWidget *m_extras = nullptr;
     View m_view = View::File;
     backend::RequestId m_read_req = 0;
     backend::RequestId m_xpub_req = 0;
@@ -285,7 +288,7 @@ private:
     catalog::Button *m_restore = nullptr;
     catalog::ModalActions *m_review_actions = nullptr;
 
-    QWidget *m_restored_view = nullptr;
+    qontrol::Column *m_restored_view = nullptr;
     catalog::Notice *m_restored_notice = nullptr;
     catalog::Button *m_done = nullptr;
     catalog::ModalActions *m_restored_actions = nullptr;

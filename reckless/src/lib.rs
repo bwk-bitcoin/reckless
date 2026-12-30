@@ -663,6 +663,28 @@ mod ffi {
         pub psbts: bool,
     }
 
+    /// A server or a path a blockchain backend plugin's account reads the chain from.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct BackupEndpoint {
+        /// The plugin's own id of it.
+        pub id: String,
+        pub url: String,
+        pub verify_certificate: bool,
+    }
+
+    /// The blockchain backend plugin a backed up Multikey account syncs from.
+    #[derive(Debug, Clone, Default, PartialEq, Eq)]
+    pub struct BackupBackend {
+        /// The module id the account saves as its backend, empty for the built-in Electrum.
+        pub module_id: String,
+        /// Empty when the plugin was not on as the backup was made.
+        pub plugin_id: String,
+        /// What the user is shown, the module id when the plugin was not on.
+        pub name: String,
+        /// The endpoints the plugin declares fit for a backup.
+        pub endpoints: Vec<BackupEndpoint>,
+    }
+
     /// What an opened account backup holds, and what restoring it needs.
     #[derive(Debug, Clone)]
     pub struct BackupContents {
@@ -679,6 +701,7 @@ mod ffi {
         pub network_known: bool,
         /// The servers the account syncs from.
         pub endpoints: Vec<String>,
+        pub backend: BackupBackend,
         pub tips: Vec<BackupTip>,
         /// The block SP scanning starts from, 0 for an account with no SP scan.
         pub scan_start: u32,
@@ -3511,6 +3534,9 @@ mod ffi {
         /// The account's backup, encrypted to its policy's keys, its saved PSBTs left out.
         /// Blocking.
         fn backup(self: &MusigAccount) -> AccountBackup;
+        /// backup(), recording the blockchain backend plugin the account syncs from. An
+        /// endpoint whose URL may carry credentials is left out.
+        fn backup_with_backend(self: &MusigAccount, backend: BackupBackend) -> AccountBackup;
     }
 }
 
@@ -4110,19 +4136,19 @@ pub use error::{notification_error_kind, validation_error_kind};
 pub use feed::{new_feed_state, FeedState};
 pub use ffi::{
     AccountBackup, AccountCreationResult, AmountParseResult, AppCatalogEntry, BackendErrorKind,
-    BackendInfo, BackendServer, BackupContents, BackupFailure, BackupRestore, BackupTip,
-    BroadcastOutcome, BroadcastReport, CameraFrameResult, CameraListResult, ConnectionResult,
-    CoordinationResult, CraftOutcome, EndpointPhase, EndpointResult, EndpointSetting,
-    FeeParseResult, FeedPrice, FeedQuote, FeedSelection, FeedSourceState, FingerprintsResult,
-    FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure, KeyInfo, KeyInfoResult, KeyOpResult,
-    KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind,
-    LabelSnapshot, LiveDevice, LogLevel, MnemonicResult, MusigAttemptSnapshot,
-    MusigCreationRequest, MusigFinalizeResult, MusigRound, MusigSignerRoute, MusigSpendLeaf,
-    Network, Notification, NotificationFlag, Output, PluginAccess, PluginAccessHistory,
-    PluginAccessRequest, PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess,
-    PluginMetadata, PluginMetadataField, PluginMetadataKind, PluginRemovalEntry,
-    PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult, PolicyDraft,
-    PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
+    BackendInfo, BackendServer, BackupBackend, BackupContents, BackupEndpoint, BackupFailure,
+    BackupRestore, BackupTip, BroadcastOutcome, BroadcastReport, CameraFrameResult,
+    CameraListResult, ConnectionResult, CoordinationResult, CraftOutcome, EndpointPhase,
+    EndpointResult, EndpointSetting, FeeParseResult, FeedPrice, FeedQuote, FeedSelection,
+    FeedSourceState, FingerprintsResult, FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure,
+    KeyInfo, KeyInfoResult, KeyOpResult, KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult,
+    LabelEntry, LabelKind, LabelSnapshot, LiveDevice, LogLevel, MnemonicResult,
+    MusigAttemptSnapshot, MusigCreationRequest, MusigFinalizeResult, MusigRound, MusigSignerRoute,
+    MusigSpendLeaf, Network, Notification, NotificationFlag, Output, PluginAccess,
+    PluginAccessHistory, PluginAccessRequest, PluginAppCatalog, PluginDescription, PluginGrant,
+    PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
+    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
+    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
     PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
     PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
     QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,

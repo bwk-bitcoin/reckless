@@ -6,13 +6,16 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonValue>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QtGlobal>
 #include <functional>
 #include <reckless.h>
 
 namespace backend {
+class IBackendSettings;
 class IBlockchain;
 } // namespace backend
 
@@ -34,6 +37,12 @@ public:
 
     void broadcast(backend::RequestId token, QByteArray transaction) override;
     void newAddress(backend::RequestId token, QString kind) override;
+    // Names the blockchain backend plugin the account syncs from, with the endpoints it
+    // declares fit for a backup (extension::ENDPOINT_PRESENTATION).
+    void backup(backend::RequestId token) override;
+    // Takes the endpoints of a backup from `settings`, the blockchain backend plugin's, none
+    // with null.
+    void attachSettings(backend::IBackendSettings *settings);
     // Syncs the account from `chain`, a blockchain backend plugin's service watching it with
     // gap limit `gap_limit`, or from the Electrum scanner again with `chain` null. A receive
     // address or a change still waiting for the old service's reveal fails.
@@ -50,6 +59,7 @@ public:
 
 public slots:
     void onChainChanged();
+    void onSettingsValue(backend::RequestId request_id, const QJsonValue &payload);
     // The reveal of a receive address answered: the address is handed out. The reveal of a
     // change answered: its PSBT is handed out.
     void onChainCompleted(backend::RequestId request_id);
@@ -59,6 +69,8 @@ public slots:
                                   const backend::BroadcastResult &result);
 
 protected:
+    // The blockchain backend plugin the account syncs from, empty for Electrum.
+    [[nodiscard]] auto backupBackend() const -> BackupBackend;
     // Hands out receive index `index` on a worker, answering `token`.
     void takeReceive(backend::RequestId token, quint32 index);
 
@@ -70,6 +82,10 @@ private:
 
     QPointer<backend::IBlockchain> m_chain;
     quint32 m_gap_limit = 0;
+    QPointer<backend::IBackendSettings> m_settings;
+    backend::RequestId m_presentation_req = 0;
+    // The ids of the endpoints a backup keeps.
+    QSet<QString> m_backed_up;
     // Receive addresses waiting for their reveal, by the reveal's request id.
     QHash<backend::RequestId, Reveal> m_reveals;
     // What each change waiting for its reveal answers, by the reveal's request id.

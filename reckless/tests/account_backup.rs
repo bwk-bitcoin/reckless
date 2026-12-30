@@ -26,8 +26,8 @@ use reckless::{
     bip139::WalletBackup,
     config_from_file, create_musig_account, create_sp_account, inspect_account_backup,
     new_account_offline, new_musig_account_offline, restore_account_backup, segwit_descriptor_for,
-    BackendServer, BackupContents, BackupFailure, BackupRestore, LabelKind, LabelSnapshot,
-    MusigCreationRequest, Network, SpCreationRequest, MUSIG_PLUGIN_ID,
+    BackendServer, BackupBackend, BackupContents, BackupEndpoint, BackupFailure, BackupRestore,
+    LabelKind, LabelSnapshot, MusigCreationRequest, Network, SpCreationRequest, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -1115,6 +1115,152 @@ fn a_network_or_an_account_type_reckless_has_not_is_refused_by_name() {
             contents.error
         );
     }
+}
+
+// ===== Blockchain Backend =====
+
+const DATADIR: &str = "/home/alice@node/.bitcoin";
+
+fn endpoint(id: &str, url: &str) -> BackupEndpoint {
+    BackupEndpoint {
+        id: id.into(),
+        url: url.into(),
+        verify_certificate: false,
+    }
+}
+
+/// The backend entry of a backup of a Multikey account syncing from `backend`, in the
+/// document and as an inspection reads it.
+fn backed_up_backend(backend: BackupBackend) -> (serde_json::Value, BackupBackend) {
+    let name = test_account_name();
+    create_multikey(&name);
+    let mut account = new_musig_account_offline(&config_from_file(name.clone()));
+    assert!(account.is_ok(), "open it: {}", account.get_error());
+    let backup = account.backup_with_backend(backend);
+    assert!(backup.is_ok, "back it up: {}", backup.error);
+    assert!(account.shutdown_backend().is_empty(), "close the account");
+    cleanup_test_account(&name);
+    let bytes: Vec<u8> = backup.bytes.into_iter().collect();
+    let key = multikey_keys()[2].1.clone();
+    let mut document = document_of(&bytes, xpub_key(key.split(']').nth(1).expect("xpub")));
+    let contents = inspect_account_backup(&bytes, vec![key], String::new());
+    assert!(contents.is_ok, "inspect it: {}", contents.error);
+    (
+        document["proprietary"]["silent"]["blockchain_backend"].take(),
+        contents.backend,
+    )
+}
+
+#[test]
+fn a_backup_names_its_blockchain_backend_and_leaves_out_credentials() {
+    let (entry, backend) = backed_up_backend(BackupBackend {
+        module_id: "bitcoind.backend".into(),
+        plugin_id: "bitcoind".into(),
+        name: "Bitcoin Core".into(),
+        endpoints: vec![
+            endpoint("datadir", DATADIR),
+            endpoint("userinfo", "http://alice:hunter2@127.0.0.1:8332"),
+            endpoint("bare", "alice:hunter2@127.0.0.1:8332"),
+            endpoint("query", "https://node.example/?apikey=hunter2"),
+            endpoint("server", "127.0.0.1:8332"),
+        ],
+    });
+    assert_eq!(
+        entry,
+        serde_json::json!({
+            "module_id": "bitcoind.backend",
+            "plugin_id": "bitcoind",
+            "name": "Bitcoin Core",
+            "endpoints": [
+                { "id": "datadir", "url": DATADIR, "verify_certificate": false },
+                { "id": "server", "url": "127.0.0.1:8332", "verify_certificate": false },
+            ],
+        }),
+        "the plugin and its endpoints, none that may carry credentials"
+    );
+    assert_eq!(
+        backend,
+        BackupBackend {
+            module_id: "bitcoind.backend".into(),
+            plugin_id: "bitcoind".into(),
+            name: "Bitcoin Core".into(),
+            endpoints: vec![
+                endpoint("datadir", DATADIR),
+                endpoint("server", "127.0.0.1:8332")
+            ],
+        },
+        "an inspection reads the same back"
+    );
+}
+
+#[test]
+fn a_backup_of_an_electrum_account_names_no_blockchain_backend() {
+    let (entry, backend) = backed_up_backend(BackupBackend::default());
+    assert!(entry.is_null(), "no entry for Electrum: {entry}");
+    assert_eq!(backend, BackupBackend::default(), "none is read back");
+}
+
+#[test]
+fn a_malformed_or_unknown_proprietary_entry_never_refuses_a_backup() {
+    let inspect = |silent: serde_json::Value| {
+        let document = serde_json::json!({
+            "version": "BIP139-1",
+            "network": "regtest",
+            "accounts": [{ "type": "bip380", "descriptor": multikey_descriptor() }],
+            "proprietary": { "silent": silent },
+        });
+        let contents = inspect_account_backup(
+            &serde_json::to_vec(&document).expect("json"),
+            vec![],
+            String::new(),
+        );
+        assert!(contents.is_ok, "{document}: {}", contents.error);
+        assert_eq!(contents.plugin_id, MUSIG_PLUGIN_ID, "{document}");
+        contents
+    };
+    for malformed in [
+        serde_json::json!("text"),
+        serde_json::json!({ "blockchain_backend": "bitcoind" }),
+        serde_json::json!({ "blockchain_backend": { "plugin_id": "bitcoind" } }),
+        serde_json::json!({ "blockchain_backend": { "module_id": 7 } }),
+    ] {
+        assert_eq!(
+            inspect(malformed.clone()).backend,
+            BackupBackend::default(),
+            "{malformed} names no backend"
+        );
+    }
+    let contents = inspect(serde_json::json!({
+        "plugin_id": 1,
+        "dust_limit": "low",
+        "path_names": "none",
+        "electrum_url": ELECTRUM,
+        "later": {},
+        "blockchain_backend": {
+            "module_id": "bitcoind.backend",
+            "plugin_id": [],
+            "later": 1,
+            "endpoints": [7, { "id": "datadir" }, { "id": "datadir", "url": DATADIR }],
+        },
+    }));
+    assert_eq!(
+        contents.endpoints,
+        [ELECTRUM],
+        "a sound entry beside malformed ones is read"
+    );
+    assert_eq!(
+        contents.backend,
+        BackupBackend {
+            module_id: "bitcoind.backend".into(),
+            plugin_id: String::new(),
+            name: "bitcoind.backend".into(),
+            endpoints: vec![BackupEndpoint {
+                verify_certificate: true,
+                ..endpoint("datadir", DATADIR)
+            }],
+        },
+        "what is sound of a backend entry is read"
+    );
 }
 
 // ===== Other Wallets =====

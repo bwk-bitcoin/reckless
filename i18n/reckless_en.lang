@@ -2088,3 +2088,21 @@ backup-warning-transactions
 
 backup-warning-psbts
 => "The PSBTs the backup holds are not restored: a transaction being signed is prepared again.";;
+
+musig-restore-backend-off
+=> "This account used %1. Turn the %1 plugin on, then pick it in the account's Settings.";;
+
+musig-restore-backend-not-installed
+=> "This account used %1 (plugin %2). Install it, then pick it in the account's Settings.";;
+
+musig-restore-settings-text
+=> "Check the settings of %1, taken from the backup where it has them: restoring saves the changed ones in the plugin, once they pass the test.";;
+
+musig-restore-settings-unsaved
+=> "The settings of %1 did not pass their test and were not saved. Set them in the account's Settings.";;
+
+musig-restore-settings-failed
+=> "The settings of %1 were not saved: %2. Set them in the account's Settings.";;
+
+musig-restore-backend-unsaved
+=> "The account's blockchain backend could not be saved: it uses Electrum. Pick the backend in the account's Settings.";;

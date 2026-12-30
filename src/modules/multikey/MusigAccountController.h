@@ -96,6 +96,8 @@ public:
     [[nodiscard]] auto blockchainBackendService() const -> backend::IBlockchain *;
     // The name of the chosen backend's plugin, its module id when it is not installed.
     [[nodiscard]] auto blockchainBackendName() const -> QString;
+    // The id of the chosen backend's plugin, empty for Electrum or a missing plugin.
+    [[nodiscard]] auto blockchainBackendPlugin() const -> QString;
     [[nodiscard]] auto services() const -> account::ServiceContext *;
     auto module() -> IModule * override;
     // stop() waits for the worker before it drops the account.

@@ -1,11 +1,14 @@
 #include "modules/multikey/MusigServices.h"
 
+#include "account/Extensions.h"
 #include "account/RequestId.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
+#include "interfaces/backend/settings.h"
 
 #include <QDebug>
+#include <QJsonObject>
 #include <QThread>
 
 namespace musig {
@@ -63,6 +66,66 @@ void MusigServices::broadcast(backend::RequestId token, QByteArray transaction) 
             onBroadcastDone(token, result);
         })) {
         emit failed(token, busy());
+    }
+}
+
+void MusigServices::backup(backend::RequestId token) {
+    startBackup(token, [backend = backupBackend()](const MusigAccount &wallet) {
+        return wallet.backup_with_backend(backend);
+    });
+}
+
+auto MusigServices::backupBackend() const -> BackupBackend {
+    BackupBackend backend{.module_id = toRust(owner()->blockchainBackend())};
+    if (backend.module_id.empty()) {
+        return backend;
+    }
+    backend.plugin_id = toRust(owner()->blockchainBackendPlugin());
+    backend.name = toRust(owner()->blockchainBackendName());
+    if (m_settings == nullptr) {
+        return backend;
+    }
+    for (const auto &endpoint :
+         host::ask(m_settings.data(), &backend::IBackendSettings::settings).endpoints) {
+        if (m_backed_up.contains(endpoint.id)) {
+            backend.endpoints.push_back(BackupEndpoint{
+                .id = toRust(endpoint.id),
+                .url = toRust(endpoint.url),
+                .verify_certificate = endpoint.verifyCertificate,
+            });
+        }
+    }
+    return backend;
+}
+
+// The plugin may answer during the call: the request is recorded before it.
+void MusigServices::attachSettings(backend::IBackendSettings *settings) {
+    if (m_settings != nullptr) {
+        disconnect(m_settings, nullptr, this, nullptr);
+    }
+    m_settings = settings;
+    m_backed_up.clear();
+    m_presentation_req = 0;
+    if (settings == nullptr) {
+        return;
+    }
+    connect(settings, &backend::IService::valueResult, this, &MusigServices::onSettingsValue,
+            qontrol::UNIQUE);
+    m_presentation_req = account::nextRequestId();
+    host::request(settings, &backend::IBackendSettings::value, m_presentation_req,
+                  account::extension::ENDPOINT_PRESENTATION, QJsonValue());
+}
+
+void MusigServices::onSettingsValue(backend::RequestId request_id, const QJsonValue &payload) {
+    if (request_id == 0 || request_id != m_presentation_req) {
+        return;
+    }
+    m_presentation_req = 0;
+    auto endpoints = payload.toObject();
+    for (auto it = endpoints.constBegin(); it != endpoints.constEnd(); ++it) {
+        if (it.value().toObject().value(QStringLiteral("backup")).toBool()) {
+            m_backed_up.insert(it.key());
+        }
     }
 }
 

@@ -621,6 +621,12 @@ auto PluginRegistry::accountDeletionPending(const QString &id) const -> bool {
     });
 }
 
+auto PluginRegistry::isPluginInstalled(const QString &plugin_id) const -> bool {
+    auto record = m_records.constFind(plugin_id);
+    return record != m_records.constEnd() && (record->builtin || record->discovered) &&
+           !record->removal_phase.has_value();
+}
+
 bool PluginRegistry::isPluginEnabled(const QString &plugin_id) const {
     auto recordIt = m_records.find(plugin_id);
     if (recordIt == m_records.end()) {

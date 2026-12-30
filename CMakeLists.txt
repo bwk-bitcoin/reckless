@@ -278,6 +278,8 @@ set(RECKLESS_APP_SOURCES
     src/modules/multikey/RegisterDescriptor.cpp
     src/modules/multikey/creator/MusigCreatorModule.h
     src/modules/multikey/creator/MusigCreatorModule.cpp
+    src/modules/multikey/creator/RestoreBackend.h
+    src/modules/multikey/creator/RestoreBackend.cpp
     src/modules/multikey/creator/CreatePolicy.h
     src/modules/multikey/creator/CreatePolicy.cpp
     src/modules/multikey/creator/PathEditor.h

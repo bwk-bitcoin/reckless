@@ -19,6 +19,7 @@
 #include "interfaces/module.h"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
 #include <QMap>
@@ -353,18 +354,46 @@ public:
     using FixtureService::FixtureService;
 
     [[nodiscard]] auto settings() const -> backend::Settings override {
+        auto url = parent()->property("savedUrl").toString();
         return {.network = backend::Network::Regtest,
-                .endpoints = {backend::Endpoint{.id = pluginId(), .url = pluginId()}}};
+                .endpoints = {
+                    backend::Endpoint{.id = pluginId(), .url = url.isEmpty() ? pluginId() : url}}};
     }
 
-    void testEndpoint(backend::RequestId request_id,
-                      [[maybe_unused]] backend::Endpoint endpoint) override {
+    void testEndpoint(backend::RequestId request_id, backend::Endpoint endpoint) override {
+        if (endpoint.url == QString::fromLatin1("refused")) {
+            emit error(request_id, refusal());
+            return;
+        }
         emit endpointTested(request_id);
     }
 
+#ifdef RECKLESS_SERVICE_CHAIN_FIXTURE
+    // The module keeps the URL saved, shared by its services.
+    void save(backend::RequestId request_id, backend::Settings settings) override {
+        parent()->setProperty("savedUrl", settings.endpoints.first().url);
+        emit saved(request_id);
+    }
+
+    // Declares its endpoint fit for a backup.
+    void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
+        if (operation != QString::fromLatin1("reckless.endpointPresentation")) {
+            FixtureService::value(request_id, operation, payload);
+            return;
+        }
+        emit valueResult(request_id, QJsonObject{
+                                         { pluginId(),
+                                           QJsonObject {
+                                               {QString::fromLatin1("label"), pluginId()},
+                                               { QString::fromLatin1("backup"),
+                                                 true }
+                                           } }});
+    }
+#else
     void save(backend::RequestId request_id, [[maybe_unused]] backend::Settings settings) override {
         emit error(request_id, refusal());
     }
+#endif
 };
 
 class Q_DECL_HIDDEN FixtureModule final : public IModule, public backend::IServiceProvider {

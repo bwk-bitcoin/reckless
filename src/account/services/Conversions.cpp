@@ -2,6 +2,7 @@
 
 #include "i18n/Tr.h"
 
+#include <QJsonArray>
 #include <optional>
 #include <string>
 
@@ -353,6 +354,26 @@ auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo {
         info.warnings.append(TR("backup-warning-saved-psbts"));
     }
     return info;
+}
+
+auto toRestoreBackend(const BackupBackend &backend) -> QJsonValue {
+    if (backend.module_id.empty()) {
+        return {};
+    }
+    QJsonArray endpoints;
+    for (const auto &endpoint : backend.endpoints) {
+        endpoints.append(QJsonObject{
+            {QStringLiteral("id"), toQString(endpoint.id)},
+            {QStringLiteral("url"), toQString(endpoint.url)},
+            {QStringLiteral("verifyCertificate"), endpoint.verify_certificate},
+        });
+    }
+    return QJsonObject{
+        {QStringLiteral("moduleId"), toQString(backend.module_id)},
+        {QStringLiteral("pluginId"), toQString(backend.plugin_id)},
+        {QStringLiteral("name"), toQString(backend.name)},
+        {QStringLiteral("endpoints"), endpoints},
+    };
 }
 
 auto backupError(BackupFailure failure, const rust::String &error) -> QString {

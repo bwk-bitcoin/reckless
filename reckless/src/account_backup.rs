@@ -15,7 +15,7 @@
 //! what each carries: a descriptor alone restores the account scanning from the
 //! network's default start.
 
-use std::str::FromStr;
+use std::{path::Path, str::FromStr};
 
 use bip138::{descriptor::dpk_to_root_pk, Content};
 use bitcoin::{
@@ -36,7 +36,8 @@ use bwk_sp::{
     },
     receiver::scan_path,
 };
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -45,8 +46,8 @@ use crate::{
     bip139::{self, WalletBackup},
     config::{Config, DEFAULT_DUST_LIMIT},
     ffi::{
-        AccountBackup, BackendServer, BackupContents, BackupDropped, BackupFailure, BackupRestore,
-        BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
+        AccountBackup, BackendServer, BackupBackend, BackupContents, BackupDropped, BackupEndpoint,
+        BackupFailure, BackupRestore, BackupTip, LabelEditResult, LabelEntry, LabelKind, Network,
     },
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
@@ -84,20 +85,127 @@ pub struct Label {
 }
 
 /// The settings only Reckless reads, in the document's `proprietary` object.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 struct Settings {
-    #[serde(default)]
     plugin_id: String,
-    #[serde(default)]
     blindbit_url: String,
-    #[serde(default)]
     electrum_url: String,
-    #[serde(default)]
     verify_certificate: Option<bool>,
-    #[serde(default)]
     dust_limit: Option<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     path_names: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blockchain_backend: Option<BackendSettings>,
+}
+
+/// The blockchain backend plugin a Multikey account syncs from. It holds no secret: the
+/// plugin declares which of its endpoints a backup may hold, and nothing else of the
+/// plugin's is written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct BackendSettings {
+    module_id: String,
+    plugin_id: String,
+    name: String,
+    endpoints: Vec<BackendEndpoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct BackendEndpoint {
+    id: String,
+    url: String,
+    verify_certificate: bool,
+}
+
+/// The entry `key` of a `proprietary` object, None when missing or malformed: what one
+/// entry holds never keeps a backup from restoring.
+fn entry<T: DeserializeOwned>(object: &Value, key: &str) -> Option<T> {
+    serde_json::from_value(object.get(key)?.clone()).ok()
+}
+
+impl Settings {
+    fn read(settings: &Value) -> Self {
+        Self {
+            plugin_id: entry(settings, "plugin_id").unwrap_or_default(),
+            blindbit_url: entry(settings, "blindbit_url").unwrap_or_default(),
+            electrum_url: entry(settings, "electrum_url").unwrap_or_default(),
+            verify_certificate: entry(settings, "verify_certificate"),
+            dust_limit: entry(settings, "dust_limit"),
+            path_names: entry(settings, "path_names").unwrap_or_default(),
+            blockchain_backend: settings
+                .get("blockchain_backend")
+                .and_then(BackendSettings::read),
+        }
+    }
+}
+
+/// Whether `url` may carry credentials: a user and password, or a query, where a server
+/// takes an API key. A path carries none.
+fn may_carry_credentials(url: &str) -> bool {
+    !Path::new(url).is_absolute() && url.contains(['@', '?'])
+}
+
+impl BackendSettings {
+    /// None for the built-in Electrum, whose server the settings hold.
+    fn new(backend: &BackupBackend) -> Option<Self> {
+        if backend.module_id.is_empty() {
+            return None;
+        }
+        Some(Self {
+            module_id: backend.module_id.clone(),
+            plugin_id: backend.plugin_id.clone(),
+            name: backend.name.clone(),
+            endpoints: backend
+                .endpoints
+                .iter()
+                .filter(|endpoint| !may_carry_credentials(&endpoint.url))
+                .map(|endpoint| BackendEndpoint {
+                    id: endpoint.id.clone(),
+                    url: endpoint.url.clone(),
+                    verify_certificate: endpoint.verify_certificate,
+                })
+                .collect(),
+        })
+    }
+
+    fn read(backend: &Value) -> Option<Self> {
+        let module_id = entry::<String>(backend, "module_id").filter(|id| !id.is_empty())?;
+        let endpoints = entry::<Vec<Value>>(backend, "endpoints").unwrap_or_default();
+        Some(Self {
+            plugin_id: entry(backend, "plugin_id").unwrap_or_default(),
+            name: entry(backend, "name")
+                .filter(|name: &String| !name.is_empty())
+                .unwrap_or_else(|| module_id.clone()),
+            endpoints: endpoints.iter().filter_map(BackendEndpoint::read).collect(),
+            module_id,
+        })
+    }
+
+    fn contents(&self) -> BackupBackend {
+        BackupBackend {
+            module_id: self.module_id.clone(),
+            plugin_id: self.plugin_id.clone(),
+            name: self.name.clone(),
+            endpoints: self
+                .endpoints
+                .iter()
+                .map(|endpoint| BackupEndpoint {
+                    id: endpoint.id.clone(),
+                    url: endpoint.url.clone(),
+                    verify_certificate: endpoint.verify_certificate,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl BackendEndpoint {
+    fn read(endpoint: &Value) -> Option<Self> {
+        Some(Self {
+            id: entry(endpoint, "id")?,
+            url: entry(endpoint, "url")?,
+            verify_certificate: entry(endpoint, "verify_certificate").unwrap_or(true),
+        })
+    }
 }
 
 /// Why a backup was not made, read or restored.
@@ -383,7 +491,7 @@ fn keying(config: &Config) -> Result<Keying, String> {
     }
 }
 
-fn settings_of(config: &Config) -> Settings {
+fn settings_of(config: &Config, backend: &BackupBackend) -> Settings {
     Settings {
         plugin_id: config.plugin_id.clone(),
         blindbit_url: config.blindbit_url.clone(),
@@ -391,6 +499,7 @@ fn settings_of(config: &Config) -> Settings {
         verify_certificate: Some(config.verify_certificate),
         dust_limit: config.dust_limit,
         path_names: config.path_names.clone(),
+        blockchain_backend: BackendSettings::new(backend),
     }
 }
 
@@ -408,6 +517,7 @@ fn bip380_account(descriptor: &str, tip: Option<&Tip>) -> bip139::Account {
 /// synced to `last_height`.
 fn document(
     config: &Config,
+    backend: &BackupBackend,
     scan_start: Option<u32>,
     last_height: Option<u32>,
     tips: &[Tip],
@@ -452,7 +562,7 @@ fn document(
                 .collect(),
         );
     }
-    let settings = serde_json::to_value(settings_of(config)).map_err(|e| e.to_string())?;
+    let settings = serde_json::to_value(settings_of(config, backend)).map_err(|e| e.to_string())?;
     Ok(WalletBackup {
         name: Some(config.account_name.clone()),
         proprietary: Some(serde_json::json!({ PROPRIETARY_KEY: settings })),
@@ -460,16 +570,18 @@ fn document(
     })
 }
 
-/// The backup of the account `config` describes, with the state the account holds, and
-/// the key expressions it is not encrypted to, whose holders cannot open it with them.
+/// The backup of the account `config` describes, synced from `backend`, with the state the
+/// account holds, and the key expressions it is not encrypted to, whose holders cannot open
+/// it with them.
 pub(crate) fn backup(
     config: &Config,
+    backend: &BackupBackend,
     scan_start: Option<u32>,
     last_height: Option<u32>,
     tips: Vec<Tip>,
     labels: Vec<Label>,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let document = document(config, scan_start, last_height, &tips, labels)?;
+    let document = document(config, backend, scan_start, last_height, &tips, labels)?;
     let json = Zeroizing::new(serde_json::to_vec(&document).map_err(|e| e.to_string())?);
     let keying = keying(config)?;
     let bytes = encrypt_document(&json, keying.keys.to_vec(), &keying.paths)?;
@@ -742,15 +854,12 @@ fn multikey_account(document: &WalletBackup, restorable: &mut Restorable) -> Res
 }
 
 fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
-    let settings = match document
+    let settings = document
         .proprietary
         .as_ref()
         .and_then(|proprietary| proprietary.get(PROPRIETARY_KEY))
-    {
-        Some(settings) => serde_json::from_value::<Settings>(settings.clone())
-            .map_err(|e| Failure::Malformed(e.to_string()))?,
-        None => Settings::default(),
-    };
+        .map(Settings::read)
+        .unwrap_or_default();
     let plugin_id = if settings.plugin_id.is_empty() {
         let any_sp = descriptors(&document)?
             .iter()
@@ -896,6 +1005,12 @@ fn contents(restorable: &Restorable) -> BackupContents {
         network,
         network_known: restorable.network.is_some(),
         endpoints,
+        backend: restorable
+            .settings
+            .blockchain_backend
+            .as_ref()
+            .map(BackendSettings::contents)
+            .unwrap_or_default(),
         tips: restorable
             .tips
             .iter()
@@ -924,6 +1039,7 @@ fn contents_failed(failure: Failure) -> BackupContents {
         network: Network::Regtest,
         network_known: false,
         endpoints: vec![],
+        backend: BackupBackend::default(),
         tips: vec![],
         scan_start: 0,
         labels: 0,

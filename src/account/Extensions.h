@@ -20,7 +20,8 @@ inline const QString ENDPOINT_CAPABILITIES = QStringLiteral("reckless.endpointCa
 // IBackendSettings::value(), no payload: how Settings shows each endpoint, as {"<endpoint
 // id>": {"label", "placeholder", "connect", "disconnect": text in the current language,
 // "transport": bool (SSL and certificate toggles), "capabilities": bool
-// (ENDPOINT_CAPABILITIES under its row)}}. An endpoint left out shows by its name.
+// (ENDPOINT_CAPABILITIES under its row), "backup": bool (its URL holds no secret: a backup of
+// the account keeps it)}}. An endpoint left out shows by its name, and no backup keeps it.
 inline const QString ENDPOINT_PRESENTATION = QStringLiteral("reckless.endpointPresentation");
 
 // IAccountBackend::value(), no payload: the title of the list of each address kind's
@@ -32,5 +33,17 @@ inline const QString ADDRESS_KIND_TITLES = QStringLiteral("reckless.addressKindT
 // connection change) runs, as a bool. The same value comes as a valueEvent() of this name
 // whenever it changes.
 inline const QString ENDPOINTS_BUSY = QStringLiteral("reckless.endpointsBusy");
+
+// A built-in restore target's (IAccountBackend) valueEvent(), before each backupInspected():
+// the blockchain backend plugin the backed up account synced from, as {"moduleId",
+// "pluginId" (empty when unknown), "name", "endpoints": [{"id", "url", "verifyCertificate"}]},
+// null for Electrum. value(), payload a module id, empty for Electrum: the backend the next
+// restore() saves for the account.
+inline const QString RESTORE_BACKEND = QStringLiteral("reckless.restoreBackend");
+
+// A built-in restore target's (IAccountBackend) valueEvent(), before restored(): the account
+// made, as {"account": id, "backendSaved": bool (the backend set through RESTORE_BACKEND is
+// the account's)}.
+inline const QString RESTORED_ACCOUNT = QStringLiteral("reckless.restoredAccount");
 
 } // namespace account::extension
