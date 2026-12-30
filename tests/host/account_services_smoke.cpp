@@ -40,6 +40,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
@@ -70,6 +71,7 @@
 #include "modules/multikey/MusigStatusBar.h"
 #include "modules/multikey/SettingsExtras.h"
 #include "modules/multikey/SignModal.h"
+#include "modules/multikey/SigningSection.h"
 #undef private
 
 namespace smoke {
@@ -1250,6 +1252,29 @@ void reportChainCoin(backend::IBlockchain *chain, const QString &descriptor) {
     emit chain->coinsChanged();
 }
 
+// A path Send lists as locked is listed as spendable once the chain says so, though no coin
+// changed: on the backend's new tip, and on the controller's coin poll.
+void unlocksOnNewBlock(MusigAccountWidget *widget, backend::IBlockchain *chain) {
+    auto *section = widget->findChild<musig::SigningSection *>();
+    require(section != nullptr && section->m_leaf_combo->count() > 0, "Send lists the spend paths");
+    const auto last = section->m_leaf_combo->count() - 1;
+    const auto text = section->m_leaf_combo->itemText(last);
+    for (bool poll : {false, true}) {
+        section->m_leaves.leaves[last].spendable = false;
+        // The section writes its rows again on a language change.
+        QEvent languageChange(QEvent::LanguageChange);
+        QApplication::sendEvent(section, &languageChange);
+        require(section->m_leaf_combo->itemText(last).endsWith(TR("musig-send-locked")),
+                "the path is listed as locked");
+        if (poll) {
+            widget->controller()->pollCoins();
+        } else {
+            emit chain->stateChanged();
+        }
+        require(section->m_leaf_combo->itemText(last) == text, "a new block unlocks the path");
+    }
+}
+
 auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
     return {.outputs = {backend::Output{.address = EXTERNAL, .amount = 40000}},
             .inputs = inputs,
@@ -1386,6 +1411,7 @@ void chainSpendSmoke() {
             "the labels stay Multikey's");
 
     reportChainCoin(services.blockchain, key.descriptor);
+    unlocksOnNewBlock(widget, services.blockchain);
     ChainReplies replies;
     QObject::connect(services.transaction, &backend::ITransaction::coinsSelected, &replies,
                      &ChainReplies::onCoinsSelected, qontrol::UNIQUE);

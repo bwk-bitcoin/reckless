@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <Qontrol>
+#include <algorithm>
 #include <common.h>
 #include <cstddef>
 #include <utility>
@@ -151,6 +152,12 @@ void SigningSection::doConnect() {
             &SigningSection::onExportFailed, qontrol::UNIQUE);
     connect(m_services.blockchain, &backend::IBlockchain::coinsChanged, this,
             &SigningSection::onCoinsChanged, qontrol::UNIQUE);
+    // coinsChanged() is silent on a block that changes no coin: the controller polls the
+    // coins on each one of Electrum's, a blockchain plugin's new tip is a stateChanged().
+    connect(m_controller, &MusigAccountController::updateCoins, this,
+            &SigningSection::onChainChanged, qontrol::UNIQUE);
+    connect(m_services.blockchain, &backend::IBlockchain::stateChanged, this,
+            &SigningSection::onChainChanged, qontrol::UNIQUE);
     connect(m_services.transaction, &backend::IService::error, this,
             &SigningSection::onTransactionError, qontrol::UNIQUE);
     connect(m_controller, &AccountLifecycle::endpointStateChanged, this,
@@ -338,6 +345,8 @@ void SigningSection::closeSession() {
     m_leaf_combo->setEnabled(true);
     emit lockedChanged(false);
     updateSignState();
+    // The blocks found while the session ran.
+    onChainChanged();
 }
 
 // ===== Slots =====
@@ -382,6 +391,21 @@ void SigningSection::onCoinsSelected(const QStringList &outpoints) {
 void SigningSection::onCoinsChanged() {
     // The spend path of a running session never changes.
     if (!m_session) {
+        onCoinsSelected(m_outpoints);
+    }
+}
+
+void SigningSection::onChainChanged() {
+    // The spend path of a running session never changes.
+    if (m_session) {
+        return;
+    }
+    auto leaves =
+        m_controller->spendLeaves(m_outpoints.isEmpty() ? unspentOutpoints() : m_outpoints);
+    // Listed again only on a change: the picker may be open.
+    if (leaves.is_ok &&
+        !std::ranges::equal(leaves.leaves, m_leaves.leaves, {}, &MusigSpendLeaf::spendable,
+                            &MusigSpendLeaf::spendable)) {
         onCoinsSelected(m_outpoints);
     }
 }

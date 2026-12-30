@@ -1477,7 +1477,8 @@ account's `account::ServiceContext`, which the account controller owns:
   at a time (a change during a read is read again after it), and published on the GUI
   thread. Every getter and request of a built-in service is GUI thread only.
 - A coin is spendable when a spend path can spend it now: a Multikey coin whose only paths
-  are timelocked is not, until the validated tip meets the lock.
+  are timelocked is not, until the validated tip meets the lock. Send's spend path picker
+  follows the tip too: a block that meets a lock unlocks its path, no coin changing.
 - A coin may be published before the transaction funding it is written (the pinned bwk SP
   scanner notifies coins first). Such a read is not taken as complete: the context reads the
   funds again every second, for up to two minutes or until the history covers every coin,

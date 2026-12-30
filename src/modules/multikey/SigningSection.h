@@ -52,6 +52,9 @@ public slots:
     // every coin when none.
     void onCoinsSelected(const QStringList &outpoints);
     void onCoinsChanged();
+    // The account's chain moved, its coins maybe unchanged: lists the spend paths again
+    // when a new block locked or unlocked one.
+    void onChainChanged();
     // The account is back from an endpoint change: spend paths it could not list are
     // listed again.
     void onEndpointStateChanged();
