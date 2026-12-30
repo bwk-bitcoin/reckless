@@ -1123,7 +1123,7 @@ settings-language-saved => "Language saved. Restart Reckless to apply it everywh
 settings-disable-title => "Disable Plugin"
 
 settings-disable-question
-=> "Disable “%1” (%2)? Reckless stops all of its modules and unloads it.";;
+=> "Disable “%1” (%2)? Reckless stops the plugin and all of its modules.";;
 
 settings-disable-account-one => "1 open account closes"
 
@@ -1143,7 +1143,7 @@ settings-disable-themes
 settings-disable-refused => "Could not disable %1"
 
 settings-disable-refused-text
-=> "The plugin refused to unload. It stays enabled. Close its accounts, then try again.";;
+=> "The plugin refused to stop. It stays enabled. Close its accounts, then try again.";;
 
 settings-section-from => "From %1."
 

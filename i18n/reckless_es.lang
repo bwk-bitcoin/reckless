@@ -1443,12 +1443,12 @@ settings-disable-accounts-text
 => "NONE";;
 settings-disable-no-account => "No open account uses this plugin." => "NONE"
 settings-disable-question
-=> "Disable “%1” (%2)? Reckless stops all of its modules and unloads it."
-=> "NONE";;
+=> "Disable “%1” (%2)? Reckless stops the plugin and all of its modules."
+=> "¿Desactivar «%1» (%2)? Reckless detiene el plugin y todos sus módulos.";;
 settings-disable-refused => "Could not disable %1" => "NONE"
 settings-disable-refused-text
-=> "The plugin refused to unload. It stays enabled. Close its accounts, then try again."
-=> "NONE";;
+=> "The plugin refused to stop. It stays enabled. Close its accounts, then try again."
+=> "El plugin se negó a detenerse. Sigue activado. Cierre sus cuentas e inténtelo de nuevo.";;
 settings-disable-themes
 => "Its themes (%1) are removed. If one is in use, Reckless switches to Light."
 => "NONE";;
