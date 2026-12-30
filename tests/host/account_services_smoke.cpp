@@ -1544,6 +1544,20 @@ void blockchainBackendSmoke() {
         },
         "the chain plugin stops");
     requireMissingBackend(widget, "the chosen backend disabled, Settings names it again");
+    chooseBackend(widget, QString());
+    QPointer<musig::SettingsExtras> open = backendExtras(widget);
+    require(backendChoices(open) == QStringList{QString()},
+            "Electrum chosen, the disabled backend is no longer offered");
+    require(registry->setEnabled(CHAIN, true), "the chain plugin enable is admitted again");
+    waitFor(
+        [registry] {
+            return !registry->pluginEnablePending(CHAIN) && !registry->pluginStateLoading();
+        },
+        "the chain plugin enable completes again");
+    require(open != nullptr && open == backendExtras(widget) &&
+                backendChoices(open) == QStringList({QString(), CHAIN_MODULE}) &&
+                open->m_backend_picker->currentIndex() == 0,
+            "the open Settings offers a backend enabled meanwhile, the choice kept");
 
     Host::get()->removeInstance(MULTIKEY, multikeyModule);
     waitFor(

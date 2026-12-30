@@ -38,6 +38,8 @@ public:
 public slots:
     void onRegisterClicked();
     void onBackendActivated(int index);
+    // A plugin came or went: the backends offered are listed again.
+    void onPluginsChanged();
     // The choice was refused or not saved: the saved one shows again, with `message`.
     void onBackendFailed(const QString &message);
     // Rescan is offered for a height entered, while no rescan is asked.
@@ -51,8 +53,9 @@ protected:
     void init();
     void doConnect();
     void view();
-    // Electrum, then each installed blockchain backend, then a chosen one none supplies.
     void initBackend();
+    // Lists Electrum, then each installed blockchain backend, then a chosen one none supplies.
+    void listBackends();
     // Shows the saved choice.
     void showSavedBackend();
     // The height to rescan from, shown only while the chosen plugin supplies the blockchain.

@@ -239,6 +239,18 @@ void SettingsExtras::initBackend() {
     m_backend_picker = new catalog::ComboBox;
     m_backend_picker->setMinimumWidth(metric::SETTINGS_PICKER_WIDTH);
     m_backend_picker->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    listBackends();
+
+    m_backend_error = new catalog::Label;
+    m_backend_error->setTone(catalog::LabelTone::Error);
+    m_backend_error->setWordWrap(true);
+    m_backend_error->setText(TR("musig-backend-missing").arg(m_controller->blockchainBackend()));
+    m_backend_error->setVisible(m_controller->blockchainBackendMissing());
+    showSavedBackend();
+}
+
+void SettingsExtras::listBackends() {
+    m_backend_picker->clear();
     m_backend_picker->addItem(TR("musig-backend-electrum"), QString());
     auto *registry = AppController::get()->pluginRegistry();
     auto backends = registry != nullptr ? registry->blockchainBackends()
@@ -250,13 +262,6 @@ void SettingsExtras::initBackend() {
     if (m_backend_picker->findData(chosen) < 0) {
         m_backend_picker->addItem(chosen, chosen);
     }
-
-    m_backend_error = new catalog::Label;
-    m_backend_error->setTone(catalog::LabelTone::Error);
-    m_backend_error->setWordWrap(true);
-    m_backend_error->setText(TR("musig-backend-missing").arg(chosen));
-    m_backend_error->setVisible(m_controller->blockchainBackendMissing());
-    showSavedBackend();
 }
 
 void SettingsExtras::showSavedBackend() {
@@ -301,6 +306,10 @@ void SettingsExtras::doConnect() {
             &SettingsExtras::onBackendActivated, qontrol::UNIQUE);
     connect(m_controller, &MusigAccountController::blockchainBackendFailed, this,
             &SettingsExtras::onBackendFailed, qontrol::UNIQUE);
+    if (auto *registry = AppController::get()->pluginRegistry(); registry != nullptr) {
+        connect(registry, &PluginRegistry::enabledPluginsChanged, this,
+                &SettingsExtras::onPluginsChanged, qontrol::UNIQUE);
+    }
     connect(m_rescan_input, &catalog::ValidatedInput::textChanged, this,
             &SettingsExtras::onRescanHeightChanged, qontrol::UNIQUE);
     connect(m_rescan_btn, &QPushButton::clicked, this, &SettingsExtras::onRescanClicked,
@@ -366,6 +375,18 @@ void SettingsExtras::onBackendActivated(int index) {
     m_backend_picker->setEnabled(false);
     m_backend_error->setVisible(false);
     m_controller->chooseBlockchainBackend(moduleId);
+}
+
+void SettingsExtras::onPluginsChanged() {
+    // A choice being saved stays shown until its answer.
+    auto shown = m_backend_picker->currentData();
+    listBackends();
+    auto index = m_backend_picker->findData(shown);
+    if (index < 0) {
+        showSavedBackend();
+        return;
+    }
+    m_backend_picker->setCurrentIndex(index);
 }
 
 void SettingsExtras::onBackendFailed(const QString &message) {

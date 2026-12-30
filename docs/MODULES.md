@@ -1591,7 +1591,7 @@ A module offers itself as a blockchain backend by holding `backend::WATCH_META`
 once at activation (`src/interfaces/backend/provider.h`); the registry lists the enabled
 ones not stopping (`PluginRegistry::blockchainBackends()`). The account's Settings shows a
 Blockchain backend picker above its policy: Electrum, then each such module by its plugin's
-name.
+name, listed again when a plugin is enabled or disabled.
 
 - The choice is saved in the account's config as `blockchain_backend`, the module's `meta()`
   id; absent means Electrum.
