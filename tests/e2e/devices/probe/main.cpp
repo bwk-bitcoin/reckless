@@ -1958,7 +1958,7 @@ auto openStateWithColdcard() -> bool {
           "state setup: created with the Coldcard key");
     auto info = ::state_unlock_info();
     QString path = QString::fromStdString(std::string(info.path));
-    check(info.exists && info.device && path.startsWith(QStringLiteral("m/138'/1936225652'/")),
+    check(info.exists && info.device && path.startsWith(QStringLiteral("m/45'/1936225652'/")),
           "the device path " + path + " is read from unlock.bip138");
     check(!QFile::exists(QDir::homePath() + "/.reckless/unlock.json"), "no unlock.json");
     QFile checkFile(QDir::homePath() + "/.reckless/unlock.bip138");

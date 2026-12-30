@@ -1,7 +1,7 @@
 //! The app state, encrypted with BIP138 to a single unlock key (ws-plaude/silent#37).
 //!
 //! The unlock key is either the xpub a signing device gives at
-//! `m/138'/1936225652'/<index>'` (`1936225652` is `shut` in ASCII, the app magic, and
+//! `m/45'/1936225652'/<index>'` (`1936225652` is `shut` in ASCII, the app magic, and
 //! `<index>` a hardened index drawn when the state is created), or a random key
 //! sealed on disk under a password. With BIP138 the decryption key is that public
 //! key itself: the device's is never written anywhere, so the device is needed at
@@ -71,8 +71,10 @@ pub const CHECK_FILE: &str = "unlock.bip138";
 pub const SEALED_EXTENSION: &str = "bip138";
 const CHECK_TEXT: &str = "silent-state-v1";
 
-/// BIP138's purpose.
-pub const PURPOSE: u32 = 138;
+/// The purpose of the device path, BIP-45's: a Ledger derives under it in its Bitcoin app and
+/// in its test one, whatever their version. From 2.4.6 they derive under no other purpose
+/// followed by the app magic, shown to the user or not.
+pub const PURPOSE: u32 = 45;
 /// `shut` in ASCII (0x73687574), the app magic.
 pub const APP_MAGIC: u32 = 0x7368_7574;
 
@@ -728,8 +730,8 @@ mod tests {
     fn the_device_path_carries_the_app_magic() {
         assert_eq!(
             device_path(42).unwrap().to_string(),
-            "138'/1936225652'/42'",
-            "m/138'/1936225652'/<index>'"
+            "45'/1936225652'/42'",
+            "m/45'/1936225652'/<index>'"
         );
         assert!(draw_index().unwrap() < 0x8000_0000);
     }

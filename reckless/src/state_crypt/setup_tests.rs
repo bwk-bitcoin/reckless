@@ -120,8 +120,8 @@ fn verify(mode: &str) {
         "device" => {
             assert!(info.device, "device classification comes from check");
             assert_eq!(
-                info.path, "m/138'/1936225652'/42'",
-                "legacy device metadata retained"
+                info.path, "m/45'/1936225652'/42'",
+                "the device path is retained"
             );
             unlock_with_device(XPUB).expect("software fixture unlocks saved device check");
         }

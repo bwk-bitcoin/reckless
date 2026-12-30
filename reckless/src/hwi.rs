@@ -148,7 +148,7 @@ impl HwiService {
 
     /// The xpub at a path a device only gives once the user saw it: a Ledger refuses
     /// a path outside the standard ones unless it shows it (the app state's unlock
-    /// path, m/138'/1936225652'/<index>').
+    /// path, m/45'/1936225652'/<index>').
     pub fn get_xpub_shown(&self, req_id: u64, device_id: &str, path: &str) -> bool {
         self.request_xpub(req_id, device_id, path, true)
     }

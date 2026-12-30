@@ -1528,7 +1528,7 @@ mod ffi {
         pub exists: bool,
         /// A signing device, else a password.
         pub device: bool,
-        /// The path to ask the device for its key at, "m/138'/1936225652'/<index>'".
+        /// The path to ask the device for its key at, "m/45'/1936225652'/<index>'".
         pub path: String,
         /// Set when the check file cannot be read.
         pub error: String,
@@ -2273,7 +2273,7 @@ mod ffi {
         /// A failed draw is an error: never a fixed index.
         fn state_draw_index() -> StateIndexResult;
 
-        /// The path a device unlock key is fetched at, "m/138'/1936225652'/<index>'".
+        /// The path a device unlock key is fetched at, "m/45'/1936225652'/<index>'".
         fn state_device_path(index: u32) -> String;
 
         /// Creates the state, unlocked by the device whose xpub at the device path of
