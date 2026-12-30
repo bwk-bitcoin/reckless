@@ -252,6 +252,8 @@ auto AccountController::handleNotification(Notification notif) -> void {
     case NotificationFlag::NewBlocksDetected:
         break;
     case NotificationFlag::CoinUpdate:
+    // A proof settled, which can name what spends a coin.
+    case NotificationFlag::PaymentUpdated:
     case NotificationFlag::AddressTipChanged:
         pollCoins();
         break;

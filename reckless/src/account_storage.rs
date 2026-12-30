@@ -5,7 +5,11 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
-use bitcoin::hashes::{sha256, Hash};
+use bitcoin::{
+    consensus::{deserialize, serialize},
+    hashes::{sha256, Hash},
+    Transaction,
+};
 use bwk::{
     bwk_electrum::persistence::{BackendFactory, BackendIdentity, BackendKind},
     persist::{
@@ -20,6 +24,9 @@ use crate::{
     config::Config,
     storage::{BuiltinCaller, Client},
 };
+
+/// The transactions fetched for the account's details, which its wallet stores do not hold.
+const FETCHED_TRANSACTIONS: &str = "fetched-transactions.json";
 
 #[derive(Debug)]
 struct Lease {
@@ -174,6 +181,33 @@ impl Factory {
                     .transpose()
             },
         ))
+    }
+
+    /// The transactions keep_transactions() kept.
+    pub(crate) fn fetched_transactions(&self) -> Result<Vec<Transaction>, String> {
+        let path = format!("{}/{FETCHED_TRANSACTIONS}", self.storage.root);
+        Rows::decode(self.storage.client.read(&path)?)
+            .map_err(|e| e.to_string())?
+            .rows
+            .values()
+            .map(|bytes| deserialize(bytes).map_err(|e| e.to_string()))
+            .collect()
+    }
+
+    /// Keeps `transactions`, fetched from a server, by txid.
+    pub(crate) fn keep_transactions(&self, transactions: &[Transaction]) -> Result<(), String> {
+        if transactions.is_empty() {
+            return Ok(());
+        }
+        let path = format!("{}/{FETCHED_TRANSACTIONS}", self.storage.root);
+        self.storage.client.update(&path, false, |bytes| {
+            let mut rows = Rows::decode(bytes).map_err(|e| e.to_string())?;
+            for tx in transactions {
+                rows.rows
+                    .insert(tx.compute_txid().to_string(), serialize(tx));
+            }
+            serde_json::to_vec(&rows).map_err(|e| e.to_string())
+        })
     }
 
     pub(crate) fn failure(&self) -> String {

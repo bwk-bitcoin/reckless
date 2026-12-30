@@ -90,9 +90,22 @@ public:
         return 0;
     }
 
+    auto transactionIds() -> ReqId override {
+        return 0;
+    }
+
+    // Left unanswered.
+    auto transaction([[maybe_unused]] const QString &txid) -> ReqId override {
+        ++transactions;
+        return TRANSACTION_REQUEST;
+    }
+
     auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
         return 0;
     }
+
+    static constexpr ReqId TRANSACTION_REQUEST = 7;
+    int transactions = 0;
 
     [[nodiscard]] auto nameRequests() const -> int {
         return m_name_requests;
@@ -146,6 +159,15 @@ void allowCapabilities(IModule *module) {
             "the external fixture has persisted Account and Keys grants");
 }
 
+void setAccountGrant(IModule *module, PluginGrant grant) {
+    auto known = HostImpl::caller(module);
+    auto request = pluginaccess::request(known.pluginId, known.pluginHash);
+    require(request.is_ok, "the external fixture reads its current epoch");
+    request.access.account = grant;
+    require(pluginaccess::save(request.access, request.storage_epoch).isEmpty(),
+            "the external fixture's Account grant is persisted");
+}
+
 void cancelKeysDuringAuthorization(HostImpl *host, IModule *module, bool coordinate) {
     CountingKeys target;
     host::KeysHandle handle(host, module, &target);
@@ -184,6 +206,35 @@ void forwardPreparedNonces(HostImpl *host, IModule *module) {
             "the caller handle forwards the prepared nonces answer");
     emit target.noncesPrepared(request, fingerprint);
     require(spy.count() == 1, "a finished request is answered once");
+}
+
+// A caller gets the transactions it asked for alone, once each, and none without its grant.
+void forwardTransactions(HostImpl *host, IModule *module) {
+    ClosingAccount target;
+    host::AccountHandle handle(host, module, module, &target);
+    TransactionSpy spy;
+    QObject::connect(&handle, qOverload<ReqId, plugin::TransactionDetails>(&IAccount::transaction),
+                     &spy, &TransactionSpy::onTransaction, qontrol::UNIQUE);
+    QObject::connect(&handle, &IAccount::error, &spy, &TransactionSpy::onError, qontrol::UNIQUE);
+    plugin::TransactionDetails details{.txid = QStringLiteral("ab")};
+    auto request = handle.transaction(details.txid);
+    require(request == ClosingAccount::TRANSACTION_REQUEST && target.transactions == 1,
+            "the request reaches the account");
+    emit target.IAccount::transaction(request + 1, details);
+    require(spy.txids().isEmpty(), "another caller's answer is not passed on");
+    emit target.IAccount::transaction(request, details);
+    emit target.IAccount::transaction(request, details);
+    require(spy.txids() == QStringList{details.txid}, "its own is, once");
+
+    handle.cancelRequest(handle.transaction(details.txid));
+    emit target.IAccount::transaction(request, details);
+    require(spy.txids().size() == 1, "a cancelled request is not answered");
+
+    setAccountGrant(module, PluginGrant::Denied);
+    require(handle.transaction(details.txid) == 0 && target.transactions == 2 &&
+                spy.refusals() == 1,
+            "a refused grant answers an error, the account is not asked");
+    allowCapabilities(module);
 }
 
 enum class AccountDelivery { Forward, Pushed, Replay };
@@ -318,6 +369,18 @@ void AuthorizationLifetimeDriver::onName([[maybe_unused]] ReqId request,
     ++m_replies;
 }
 
+void TransactionSpy::onTransaction([[maybe_unused]] ReqId request,
+                                   const plugin::TransactionDetails &transaction) {
+    m_txids.append(transaction.txid);
+}
+
+void TransactionSpy::onError(std::optional<ReqId> request,
+                             [[maybe_unused]] const QString &message) {
+    if (!request.has_value()) {
+        ++m_refusals;
+    }
+}
+
 void NoncesPreparedSpy::onNoncesPrepared(ReqId request, const QString &fingerprint) {
     ++m_count;
     m_request = request;
@@ -348,5 +411,7 @@ void authorizationLifetimeSmoke(HostImpl *host, IModule *module) {
     std::fprintf(stdout, "Deleted transaction job during reply authorization: OK\n");
     forwardPreparedNonces(host, module);
     std::fprintf(stdout, "Forwarded prepared nonces through the caller handle: OK\n");
+    forwardTransactions(host, module);
+    std::fprintf(stdout, "Forwarded transactions through the caller handle: OK\n");
 }
 } // namespace smoke

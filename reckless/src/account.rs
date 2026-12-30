@@ -3,16 +3,19 @@
 //! Wraps bwk-sp::Account with CXX-compatible interface for C++ bindings.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{mpsc, Arc},
     time::Duration,
 };
 
+use bitcoin::{hashes::Hash, Txid};
 use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
 use bwk_sp::{
     account::{
-        recipient::SpRecipientAddress, sp_coin_entry_to_coin, Account as SpAccount, ScanMode,
+        coin_store::SpCoinEntry, recipient::SpRecipientAddress, sp_coin_entry_to_coin,
+        Account as SpAccount, ScanMode,
     },
+    bwk::bwk_coin::CoinStatus,
     bwk::bwk_electrum::{
         coin_store::{coin_status, Payment, PaymentType},
         header_store::InvalidCause,
@@ -20,6 +23,7 @@ use bwk_sp::{
         notification::{
             Notification as BwkNotification, SpNotification, TxListenerNotif, ValidationFailure,
         },
+        tx_store::TxEntry,
     },
     bwk_sign::{
         bwk_descriptor::wallet::WalletDescriptor, miniscript::Descriptor as MiniscriptDescriptor,
@@ -35,15 +39,16 @@ use crate::{
     backup_state::{self, AccountTx},
     config::Config,
     ffi::{
-        AccountBackup, AddressVerifyInfo, BackendErrorKind, BackupBackend, BroadcastReport,
-        CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind, LabelSnapshot,
-        Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress, ReceiveAddressResult,
-        ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, TransactionSimulation,
-        TransactionTemplate, TxResult, UnsignedPsbt,
+        AccountBackup, AccountTxids, AddressVerifyInfo, BackendErrorKind, BackupBackend,
+        BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
+        LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress,
+        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
+        TransactionSimulation, TransactionTemplate, TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
-    tx_details::{details_result, edit_scanner_label, TxSnapshot},
+    spending::{spenders, with_spender},
+    tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
 };
 
 pub(crate) const MSATS_PER_SAT: u64 = 1000;
@@ -62,6 +67,57 @@ struct AccountInner {
     verify_certificate: bool,
     /// The sp() descriptor of the config the account opened.
     descriptor: String,
+}
+
+impl AccountInner {
+    /// Every transaction of the silent payment coins and of the sub-accounts.
+    fn txids(&self) -> BTreeSet<Txid> {
+        let mut txids: BTreeSet<_> = self
+            .account
+            .tx_history()
+            .iter()
+            .map(|entry| entry.txid)
+            .collect();
+        for (outpoint, entry) in self.account.coins() {
+            txids.insert(outpoint.txid);
+            if let OutputSpendStatus::Spent { txid, .. } = entry.status() {
+                txids.insert(Txid::from_byte_array(*txid));
+            }
+        }
+        for scanner in self.account.scanners() {
+            txids.extend(scanner.tx_history().iter().map(TxEntry::txid));
+        }
+        txids
+    }
+
+    fn apply_labels(&self, details: &mut RustTxDetails) -> Result<(), String> {
+        for scanner in self.account.scanners() {
+            crate::tx_details::apply_scanner_labels(details, scanner)?;
+        }
+        for io in details.inputs.iter_mut().chain(details.outputs.iter_mut()) {
+            let outpoint = parse_outpoint(&io.outpoint).map_err(|e| e.to_string())?;
+            if let Some(label) = self.account.get_coin_label(&outpoint) {
+                io.label = label;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The status `coin` is exported with: a spent one keeps the inclusion of its funding.
+fn export_status(coin: &SpCoinEntry, header_scanner: bool) -> CoinStatus {
+    match coin.status() {
+        OutputSpendStatus::Unspent => coin_status(coin.inclusion(), header_scanner),
+        OutputSpendStatus::Spent { .. } | OutputSpendStatus::Mined { .. } => CoinStatus::Spent,
+    }
+}
+
+/// The transaction spending `coin`, None while unspent or when only its block is known.
+fn spender(coin: &SpCoinEntry) -> Option<String> {
+    match coin.status() {
+        OutputSpendStatus::Spent { txid, .. } => Some(Txid::from_byte_array(*txid).to_string()),
+        OutputSpendStatus::Unspent | OutputSpendStatus::Mined { .. } => None,
+    }
 }
 
 /// Account wrapping bwk-sp::Account.
@@ -617,15 +673,11 @@ impl Account {
         let header_scanner = inner.account.get_config().header_scanner;
         let mut coins = Vec::new();
         for (outpoint, entry) in inner.account.coins() {
-            let status = coin_status(entry.inclusion(), header_scanner);
+            let status = export_status(&entry, header_scanner);
             let mut coin = sp_coin_entry_to_coin(outpoint, &entry, status);
             coin.label = inner.account.get_coin_label(&outpoint);
-            coins.push(crate::spending::sp_coin(
-                &coin,
-                network,
-                spend_pk,
-                source.clone(),
-            )?);
+            let export = crate::spending::sp_coin(&coin, network, spend_pk, source.clone())?;
+            coins.push(with_spender(export, spender(&entry)));
         }
         let scans: Vec<_> = inner
             .account
@@ -641,6 +693,7 @@ impl Account {
             .header_store()
             .and_then(|headers| headers.chain_snapshot(heights));
         for (entries, history) in scans {
+            let spenders = spenders(&history);
             for entry in entries.into_values() {
                 let mut coin = entry.coin;
                 coin.label = inner.account.get_coin_label(&coin.outpoint);
@@ -648,7 +701,9 @@ impl Account {
                     snapshot.as_ref(),
                     crate::spending::funding_tx(&coin, &history),
                 );
-                coins.push(crate::spending::descriptor_coin(&coin, network, &funding)?);
+                let export = crate::spending::descriptor_coin(&coin, network, &funding)?;
+                let spender = spenders.get(&coin.outpoint).map(ToString::to_string);
+                coins.push(with_spender(export, spender));
             }
         }
         Ok(crate::spending::SpendCoins {
@@ -710,17 +765,37 @@ impl Account {
                 inner.verify_certificate,
                 allow_network,
             )?;
-            for scanner in inner.account.scanners() {
-                crate::tx_details::apply_scanner_labels(&mut details, scanner)?;
-            }
-            for io in details.inputs.iter_mut().chain(details.outputs.iter_mut()) {
-                let outpoint = parse_outpoint(&io.outpoint).map_err(|e| e.to_string())?;
-                if let Some(label) = inner.account.get_coin_label(&outpoint) {
-                    io.label = label;
-                }
-            }
+            inner.apply_labels(&mut details)?;
             Ok(details)
         }))
+    }
+
+    pub fn transactions(&self, txids: Vec<String>, allow_network: bool) -> Vec<RustTxDetails> {
+        let details = self.tx_snapshot().and_then(|snapshot| {
+            let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
+            let server = allow_network.then_some(TxServer {
+                endpoint: &inner.electrum_url,
+                verify: inner.verify_certificate,
+            });
+            Ok(snapshot
+                .transactions(&txids, &inner.txids(), server, &inner.factory)
+                .into_iter()
+                .map(|details| {
+                    let mut details = details?;
+                    inner.apply_labels(&mut details)?;
+                    Ok(details)
+                })
+                .collect())
+        });
+        batch_result(details, txids.len())
+    }
+
+    pub fn transaction_ids(&self) -> AccountTxids {
+        self.inner
+            .as_ref()
+            .map(AccountInner::txids)
+            .ok_or_else(|| NOT_INITIALIZED.to_string())
+            .into()
     }
 
     fn tx_snapshot(&self) -> Result<TxSnapshot, String> {
@@ -2403,23 +2478,86 @@ pub(crate) fn parse_outpoint(s: &str) -> Result<bitcoin::OutPoint, TemplateError
 mod tests {
     use bitcoin::{
         absolute::LockTime, hashes::Hash, opcodes::all::OP_RETURN, script::Builder, transaction,
-        OutPoint, ScriptBuf, Sequence, Txid,
+        Amount, BlockHash, OutPoint, ScriptBuf, Sequence, Txid,
     };
     use bwk_sp::{
-        bwk::bwk_electrum::{
-            header_store::InvalidCause,
-            notification::{SpNotification, ValidationFailure},
+        account::coin_store::SpCoinEntry,
+        bwk::{
+            bwk_coin::CoinStatus,
+            bwk_electrum::{
+                header_store::InvalidCause,
+                notification::{SpNotification, ValidationFailure},
+                tx_store::Inclusion,
+            },
         },
         bwk_tx::bwk_psbt::{Input as PsbtInput, Output as PsbtOutput, PsbtV2},
+        receiver::{OutputSpendStatus, OwnedOutput},
     };
 
     use crate::{
         account::{
-            convert_sp_notification, convert_validation_failure, fee_rate_msats, inputs_to_check,
-            outputs_to_check,
+            convert_sp_notification, convert_validation_failure, export_status, fee_rate_msats,
+            inputs_to_check, outputs_to_check, spender,
         },
         ffi::NotificationFlag,
     };
+
+    #[test]
+    fn a_spent_coin_is_exported_spent_with_its_spender_once_known() {
+        let block_hash = BlockHash::from_byte_array([3; 32]);
+        let proven = Inclusion::Verified {
+            height: 100,
+            block_hash,
+        };
+        let spender_txid = Txid::from_byte_array([8; 32]);
+        let spent = |inclusion| OutputSpendStatus::Spent {
+            txid: spender_txid.to_byte_array(),
+            inclusion,
+        };
+        for (spend_status, status, spent_by) in [
+            (OutputSpendStatus::Unspent, CoinStatus::Confirmed, None),
+            (
+                spent(Inclusion::Unconfirmed),
+                CoinStatus::Spent,
+                Some(spender_txid.to_string()),
+            ),
+            (
+                spent(proven.clone()),
+                CoinStatus::Spent,
+                Some(spender_txid.to_string()),
+            ),
+            (
+                OutputSpendStatus::Mined {
+                    height: 101,
+                    block_hash,
+                },
+                CoinStatus::Spent,
+                None,
+            ),
+        ] {
+            let coin = SpCoinEntry::new(
+                OutPoint::new(Txid::from_byte_array([7; 32]), 0),
+                OwnedOutput {
+                    inclusion: proven.clone(),
+                    tweak: [1; 32],
+                    amount: Amount::from_sat(10_000),
+                    script: ScriptBuf::new(),
+                    label: None,
+                    spend_status: spend_status.clone(),
+                },
+            );
+            assert_eq!(
+                export_status(&coin, true),
+                status,
+                "status of a coin {spend_status:?}"
+            );
+            assert_eq!(
+                spender(&coin),
+                spent_by,
+                "spender of a coin {spend_status:?}"
+            );
+        }
+    }
 
     #[test]
     fn scanner_progress_crosses_the_bridge_as_numbers() {

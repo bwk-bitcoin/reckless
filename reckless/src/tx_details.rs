@@ -3,11 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::{Address, Network, OutPoint, ScriptBuf, Transaction, TxOut, Txid};
-use bwk::bwk_electrum::{client::Client, label_store::LabelKey, scanner::ElectrumScanner};
+use bwk::bwk_electrum::{
+    client::{Client, Error as ClientError},
+    label_store::LabelKey,
+    scanner::ElectrumScanner,
+};
 
 use crate::{
+    account_storage::Factory,
     config::{certificate_check, parse_electrum_url},
-    ffi::{RustTx, RustTxDetails, RustTxIo},
+    ffi::{AccountTxids, RustTx, RustTxDetails, RustTxIo},
 };
 
 pub(crate) fn edit_scanner_label(
@@ -65,10 +70,11 @@ impl TxSnapshot {
 
     pub fn update_history_fees(&mut self) {
         for summary in &mut self.history {
-            let Some(tx) = self
-                .transactions
-                .values()
-                .find(|tx| tx.compute_txid().to_string() == summary.txid)
+            let Some(tx) = summary
+                .txid
+                .parse()
+                .ok()
+                .and_then(|txid: Txid| self.transactions.get(&txid))
             else {
                 continue;
             };
@@ -139,6 +145,76 @@ impl TxSnapshot {
         self.build_details(tx, warning)
     }
 
+    /// The details of each of `txids`, in their order. One neither the account nor `factory`
+    /// holds is fetched from `server`, over one connection for all, and kept in `factory`.
+    /// Only the transactions of `related`, the account's, are read. An unknown input amount
+    /// is left so.
+    pub fn transactions(
+        mut self,
+        txids: &[String],
+        related: &BTreeSet<Txid>,
+        server: Option<TxServer>,
+        factory: &Factory,
+    ) -> Vec<Result<RustTxDetails, String>> {
+        let wanted: Vec<_> = txids
+            .iter()
+            .map(|id| {
+                let txid = id.parse().map_err(|e| format!("Invalid txid: {e}"))?;
+                if !related.contains(&txid) {
+                    return Err(format!("{txid} is not a transaction of this account"));
+                }
+                Ok(txid)
+            })
+            .collect();
+        let errors = self.complete(wanted.iter().flatten().copied().collect(), server, factory);
+        wanted
+            .into_iter()
+            .map(|txid| {
+                let txid = txid?;
+                let tx = self.transactions.get(&txid).cloned().ok_or_else(|| {
+                    errors.get(&txid).cloned().unwrap_or_else(|| {
+                        "Transaction is not stored and cannot be fetched offline".into()
+                    })
+                })?;
+                let warning = self.resolve_prevouts(&tx, &mut None, "", false, false);
+                self.build_details(tx, warning)
+            })
+            .collect()
+    }
+
+    /// Adds those of `txids` the snapshot lacks, answering why one could not be fetched.
+    fn complete(
+        &mut self,
+        mut txids: BTreeSet<Txid>,
+        server: Option<TxServer>,
+        factory: &Factory,
+    ) -> BTreeMap<Txid, String> {
+        txids.retain(|txid| !self.transactions.contains_key(txid));
+        if txids.is_empty() {
+            return BTreeMap::new();
+        }
+        match factory.fetched_transactions() {
+            Ok(stored) => {
+                for tx in stored {
+                    self.transactions.entry(tx.compute_txid()).or_insert(tx);
+                }
+            }
+            Err(error) => log::error!("fetched transactions not read: {error}"),
+        }
+        txids.retain(|txid| !self.transactions.contains_key(txid));
+        let Some(server) = server.filter(|_| !txids.is_empty()) else {
+            return BTreeMap::new();
+        };
+        let (fetched, errors) = server.fetch(&txids);
+        if let Err(error) = factory.keep_transactions(&fetched) {
+            log::error!("fetched transactions not saved: {error}");
+        }
+        for tx in fetched {
+            self.transactions.insert(tx.compute_txid(), tx);
+        }
+        errors
+    }
+
     fn resolve_prevouts(
         &mut self,
         tx: &Transaction,
@@ -175,7 +251,7 @@ impl TxSnapshot {
         warning
     }
 
-    fn build_details(self, tx: Transaction, mut warning: String) -> Result<RustTxDetails, String> {
+    fn build_details(&self, tx: Transaction, mut warning: String) -> Result<RustTxDetails, String> {
         let txid = tx.compute_txid();
         let inputs: Vec<_> = tx
             .input
@@ -216,8 +292,9 @@ impl TxSnapshot {
         }
         let mut summary = self
             .history
-            .into_iter()
+            .iter()
             .find(|entry| entry.txid == txid.to_string())
+            .cloned()
             .unwrap_or_else(|| RustTx {
                 txid: txid.to_string(),
                 status: "unknown".into(),
@@ -250,6 +327,46 @@ impl TxSnapshot {
             chain_tip_known: self.tip.is_some(),
             ..RustTxDetails::default()
         })
+    }
+}
+
+/// The Electrum server a transaction the account does not hold is fetched from.
+pub(crate) struct TxServer<'a> {
+    pub endpoint: &'a str,
+    pub verify: bool,
+}
+
+impl TxServer<'_> {
+    /// Fetches `txids` over one connection, with why each of the others was not. A failed
+    /// connection ends it for all those left.
+    fn fetch(&self, txids: &BTreeSet<Txid>) -> (Vec<Transaction>, BTreeMap<Txid, String>) {
+        let mut fetched = Vec::new();
+        let mut errors = BTreeMap::new();
+        let mut client = connect(self.endpoint, self.verify);
+        for txid in txids {
+            let result = match &mut client {
+                Ok(connected) => connected.get_tx(*txid),
+                Err(error) => {
+                    errors.insert(*txid, error.clone());
+                    continue;
+                }
+            };
+            match result.map_err(|e| (format!("Cannot fetch transaction {txid}: {e}"), e)) {
+                Ok(tx) => match check_txid(&tx, *txid) {
+                    Ok(()) => fetched.push(tx),
+                    Err(error) => {
+                        errors.insert(*txid, error);
+                    }
+                },
+                Err((error, cause)) => {
+                    if matches!(cause, ClientError::Transport(_)) {
+                        client = Err(error.clone());
+                    }
+                    errors.insert(*txid, error);
+                }
+            }
+        }
+        (fetched, errors)
     }
 }
 
@@ -300,6 +417,33 @@ pub(crate) fn details_result(result: Result<RustTxDetails, String>) -> RustTxDet
             error,
             ..RustTxDetails::default()
         },
+    }
+}
+
+/// The details of `count` transactions, all failed when their account could not be read.
+pub(crate) fn batch_result(
+    details: Result<Vec<Result<RustTxDetails, String>>, String>,
+    count: usize,
+) -> Vec<RustTxDetails> {
+    details
+        .unwrap_or_else(|error| vec![Err(error); count])
+        .into_iter()
+        .map(details_result)
+        .collect()
+}
+
+impl From<Result<BTreeSet<Txid>, String>> for AccountTxids {
+    fn from(result: Result<BTreeSet<Txid>, String>) -> Self {
+        let error = result.as_ref().err().cloned().unwrap_or_default();
+        Self {
+            is_ok: result.is_ok(),
+            error,
+            txids: result
+                .unwrap_or_default()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
     }
 }
 
@@ -406,6 +550,7 @@ pub fn test_and_save_endpoint(
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeSet,
         io::{BufRead, BufReader, Write},
         net::TcpListener,
         thread,
@@ -414,11 +559,20 @@ mod tests {
 
     use bitcoin::{
         absolute::LockTime, consensus::encode::serialize_hex, hashes::Hash, transaction::Version,
-        Amount, Network, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, WPubkeyHash, Witness,
+        Amount, Network, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid, WPubkeyHash, Witness,
     };
     use bwk::bwk_electrum::coin_store::{Payment, PaymentStatus, PaymentType};
 
-    use crate::{account::rust_txs, ffi::RustTx, tx_details::TxSnapshot};
+    use temp_dir::TempDir;
+
+    use crate::{
+        account::rust_txs,
+        account_storage::Factory,
+        config::Config,
+        ffi::RustTx,
+        state_crypt,
+        tx_details::{TxServer, TxSnapshot},
+    };
 
     fn funding() -> Transaction {
         Transaction {
@@ -630,6 +784,104 @@ mod tests {
                 assert_eq!(details.fee, 10_000, "fetched exact fee");
             }
         }
+    }
+
+    /// Answers `requests` transaction requests on one connection: `funding()`, and an error
+    /// for any other.
+    fn transaction_server(requests: usize) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("isolated local server");
+        let endpoint = listener.local_addr().expect("server address").to_string();
+        let thread = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("client connects");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("read timeout");
+            let mut lines = BufReader::new(stream.try_clone().expect("clone socket")).lines();
+            for _ in 0..requests {
+                let line = lines.next().expect("a request").expect("read request");
+                let request: serde_json::Value = serde_json::from_str(&line).expect("JSON request");
+                let mut response = serde_json::json!({"jsonrpc": "2.0", "id": request["id"]});
+                if request["params"][0] == funding().compute_txid().to_string() {
+                    response["result"] = serialize_hex(&funding()).into();
+                } else {
+                    response["error"] = serde_json::json!({"code": 2, "message": "unknown"});
+                }
+                writeln!(stream, "{response}").expect("send answer");
+            }
+        });
+        (endpoint, thread)
+    }
+
+    #[test]
+    fn missing_transactions_are_fetched_over_one_connection_and_kept() {
+        state_crypt::unlock_for_tests();
+        let directory = TempDir::new().expect("isolated account");
+        let mut config = Config::new(
+            "fetched".into(),
+            crate::ffi::Network::Regtest,
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+        );
+        config.plugin_id = "musig".into();
+        config.data_dir = directory.path().into();
+        let factory = Factory::open(&config).expect("account storage");
+        let held = spend().compute_txid();
+        let fetched = funding().compute_txid();
+        let unknown = Txid::from_byte_array([9; 32]);
+        let unrelated = Txid::from_byte_array([10; 32]);
+        let related = BTreeSet::from([held, fetched, unknown]);
+        let wanted = [held, fetched, unknown, unrelated].map(|txid| txid.to_string());
+
+        let (endpoint, server) = transaction_server(2);
+        let answers = snapshot(false).transactions(
+            &wanted,
+            &related,
+            Some(TxServer {
+                endpoint: &endpoint,
+                verify: true,
+            }),
+            &factory,
+        );
+        server.join().expect("one connection, two requests");
+        let txids: Vec<_> = answers
+            .iter()
+            .map(|answer| answer.as_ref().ok().map(|details| details.tx.txid.clone()))
+            .collect();
+        assert_eq!(
+            txids,
+            [
+                Some(held.to_string()),
+                Some(fetched.to_string()),
+                None,
+                None
+            ],
+            "held and fetched ones answer, in the order asked"
+        );
+        assert!(
+            answers[3]
+                .as_ref()
+                .is_err_and(|error| error.contains("not a transaction of this account")),
+            "one of another account is refused without a request"
+        );
+
+        let offline = snapshot(false).transactions(&wanted[1..3], &related, None, &factory);
+        assert!(offline[0].is_ok(), "fetched once: kept for the next time");
+        assert!(
+            offline[1]
+                .as_ref()
+                .is_err_and(|error| error.contains("offline")),
+            "one not held is refused offline"
+        );
+        let alone = snapshot(false)
+            .transactions(&wanted[..1], &related, None, &factory)
+            .remove(0)
+            .expect("held transaction");
+        assert!(
+            !alone.inputs[0].value_known && !alone.fee_known,
+            "no previous transaction is looked up for an input amount"
+        );
     }
 
     #[test]

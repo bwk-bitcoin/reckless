@@ -679,6 +679,10 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
             qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QString>(&IAccount::descriptor), this,
             &AccountHandle::onDescriptor, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, QStringList>(&IAccount::transactionIds), this,
+            &AccountHandle::onTransactionIds, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, plugin::TransactionDetails>(&IAccount::transaction), this,
+            &AccountHandle::onTransaction, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QByteArray>(&IAccount::raw), this, &AccountHandle::onRaw,
             qontrol::UNIQUE);
     connect(target, &IAccount::error, this, &AccountHandle::onError, qontrol::UNIQUE);
@@ -832,6 +836,14 @@ ReqId AccountHandle::descriptor() {
     return forward([](IAccount *account) { return account->descriptor(); });
 }
 
+ReqId AccountHandle::transactionIds() {
+    return forward([](IAccount *account) { return account->transactionIds(); });
+}
+
+ReqId AccountHandle::transaction(const QString &txid) {
+    return forward([&txid](IAccount *account) { return account->transaction(txid); });
+}
+
 ReqId AccountHandle::raw(const QByteArray &request) {
     return forward([&request](IAccount *account) { return account->raw(request); });
 }
@@ -863,6 +875,15 @@ void AccountHandle::onChangeAddress(ReqId req_id, const QString &address) {
 
 void AccountHandle::onDescriptor(ReqId req_id, const QString &descriptor) {
     relay(req_id, [this, req_id, descriptor]() { emit IAccount::descriptor(req_id, descriptor); });
+}
+
+void AccountHandle::onTransactionIds(ReqId req_id, const QStringList &txids) {
+    relay(req_id, [this, req_id, txids]() { emit IAccount::transactionIds(req_id, txids); });
+}
+
+void AccountHandle::onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction) {
+    relay(req_id,
+          [this, req_id, transaction]() { emit IAccount::transaction(req_id, transaction); });
 }
 
 void AccountHandle::onRaw(ReqId req_id, const QByteArray &response) {

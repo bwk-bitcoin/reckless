@@ -5,7 +5,9 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
+#include <optional>
 
 class HostImpl;
 class IModule;
@@ -78,6 +80,28 @@ private:
     int m_count = 0;
     ReqId m_request = 0;
     QString m_fingerprint;
+};
+
+// Records the transactions a caller handle passes on, and its refusals.
+class TransactionSpy final : public QObject {
+    Q_OBJECT
+
+public:
+    [[nodiscard]] auto txids() const -> QStringList {
+        return m_txids;
+    }
+
+    [[nodiscard]] auto refusals() const -> int {
+        return m_refusals;
+    }
+
+public slots:
+    void onTransaction(ReqId request, const plugin::TransactionDetails &transaction);
+    void onError(std::optional<ReqId> request, const QString &message);
+
+private:
+    QStringList m_txids;
+    int m_refusals = 0;
 };
 
 void authorizationLifetimeSmoke(HostImpl *host, IModule *module);

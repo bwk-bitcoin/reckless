@@ -224,7 +224,7 @@ void MusigServices::feedChain() {
     }
     if (m_chain == nullptr) {
         wallet->clear_chain_view();
-        onLocksChanged();
+        owner()->pollCoins();
         return;
     }
     ChainView view{};
@@ -235,7 +235,7 @@ void MusigServices::feedChain() {
     if (!wallet->set_chain_view(std::move(view))) {
         qWarning() << "MusigServices: the account refused what its blockchain backend reports";
     }
-    onLocksChanged();
+    owner()->pollCoins();
 }
 
 void MusigServices::revealChange(quint32 descriptor, quint32 keychain, quint32 index,

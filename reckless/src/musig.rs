@@ -21,7 +21,7 @@ use bwk::{
     },
     bwk_electrum::{
         address_store::AddressEntry, label_store::LabelKey,
-        notification::Notification as BwkNotification, scanner::ElectrumScanner,
+        notification::Notification as BwkNotification, scanner::ElectrumScanner, tx_store::TxEntry,
     },
     bwk_sign::{miniscript, musig::MusigRound as BwkMusigRound},
     bwk_tx::{
@@ -44,15 +44,15 @@ use crate::{
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
     ffi::{
-        AccountBackup, AddressVerifyInfo, BackupBackend, BroadcastRecord, BroadcastReport,
-        ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
-        LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCoinLock, MusigCoinLocks,
-        MusigCosignerStatus, MusigDescriptorResult, MusigElectrumUrlResult, MusigFinalizeResult,
-        MusigPathLock, MusigReceiveAddress, MusigRound, MusigRoundStatus, MusigSpendLeaf,
-        MusigSpendLeaves, Network, Output, ReceiveAddress, ReceiveAddressResult, ReceiveKind,
-        RustChainTip, RustCoin, RustTx, RustTxDetails, SavedPsbtAttemptState, SavedPsbtEntry,
-        SavedPsbtImport, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset,
-        SavedPsbtRestore, TransactionSimulation, TransactionTemplate, UnsignedPsbt,
+        AccountBackup, AccountTxids, AddressVerifyInfo, BackupBackend, BroadcastRecord,
+        BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot,
+        LabelEditResult, LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCoinLock,
+        MusigCoinLocks, MusigCosignerStatus, MusigDescriptorResult, MusigElectrumUrlResult,
+        MusigFinalizeResult, MusigPathLock, MusigReceiveAddress, MusigRound, MusigRoundStatus,
+        MusigSpendLeaf, MusigSpendLeaves, Network, Output, ReceiveAddress, ReceiveAddressResult,
+        ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, SavedPsbtAttemptState,
+        SavedPsbtEntry, SavedPsbtImport, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
+        SavedPsbtReset, SavedPsbtRestore, TransactionSimulation, TransactionTemplate, UnsignedPsbt,
     },
     keys::{
         bridge::{merge_signed_psbt, musig_session_restart},
@@ -62,8 +62,8 @@ use crate::{
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
     spend_paths::{blocks_left, paths_of_tx},
-    spending::account_type,
-    tx_details::{details_result, edit_scanner_label, TxSnapshot},
+    spending::{account_type, spenders, with_spender},
+    tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
 };
 
 /// A MuSig2 policy account, wrapping bwk::Account.
@@ -639,6 +639,7 @@ impl MusigAccount {
         let scanner = inner.account.scanner();
         let entries = scanner.coins();
         let history = scanner.tx_history();
+        let spenders = spenders(&history);
         let snapshot = inner.account.header_store().and_then(|headers| {
             headers.chain_snapshot(crate::spending::funding_heights(
                 entries.values().map(|entry| &entry.coin),
@@ -652,7 +653,9 @@ impl MusigAccount {
                     snapshot.as_ref(),
                     crate::spending::funding_tx(&entry.coin, &history),
                 );
+                let spender = spenders.get(&entry.coin.outpoint).map(ToString::to_string);
                 crate::spending::descriptor_coin(&entry.coin, inner.config.network, &funding)
+                    .map(|coin| with_spender(coin, spender))
             })
             .collect::<Result<Vec<_>, _>>()
             .map(|coins| crate::spending::SpendCoins {
@@ -717,6 +720,39 @@ impl MusigAccount {
             crate::tx_details::apply_scanner_labels(&mut details, inner.account.scanner())?;
             Ok(details)
         }))
+    }
+
+    pub fn transactions(&self, txids: Vec<String>, allow_network: bool) -> Vec<RustTxDetails> {
+        let details = self.tx_snapshot().and_then(|snapshot| {
+            let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
+            let server = allow_network.then_some(TxServer {
+                endpoint: &inner.config.electrum_url,
+                verify: inner.config.verify_certificate,
+            });
+            let scanner = inner.account.scanner();
+            let related = scanner.tx_history().iter().map(TxEntry::txid).collect();
+            Ok(snapshot
+                .transactions(&txids, &related, server, &inner.factory)
+                .into_iter()
+                .map(|details| {
+                    let mut details = details?;
+                    crate::tx_details::apply_scanner_labels(&mut details, scanner)?;
+                    Ok(details)
+                })
+                .collect())
+        });
+        batch_result(details, txids.len())
+    }
+
+    pub fn transaction_ids(&self) -> AccountTxids {
+        self.inner
+            .as_ref()
+            .map(|inner| {
+                let history = inner.account.scanner().tx_history();
+                history.iter().map(TxEntry::txid).collect()
+            })
+            .ok_or_else(|| NOT_INITIALIZED.to_string())
+            .into()
     }
 
     fn tx_snapshot(&self) -> Result<TxSnapshot, String> {
@@ -2579,7 +2615,10 @@ fn chain_spending_coins(
 ) -> Result<crate::spending::SpendCoins, String> {
     let coins = chain
         .fundings()
-        .map(|(coin, funding)| crate::spending::descriptor_coin(coin, network, &funding))
+        .map(|(coin, funding)| {
+            crate::spending::descriptor_coin(coin, network, &funding)
+                .map(|export| with_spender(export, chain.spender(&coin.outpoint)))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(crate::spending::SpendCoins {
         coins,
@@ -3667,6 +3706,88 @@ mod tests {
             .iter()
             .map(|lock| lock.known.then_some(lock.blocks))
             .collect()
+    }
+
+    /// Every coin of `account` with what spends it.
+    fn spenders_of(account: &MusigAccount) -> Vec<(String, String)> {
+        let coins = account.spending_coins();
+        assert!(coins.is_ok, "the coins are exported: {}", coins.error);
+        coins
+            .coins
+            .into_iter()
+            .map(|coin| (coin.outpoint, coin.spent_by))
+            .collect()
+    }
+
+    #[test]
+    fn spent_coins_name_their_spender_and_the_account_lists_its_transactions() {
+        let (_directory, account) = chain_account();
+        let scanner = account.inner.as_ref().expect("account").account.scanner();
+        let transaction = |previous, script_pubkey, value| Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: previous,
+                ..TxIn::default()
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(value),
+                script_pubkey,
+            }],
+        };
+        let foreign = OutPoint::new(Txid::from_byte_array([44; 32]), 0);
+        let funding = transaction(foreign, scanner.recv_at(0).script_pubkey(), 60_000);
+        let coin = OutPoint::new(funding.compute_txid(), 0);
+        scanner.record_unconfirmed_spend(&funding);
+        assert_eq!(
+            spenders_of(&account),
+            [(coin.to_string(), String::new())],
+            "nothing spends the coin"
+        );
+        let spend = transaction(coin, ScriptBuf::new_op_return([1]), 50_000);
+        scanner.record_unconfirmed_spend(&spend);
+        let spender = spend.compute_txid().to_string();
+        assert_eq!(
+            spenders_of(&account),
+            [(coin.to_string(), spender.clone())],
+            "an unconfirmed transaction spends it"
+        );
+
+        let ids = account.transaction_ids();
+        assert!(ids.is_ok, "the transactions are listed: {}", ids.error);
+        assert_eq!(
+            ids.txids.iter().cloned().collect::<BTreeSet<_>>(),
+            BTreeSet::from([coin.txid.to_string(), spender.clone()]),
+            "the funding and the spend"
+        );
+        let details =
+            account.transactions(vec![spender, coin.txid.to_string(), "bad".into()], false);
+        assert_eq!(details.len(), 3, "each request is answered");
+        assert!(details[0].is_ok, "held: {}", details[0].error);
+        assert_eq!(details[0].fee, 10_000, "the spent coin tells the fee");
+        assert!(
+            details[1].is_ok && !details[1].inputs[0].value_known && !details[1].fee_known,
+            "an input of someone else is unknown, not an error: {}",
+            details[1].error
+        );
+        assert!(!details[2].is_ok, "an invalid txid is refused");
+    }
+
+    #[test]
+    fn a_backend_coin_names_the_spender_it_reports() {
+        let (_directory, account) = chain_account();
+        let view = chain_view(&account, 20);
+        let expected: BTreeSet<_> = view
+            .outputs
+            .iter()
+            .map(|output| (output.outpoint.clone(), output.spent_by.clone()))
+            .collect();
+        assert!(account.set_chain_view(view), "report taken");
+        assert_eq!(
+            spenders_of(&account).into_iter().collect::<BTreeSet<_>>(),
+            expected,
+            "as the backend reports them"
+        );
     }
 
     #[test]

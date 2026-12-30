@@ -473,6 +473,8 @@ mod ffi {
         pub has_height: bool,
         pub label: String,
         pub status: SpendCoinStatus,
+        /// The txid spending the coin, empty while unspent or when unknown.
+        pub spent_by: String,
         pub variants: Vec<RustSpendVariant>,
     }
 
@@ -843,6 +845,13 @@ mod ffi {
         pub fee_rate: f64,
         pub chain_tip: u32,
         pub chain_tip_known: bool,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct AccountTxids {
+        pub is_ok: bool,
+        pub error: String,
+        pub txids: Vec<String>,
     }
 
     #[derive(Debug, Clone, Default)]
@@ -2772,6 +2781,15 @@ mod ffi {
         fn close_backend(self: &mut Account);
         fn shutdown_backend(self: &mut Account) -> String;
         fn tx_details(self: &Account, txid: &str, allow_network: bool) -> RustTxDetails;
+        /// The details of each of `txids`, in their order. One the account does not hold is
+        /// fetched once, when `allow_network`; an unknown input amount is left unknown.
+        fn transactions(
+            self: &Account,
+            txids: Vec<String>,
+            allow_network: bool,
+        ) -> Vec<RustTxDetails>;
+        /// The txid of every transaction of the account.
+        fn transaction_ids(self: &Account) -> AccountTxids;
         fn update_tx_label(self: &Account, txid: String, label: String) -> LabelEditResult;
 
         /// Get the account SP descriptor.
@@ -3489,6 +3507,15 @@ mod ffi {
         ) -> LabelEditResult;
         fn payment_history(self: &MusigAccount) -> Vec<RustTx>;
         fn tx_details(self: &MusigAccount, txid: &str, allow_network: bool) -> RustTxDetails;
+        /// The details of each of `txids`, in their order. One the account does not hold is
+        /// fetched once, when `allow_network`; an unknown input amount is left unknown.
+        fn transactions(
+            self: &MusigAccount,
+            txids: Vec<String>,
+            allow_network: bool,
+        ) -> Vec<RustTxDetails>;
+        /// The txid of every transaction of the account.
+        fn transaction_ids(self: &MusigAccount) -> AccountTxids;
         fn update_tx_label(self: &MusigAccount, txid: String, label: String) -> LabelEditResult;
         fn reopen_backend(self: &mut MusigAccount, connect_electrum: bool) -> EndpointResult;
         fn close_backend(self: &mut MusigAccount);
@@ -4204,9 +4231,9 @@ pub use endpoint::{
 pub use error::{notification_error_kind, validation_error_kind};
 pub use feed::{new_feed_state, FeedState};
 pub use ffi::{
-    AccountBackup, AccountCreationResult, AmountParseResult, AppCatalogEntry, BackendErrorKind,
-    BackendInfo, BackendServer, BackupBackend, BackupContents, BackupEndpoint, BackupFailure,
-    BackupRestore, BackupTip, BroadcastOutcome, BroadcastReport, CameraFrameResult,
+    AccountBackup, AccountCreationResult, AccountTxids, AmountParseResult, AppCatalogEntry,
+    BackendErrorKind, BackendInfo, BackendServer, BackupBackend, BackupContents, BackupEndpoint,
+    BackupFailure, BackupRestore, BackupTip, BroadcastOutcome, BroadcastReport, CameraFrameResult,
     CameraListResult, ConnectionResult, CoordinationResult, CraftOutcome, EndpointPhase,
     EndpointResult, EndpointSetting, FeeParseResult, FeedPrice, FeedQuote, FeedSelection,
     FeedSourceState, FingerprintsResult, FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure,

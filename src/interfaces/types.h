@@ -66,6 +66,39 @@ struct Coin {
     SpendCoinStatus status = SpendCoinStatus::Unconfirmed;
     std::optional<quint64> confirmationHeight;
     QList<SpendVariant> variants;
+    // Hex txid of the transaction spending the coin, confirmed or not. Empty while unspent,
+    // or when the spender is unknown: an sp account whose scan only told the block of the
+    // spend finds it through its Electrum server once connected.
+    QString spentBy;
+};
+
+// One input or output of a transaction.
+struct TransactionIo {
+    // txid:vout, of the output an input spends or of the output itself.
+    QString outpoint;
+    // In satoshis, unset when unknown.
+    std::optional<quint64> amount;
+    // Empty when the script has none (OP_RETURN), or when unknown.
+    QString address;
+    // The label of `outpoint`, empty for none.
+    QString label;
+};
+
+// One transaction of an account.
+struct TransactionDetails {
+    // Hex.
+    QString txid;
+    // Of the block confirming it, unset while unconfirmed.
+    std::optional<quint64> height;
+    // Unix time of that block, in seconds, unset while unconfirmed or unknown.
+    std::optional<quint64> timestamp;
+    // In satoshis, unset when unknown.
+    std::optional<quint64> fee;
+    // The transaction's label, empty for none.
+    QString label;
+    // All of them, in transaction order.
+    QList<TransactionIo> inputs;
+    QList<TransactionIo> outputs;
 };
 
 struct SelectedInput {
@@ -159,6 +192,7 @@ struct Confirmation {
 
 Q_DECLARE_METATYPE(plugin::Coin)
 Q_DECLARE_METATYPE(plugin::Balance)
+Q_DECLARE_METATYPE(plugin::TransactionDetails)
 Q_DECLARE_METATYPE(QList<plugin::Coin>)
 Q_DECLARE_METATYPE(std::optional<plugin::ChainTip>)
 Q_DECLARE_METATYPE(std::optional<ReqId>)

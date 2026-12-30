@@ -192,7 +192,8 @@ public:
 
     // One coinbase output per watched descriptor, at index 0 of its first branch, its
     // script this plugin's id. Once a test sets "fixtureOutputs", a list of maps of
-    // outpoint, amount, script, keychain, index and height, those outputs of descriptor 0.
+    // outpoint, amount, script, keychain, index, height and spentBy, those outputs of
+    // descriptor 0.
     [[nodiscard]] auto ownedOutputs() const -> QList<backend::OwnedOutput> override {
         QList<backend::OwnedOutput> outputs;
         if (property("fixtureOutputs").isValid()) {
@@ -204,7 +205,8 @@ public:
                      .scriptPubKey = output.value(QString::fromLatin1("script")).toByteArray(),
                      .keychain = output.value(QString::fromLatin1("keychain")).toUInt(),
                      .index = output.value(QString::fromLatin1("index")).toUInt(),
-                     .height = output.value(QString::fromLatin1("height")).toULongLong()});
+                     .height = output.value(QString::fromLatin1("height")).toULongLong(),
+                     .spentBy = output.value(QString::fromLatin1("spentBy")).toString()});
             }
             return outputs;
         }
@@ -268,9 +270,18 @@ public:
         emit error(request_id, refusal());
     }
 
-    void fetchTransactionDetails(backend::RequestId request_id,
-                                 [[maybe_unused]] QString txid) override {
-        emit error(request_id, refusal());
+    // Knows the transaction whose txid the "fixtureTransaction" property holds: confirmed at
+    // the tip, spending an output of unknown amount.
+    void fetchTransactionDetails(backend::RequestId request_id, QString txid) override {
+        if (property("fixtureTransaction").toString() != txid) {
+            emit error(request_id, refusal());
+            return;
+        }
+        emit transactionDetailsFetched(
+            request_id,
+            {.transaction = {.txid = txid, .label = pluginId(), .height = state().tip},
+             .inputs = {{.outpoint = pluginId()}},
+             .outputs = {{.outpoint = txid + QString::fromLatin1(":0"), .amount = OUTPUT_SATS}}});
     }
 
     void broadcast(backend::RequestId request_id,

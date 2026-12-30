@@ -2,6 +2,7 @@
 
 #include "AccountController.h"
 #include "account/Spending.h"
+#include "modules/shared/AccountTransactions.h"
 
 #include <QMap>
 #include <QString>
@@ -19,6 +20,7 @@ auto toQString(rust::String value) -> QString {
 
 SpAccount::SpAccount(AccountController *controller) : m_controller(controller) {
     if (m_controller != nullptr) {
+        m_transactions = new AccountTransactions(m_controller, this);
         connect(m_controller, &AccountController::updateCoins, this,
                 &SpAccount::onControllerCoinsUpdate, qontrol::UNIQUE);
         connect(m_controller, &AccountController::updateBalance, this,
@@ -100,6 +102,29 @@ ReqId SpAccount::descriptor() {
     }
     emit IAccount::descriptor(reqId, toQString(m_controller->getAccount().value()->descriptor()));
     return reqId;
+}
+
+ReqId SpAccount::transactionIds() {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_transactions->list(reqId);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::transaction(const QString &txid) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_transactions->fetch(reqId, txid);
+    }
+    return reqId;
+}
+
+void SpAccount::cancelRequest(ReqId req_id) {
+    if (m_transactions != nullptr) {
+        m_transactions->cancel(req_id);
+    }
+    IAccount::cancelRequest(req_id);
 }
 
 ReqId SpAccount::raw(const QByteArray &request) {

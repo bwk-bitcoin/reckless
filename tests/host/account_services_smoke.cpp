@@ -29,12 +29,14 @@
 #include "host/PluginRegistry.h"
 #include "host/ServiceAssembly.h"
 #include "i18n/Tr.h"
+#include "interfaces/account.h"
 #include "interfaces/backend/account.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/labels.h"
 #include "interfaces/backend/provider.h"
 #include "interfaces/backend/settings.h"
 #include "interfaces/backend/transaction.h"
+#include "interfaces/instance.h"
 #include "interfaces/keys.h"
 #include "interfaces/module.h"
 #include "modules/keys/DeviceName.h"
@@ -47,6 +49,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1355,6 +1358,50 @@ public slots:
     }
 };
 
+// What the Multikey account's public IAccount answers and pushes.
+class PublicReplies final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit PublicReplies(IAccount *account) {
+        connect(account, qOverload<ReqId, QStringList>(&IAccount::transactionIds), this,
+                &PublicReplies::onTransactionIds, qontrol::UNIQUE);
+        connect(account, qOverload<ReqId, plugin::TransactionDetails>(&IAccount::transaction), this,
+                &PublicReplies::onTransaction, qontrol::UNIQUE);
+        connect(account, &IAccount::error, this, &PublicReplies::onError, qontrol::UNIQUE);
+        connect(account,
+                qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(
+                    &IAccount::coins),
+                this, &PublicReplies::onCoins, qontrol::UNIQUE);
+    }
+
+    QHash<ReqId, QStringList> txids;
+    QHash<ReqId, plugin::TransactionDetails> transactions;
+    QList<ReqId> errors;
+    QList<plugin::Coin> pushed;
+
+public slots:
+
+    void onTransactionIds(ReqId req_id, const QStringList &listed) {
+        txids.insert(req_id, listed);
+    }
+
+    void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction) {
+        transactions.insert(req_id, transaction);
+    }
+
+    void onError(std::optional<ReqId> req_id, [[maybe_unused]] const QString &message) {
+        errors.append(req_id.value_or(0));
+    }
+
+    void onCoins(ReqId req_id, const QList<plugin::Coin> &coins,
+                 [[maybe_unused]] const std::optional<plugin::ChainTip> &tip) {
+        if (req_id == 0) {
+            pushed = coins;
+        }
+    }
+};
+
 // The answers of the Multikey account's exports. Each export opens the modal handing the
 // PSBT out, its own loop holding the GUI thread until it closes: closed once it runs, any
 // other modal taken as a failure.
@@ -1470,6 +1517,72 @@ void keepsPickedPath(MusigAccountWidget *widget) {
     waitFor([section] { return section->leavesListed(); }, "the paths are listed again");
     require(combo->currentIndex() == last, "the picked path is selected once listed again");
     combo->setCurrentIndex(0);
+}
+
+auto publicAccount() -> IAccount * {
+    for (auto *instance : dynamic_cast<HostImpl *>(Host::get())->liveInstances()) {
+        if (instance->id() == MULTIKEY) {
+            return instance->account();
+        }
+    }
+    qFatal("account services: the Multikey account has no public capability");
+}
+
+// Over a backend, the public account tells what spends a coin, on the change itself, and
+// answers the transactions the backend knows.
+void backendTransactions(backend::IBlockchain *chain, const QString &descriptor) {
+    auto *account = publicAccount();
+    PublicReplies replies(account);
+    const QString spender(64, QLatin1Char('5'));
+    auto outputs = chain->property("fixtureOutputs").toList();
+    auto spent = outputs.first().toMap();
+    spent.insert(QStringLiteral("spentBy"), spender);
+    chain->setProperty("fixtureOutputs", QVariantList{spent});
+    emit chain->coinsChanged();
+    waitFor([&replies] { return replies.pushed.size() == 1 && replies.pushed.first().spent; },
+            "the coins are pushed again once the backend reports a spend");
+    require(replies.pushed.first().spentBy == spender, "the coin names what spends it");
+
+    auto listed = replies.txids.value(account->transactionIds());
+    require(listed.size() == 3 && listed.contains(CHAIN) && listed.contains(spender) &&
+                listed.contains(CHAIN_COIN.section(':', 0, 0)),
+            "the history, the coins' funding and their spends are listed");
+
+    auto unknown = account->transaction(spender);
+    require(replies.errors == QList<ReqId>{unknown}, "a transaction the backend lacks is refused");
+    chain->setProperty("fixtureTransaction", spender);
+    auto found = replies.transactions.value(account->transaction(spender));
+    require(found.txid == spender && found.label == CHAIN && found.height == CHAIN_TIP &&
+                !found.fee.has_value() && !found.inputs.first().amount.has_value() &&
+                found.outputs.first().amount == OUTPUT_SATS,
+            "the backend's transaction is answered, what it does not know unset");
+
+    reportChainCoin(chain, descriptor);
+    waitFor(
+        [&replies] {
+            return !replies.pushed.first().spent && replies.pushed.first().spentBy.isEmpty();
+        },
+        "a dropped spend frees the coin");
+}
+
+// On Electrum, offline: more requests than one read takes are each answered once, but a
+// cancelled one.
+void queuedTransactions() {
+    constexpr int REQUESTS = 60;
+    auto *account = publicAccount();
+    PublicReplies replies(account);
+    auto listing = account->transactionIds();
+    QList<ReqId> asked;
+    for (int i = 0; i < REQUESTS; ++i) {
+        asked.append(account->transaction(QString(64, QLatin1Char('5'))));
+    }
+    account->cancelRequest(asked.takeLast());
+    waitFor([&replies] { return replies.errors.size() >= REQUESTS - 1; },
+            "every request is answered");
+    spin(PROBE_MS);
+    require(replies.txids.contains(listing), "the account lists its transactions");
+    require(replies.errors == asked && replies.transactions.isEmpty(),
+            "each is refused once, in order, the cancelled one never answered");
 }
 
 auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
@@ -1632,6 +1745,7 @@ void chainSpendSmoke() {
     reportChainCoin(services.blockchain, key.descriptor);
     unlocksOnNewBlock(widget, services.blockchain);
     keepsPickedPath(widget);
+    backendTransactions(services.blockchain, key.descriptor);
     ChainReplies replies;
     QObject::connect(services.transaction, &backend::ITransaction::coinsSelected, &replies,
                      &ChainReplies::onCoinsSelected, qontrol::UNIQUE);
@@ -1670,6 +1784,8 @@ void chainSpendSmoke() {
     auto electrum = widget->shell()->services().transaction->craft(payment({CHAIN_COIN}));
     require(!electrum.completion.complete,
             "Electrum chosen again, the backend's coin is no longer the account's");
+    waitFor([account] { return !account->endpointOperationsBusy(); }, "Electrum is left alone");
+    queuedTransactions();
 
     Host::get()->removeInstance(MULTIKEY, multikeyModule);
     waitFor(

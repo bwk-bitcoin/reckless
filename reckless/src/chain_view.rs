@@ -31,6 +31,8 @@ const BRANCHES: usize = 2;
 struct ChainCoin {
     coin: Coin,
     coinbase: bool,
+    /// The txid spending it, empty while unspent.
+    spent_by: String,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +100,14 @@ impl ChainView {
     /// The coin at `outpoint`, spent or not.
     pub(crate) fn coin(&self, outpoint: &OutPoint) -> Option<&Coin> {
         self.coins.get(outpoint).map(|coin| &coin.coin)
+    }
+
+    /// The txid spending the coin at `outpoint`, None while unspent.
+    pub(crate) fn spender(&self, outpoint: &OutPoint) -> Option<String> {
+        self.coins
+            .get(outpoint)
+            .map(|coin| coin.spent_by.clone())
+            .filter(|txid| !txid.is_empty())
     }
 
     /// Whether the coin at `outpoint` can be spent in the next block: unspent, and a
@@ -272,5 +282,6 @@ fn chain_coin(
             },
         },
         coinbase: output.coinbase,
+        spent_by: output.spent_by,
     })
 }

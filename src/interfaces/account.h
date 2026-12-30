@@ -7,6 +7,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <interfaces/types.h>
 
@@ -27,6 +28,13 @@ public:
     // The account's full descriptor, answered on descriptor(ReqId, QString). For an sp
     // account too: whoever holds it can scan the account.
     virtual ReqId descriptor() = 0;
+    // The txid of every transaction of the account: those creating or spending one of its
+    // coins. In no particular order.
+    virtual ReqId transactionIds() = 0;
+    // The transaction of hex txid `txid`, one of transactionIds(). One the account does not
+    // hold is fetched once, from the account's own server; error() while it cannot be, or
+    // for a transaction not of the account. Many can be asked for at once: they queue.
+    virtual ReqId transaction(const QString &txid) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;
 
     // Retires this request's reply. Already-running backend work may finish.
@@ -52,13 +60,15 @@ signals:
     void info(ReqId req_id, QMap<QString, QString> info);
     // `tip` is the chain the variants' maturity and availability were read against,
     // absent while the account has no validated chain (maturity is then Unknown
-    // wherever it depends on the chain). Emitted again with req_id 0 when the coins
-    // or the chain change, reorgs included.
+    // wherever it depends on the chain). Emitted again with req_id 0 when the coins,
+    // what spends them or the chain change, reorgs included.
     void coins(ReqId req_id, QList<plugin::Coin> coins, std::optional<plugin::ChainTip> tip);
     void balance(ReqId req_id, plugin::Balance balance);
     void receiveAddress(ReqId req_id, QString address);
     void changeAddress(ReqId req_id, QString address);
     void descriptor(ReqId req_id, QString descriptor);
+    void transactionIds(ReqId req_id, QStringList txids);
+    void transaction(ReqId req_id, plugin::TransactionDetails transaction);
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);
 

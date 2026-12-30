@@ -1,10 +1,13 @@
 #pragma once
 
 #include "interfaces/account.h"
+#include "interfaces/backend/types.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <reckless.h>
 
+class AccountTransactions;
 class MusigAccountController;
 
 // The IAccount, named apart from the Rust opaque ::MusigAccount.
@@ -21,11 +24,20 @@ public:
     auto newReceiveAddress() -> ReqId override;
     auto newChangeAddress() -> ReqId override;
     auto descriptor() -> ReqId override;
+    // Syncing from a blockchain backend plugin, both answer what that plugin knows.
+    auto transactionIds() -> ReqId override;
+    auto transaction(const QString &txid) -> ReqId override;
+    void cancelRequest(ReqId req_id) override;
     auto raw(const QByteArray &request) -> ReqId override;
 
 public slots:
     void onControllerCoinsUpdate(const SpendCoinsResult &coins);
     void onControllerBalanceUpdate(const CoinState &balance);
+    void onChainTransaction(backend::RequestId request_id,
+                            const backend::TransactionDetails &details);
+    void onChainError(backend::RequestId request_id, const QString &message);
+    // The transactions asked of the previous backend are refused.
+    void onBackendChanged();
 
 protected:
     auto accountReady(ReqId req_id) -> bool;
@@ -35,5 +47,8 @@ protected:
 
 private:
     MusigAccountController *m_controller = nullptr;
+    AccountTransactions *m_transactions = nullptr;
+    // The transactions asked of the blockchain backend plugin, by its request id.
+    QHash<backend::RequestId, ReqId> m_chain_requests;
     ReqId m_next_req_id = 0;
 };

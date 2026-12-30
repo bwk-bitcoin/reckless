@@ -68,6 +68,7 @@ inline auto spendingCoin(const RustSpendCoin &coin) -> plugin::Coin {
     }
     out.label = QString::fromStdString(std::string(coin.label));
     out.status = toPublic<plugin::SpendCoinStatus>(coin.status);
+    out.spentBy = QString::fromStdString(std::string(coin.spent_by));
     out.spent = coin.status == SpendCoinStatus::Spent || coin.status == SpendCoinStatus::BeingSpent;
     for (const auto &variant : coin.variants) {
         plugin::SpendVariant path;

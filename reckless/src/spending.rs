@@ -1,6 +1,10 @@
 //! Transaction-independent public coin exports. Envelopes contain one input, no outputs.
 
-use bitcoin::{absolute, hashes::Hash, relative, transaction, BlockHash, Psbt, Transaction};
+use std::collections::BTreeMap;
+
+use bitcoin::{
+    absolute, hashes::Hash, relative, transaction, BlockHash, OutPoint, Psbt, Transaction, Txid,
+};
 use bwk::{
     bwk_coin::{Coin, CoinSourceKind, CoinSpendInfo, CoinStatus},
     bwk_descriptor::spend::{
@@ -349,8 +353,39 @@ fn public_coin(coin: &Coin, network: Network, variants: Vec<RustSpendVariant>) -
         has_height: coin.height.is_some(),
         label: coin.label.clone().unwrap_or_default(),
         status: coin.status.into(),
+        spent_by: String::new(),
         variants,
     }
+}
+
+/// `coin` naming `spender`, the txid spending it, unless it is unspent.
+pub(crate) fn with_spender(coin: RustSpendCoin, spender: Option<String>) -> RustSpendCoin {
+    let spent = matches!(
+        coin.status,
+        SpendCoinStatus::Spent | SpendCoinStatus::BeingSpent
+    );
+    RustSpendCoin {
+        spent_by: spender.filter(|_| spent).unwrap_or_default(),
+        ..coin
+    }
+}
+
+/// The transaction of `history` spending each outpoint, a confirmed one first.
+pub(crate) fn spenders(history: &[TxEntry]) -> BTreeMap<OutPoint, Txid> {
+    let mut spenders = BTreeMap::new();
+    for confirmed in [true, false] {
+        for entry in history {
+            if entry.inclusion().height().is_some() != confirmed {
+                continue;
+            }
+            for input in &entry.tx().input {
+                spenders
+                    .entry(input.previous_output)
+                    .or_insert_with(|| entry.txid());
+            }
+        }
+    }
+    spenders
 }
 
 #[cfg(test)]

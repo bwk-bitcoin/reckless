@@ -58,6 +58,14 @@ public:
         return ++m_next;
     }
 
+    auto transactionIds() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto transaction([[maybe_unused]] const QString &txid) -> ReqId override {
+        return ++m_next;
+    }
+
     auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
         return ++m_next;
     }

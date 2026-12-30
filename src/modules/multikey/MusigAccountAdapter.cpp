@@ -1,16 +1,24 @@
 #include "modules/multikey/MusigAccountAdapter.h"
 
+#include "account/RequestId.h"
 #include "account/Spending.h"
+#include "host/PluginGuard.h"
+#include "i18n/Tr.h"
+#include "interfaces/backend/blockchain.h"
 #include "modules/multikey/MusigAccountController.h"
+#include "modules/shared/AccountTransactions.h"
 
 #include <QList>
 #include <QMap>
+#include <QPointer>
+#include <QSet>
 #include <QString>
 #include <Qontrol>
 #include <common.h>
 #include <optional>
 #include <reckless.h>
 #include <string>
+#include <utility>
 
 namespace {
 auto toQString(const rust::String &value) -> QString {
@@ -26,6 +34,9 @@ auto requestOf(ReqId req_id) -> std::optional<ReqId> {
 MusigAccountAdapter::MusigAccountAdapter(MusigAccountController *controller)
     : m_controller(controller) {
     if (m_controller != nullptr) {
+        m_transactions = new AccountTransactions(m_controller, this);
+        connect(m_controller, &MusigAccountController::blockchainBackendChanged, this,
+                &MusigAccountAdapter::onBackendChanged, qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::updateCoins, this,
                 &MusigAccountAdapter::onControllerCoinsUpdate, qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::updateBalance, this,
@@ -99,6 +110,59 @@ auto MusigAccountAdapter::descriptor() -> ReqId {
     return reqId;
 }
 
+auto MusigAccountAdapter::transactionIds() -> ReqId {
+    ReqId reqId = nextReqId();
+    if (!accountReady(reqId)) {
+        return reqId;
+    }
+    auto *chain = m_controller->blockchainBackendService();
+    if (chain == nullptr) {
+        m_transactions->list(reqId);
+        return reqId;
+    }
+    QSet<QString> txids;
+    for (const auto &transaction : host::ask(chain, &backend::IBlockchain::history)) {
+        txids.insert(transaction.txid);
+    }
+    for (const auto &output : host::ask(chain, &backend::IBlockchain::ownedOutputs)) {
+        txids.insert(output.outpoint.section(':', 0, 0));
+        if (!output.spentBy.isEmpty()) {
+            txids.insert(output.spentBy);
+        }
+    }
+    emit IAccount::transactionIds(reqId, txids.values());
+    return reqId;
+}
+
+auto MusigAccountAdapter::transaction(const QString &txid) -> ReqId {
+    ReqId reqId = nextReqId();
+    if (!accountReady(reqId)) {
+        return reqId;
+    }
+    auto *chain = m_controller->blockchainBackendService();
+    if (chain == nullptr) {
+        m_transactions->fetch(reqId, txid);
+        return reqId;
+    }
+    connect(chain, &backend::IBlockchain::transactionDetailsFetched, this,
+            &MusigAccountAdapter::onChainTransaction, qontrol::UNIQUE);
+    connect(chain, &backend::IService::error, this, &MusigAccountAdapter::onChainError,
+            qontrol::UNIQUE);
+    auto request = account::nextRequestId();
+    // Registered before the request: the answer may come during the call.
+    m_chain_requests.insert(request, reqId);
+    host::request(chain, &backend::IBlockchain::fetchTransactionDetails, request, txid);
+    return reqId;
+}
+
+void MusigAccountAdapter::cancelRequest(ReqId req_id) {
+    if (m_transactions != nullptr) {
+        m_transactions->cancel(req_id);
+    }
+    m_chain_requests.removeIf([req_id](const auto &entry) { return entry.value() == req_id; });
+    IAccount::cancelRequest(req_id);
+}
+
 auto MusigAccountAdapter::raw(const QByteArray &request) -> ReqId {
     Q_UNUSED(request);
     ReqId reqId = nextReqId();
@@ -113,6 +177,29 @@ void MusigAccountAdapter::onControllerCoinsUpdate(const SpendCoinsResult &coins)
 
 void MusigAccountAdapter::onControllerBalanceUpdate(const CoinState &balance) {
     emitBalance(0, balance);
+}
+
+void MusigAccountAdapter::onChainTransaction(backend::RequestId request_id,
+                                             const backend::TransactionDetails &details) {
+    if (auto reqId = m_chain_requests.take(request_id); reqId != 0) {
+        emit IAccount::transaction(reqId, publicDetails(details));
+    }
+}
+
+void MusigAccountAdapter::onChainError(backend::RequestId request_id, const QString &message) {
+    if (auto reqId = m_chain_requests.take(request_id); reqId != 0) {
+        emit error(reqId, message);
+    }
+}
+
+void MusigAccountAdapter::onBackendChanged() {
+    QPointer<MusigAccountAdapter> guard(this);
+    for (auto reqId : std::exchange(m_chain_requests, {})) {
+        emit error(reqId, TR("musig-backend-changed"));
+        if (guard == nullptr) {
+            return;
+        }
+    }
 }
 
 auto MusigAccountAdapter::accountReady(ReqId req_id) -> bool {

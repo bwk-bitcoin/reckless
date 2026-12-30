@@ -847,6 +847,8 @@ public:
     virtual ReqId newReceiveAddress() = 0;
     virtual ReqId newChangeAddress()  = 0;
     virtual ReqId descriptor() = 0;    // the full descriptor
+    virtual ReqId transactionIds() = 0;                      // every txid of the account
+    virtual ReqId transaction(const QString &txid) = 0;      // one of them, in full
     virtual ReqId raw(const QByteArray &request) = 0;   // custom, on demand
 signals:
     void name(ReqId, QString);
@@ -856,6 +858,8 @@ signals:
     void receiveAddress(ReqId, QString address);
     void changeAddress(ReqId, QString address);
     void descriptor(ReqId, QString descriptor);
+    void transactionIds(ReqId, QStringList txids);
+    void transaction(ReqId, plugin::TransactionDetails);
     void raw(ReqId, QByteArray response);
     void error(std::optional<ReqId>, QString message);
 };
@@ -1994,12 +1998,32 @@ spent/being-spent inputs are `Spent`; otherwise immature locks or a coinbase bel
 100 confirmations are `Immature`, mature locks on a non-coinbase input or a coinbase
 with 100 confirmations are `Available`, and anything unknown is `Unknown`. SP
 outputs are never coinbase. Spent and offline-signable variants remain in the
-export. The account emits `coins` again with req_id 0 when its coins or its chain
-change, reorgs included.
+export. The account emits `coins` again with req_id 0 when its coins, what spends them
+or its chain change, reorgs included.
 An export failure answers `error`, never a successful empty list.
 Legacy non-Segwit coins are unsupported when the full previous transaction is
 unavailable; a witness-UTXO-only template is not exported as a complete legacy
 construction envelope.
+
+### Account transactions
+
+`Coin::spentBy` is the txid spending the coin, confirmed or not, empty while it is
+unspent. It is empty on a spent coin too when the spender is unknown: an SP scan tells
+only the block of a spend, and the account finds the transaction through its Electrum
+server once connected, then emits `coins` again.
+
+`IAccount::transactionIds()` lists the txid of every transaction of the account, in no
+particular order: those creating or spending one of its coins. `transaction(txid)`
+answers one of them with all its inputs and outputs, in order. A height or a time not
+known, or a transaction not confirmed, leaves them unset. An input amount the account does
+not know, and the fee with it, is left unset: no previous transaction is fetched for it.
+
+An account may not hold all of its transactions: an SP scan finds a payment without its
+transaction. Such a transaction is fetched once from the account's own Electrum server, then kept in
+its storage. It answers `error` while the server is not connected, or for a transaction not
+of the account, which is never asked to the server. Ask for as many as needed at once: the
+account reads them in turn, off the GUI thread, a batch over one connection.
+A Multikey account syncing from a blockchain backend plugin answers both from that plugin.
 
 ### Signing and contribution stages
 

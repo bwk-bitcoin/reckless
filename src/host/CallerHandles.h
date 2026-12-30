@@ -199,6 +199,8 @@ public:
     ReqId newReceiveAddress() override;
     ReqId newChangeAddress() override;
     ReqId descriptor() override;
+    ReqId transactionIds() override;
+    ReqId transaction(const QString &txid) override;
     ReqId raw(const QByteArray &request) override;
 
 private slots:
@@ -212,6 +214,8 @@ private slots:
     void onReceiveAddress(ReqId req_id, const QString &address);
     void onChangeAddress(ReqId req_id, const QString &address);
     void onDescriptor(ReqId req_id, const QString &descriptor);
+    void onTransactionIds(ReqId req_id, const QStringList &txids);
+    void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction);
     void onRaw(ReqId req_id, const QByteArray &response);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
