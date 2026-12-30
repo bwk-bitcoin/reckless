@@ -26,6 +26,9 @@ pub struct WalletBackup {
     pub accounts: Vec<Account>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The name and version of the software that wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exporter: Option<String>,
     /// The transactions by txid.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub transactions: Value,
@@ -100,6 +103,7 @@ impl WalletBackup {
             network,
             accounts,
             name: None,
+            exporter: None,
             transactions: Value::Null,
             psbts: Value::Null,
             signers: Value::Null,

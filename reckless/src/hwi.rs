@@ -24,7 +24,7 @@ use crossbeam::channel;
 use crate::{
     ffi::{HwiDevice, HwiDeviceState, HwiErrorKind, HwiEvent, HwiEventFlag, Network},
     hwi_config::PersistedBitboxNoiseConfig,
-    keys::hwi_device_capabilities,
+    keys::{hwi_device_capabilities, stored_wallet_name},
 };
 
 /// The service is generic over its message type; this is ours. `Shutdown` is ours
@@ -169,7 +169,8 @@ impl HwiService {
         let Some(device) = self.supported(device_id) else {
             return false;
         };
-        device.is_wallet_registered(req_id, &wallet_name(descriptor), descriptor);
+        let name = self.name_on(&device, descriptor);
+        device.is_wallet_registered(req_id, &name, descriptor);
         true
     }
 
@@ -177,7 +178,8 @@ impl HwiService {
         let Some(device) = self.supported(device_id) else {
             return false;
         };
-        device.register_wallet(req_id, &wallet_name(descriptor), descriptor);
+        let name = self.name_on(&device, descriptor);
+        device.register_wallet(req_id, &name, descriptor);
         true
     }
 
@@ -193,10 +195,11 @@ impl HwiService {
             log::error!("HwiService::sign_psbt() invalid PSBT");
             return false;
         };
-        let Some(wallet) = device_wallet("sign_psbt", descriptor, hmac) else {
+        let Some(device) = self.supported(device_id) else {
             return false;
         };
-        let Some(device) = self.supported(device_id) else {
+        let name = self.name_on(&device, descriptor);
+        let Some(wallet) = device_wallet("sign_psbt", name, descriptor, hmac) else {
             return false;
         };
         device.sign_tx_with_wallet(req_id, psbt, wallet);
@@ -218,14 +221,20 @@ impl HwiService {
                 return false;
             }
         };
-        let Some(wallet) = device_wallet("display_address", descriptor, hmac) else {
+        let Some(device) = self.supported(device_id) else {
             return false;
         };
-        let Some(device) = self.supported(device_id) else {
+        let name = self.name_on(&device, descriptor);
+        let Some(wallet) = device_wallet("display_address", name, descriptor, hmac) else {
             return false;
         };
         device.display_address_with_wallet(req_id, &script, wallet);
         true
+    }
+
+    /// The name `device` knows the wallet `descriptor` by.
+    fn name_on(&self, device: &SupportedDevice<HwiMessage, u64>, descriptor: &str) -> String {
+        stored_wallet_name(self.network, *device.fingerprint(), descriptor)
     }
 
     fn supported(&self, device_id: &str) -> Option<SupportedDevice<HwiMessage, u64>> {
@@ -239,12 +248,12 @@ impl HwiService {
     }
 }
 
-/// The registered wallet of `descriptor`, as `register_descriptor` named it, with the
-/// stored proof `hmac` (hex, empty when none). None, logged, on an invalid `hmac`.
-fn device_wallet(method: &str, descriptor: &str, hmac: &str) -> Option<DeviceWallet> {
+/// The registered wallet of `descriptor`, known to the device as `name`, with the stored
+/// proof `hmac` (hex, empty when none). None, logged, on an invalid `hmac`.
+fn device_wallet(method: &str, name: String, descriptor: &str, hmac: &str) -> Option<DeviceWallet> {
     match parse_hmac(hmac) {
         Ok(hmac) => Some(DeviceWallet {
-            name: wallet_name(descriptor),
+            name,
             policy: descriptor.to_string(),
             hmac,
         }),
@@ -299,10 +308,9 @@ fn error_kind(message: &str) -> HwiErrorKind {
     }
 }
 
-/// Same derivation bwk-sign's `HwSigner` uses, so a descriptor registered through one
-/// path is found by the other. The Ledger HMAC covers this name, so its derivation must
-/// never change: every stored HMAC would stop matching. FIXME: bwk should expose it
-/// instead of both sides deriving it.
+/// The name a descriptor is first registered under. It is stored with the key's descriptor
+/// then (`DescriptorEntry::alias`), and every later request reads that one
+/// (`keys::stored_wallet_name`): this derivation may change, the names given stay.
 pub(crate) fn wallet_name(descriptor: &str) -> String {
     let hash = sha256::Hash::hash(descriptor.as_bytes());
     let bytes = hash.as_byte_array();

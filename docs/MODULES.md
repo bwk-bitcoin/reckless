@@ -1257,6 +1257,13 @@ a registration answers with one, and `registrationHmac()` reads it back, called 
 device module for every request scoped to that wallet (sign, show an address, and the
 registration check, which a stored proof answers without asking a Ledger).
 
+A device knows a wallet by the alias it was registered under, and a Ledger's proof covers it.
+The alias is computed once, when the descriptor is first recorded on the key
+(`hwi::wallet_name()`), and stored with it (`DescriptorEntry::alias`): every request, USB or
+QR, a registration made again included, reads the stored one (`stored_wallet_name()`,
+`QrSession::set_wallet_aliases()`), and nothing replaces it. Its computation may therefore
+change without an effect on the accounts already registered.
+
 ### Polling is off until a module asks for it
 
 Watching a USB bus is expensive, so it does not run just because the app is open. Any module
@@ -1815,7 +1822,7 @@ payments. The document holds:
 | Key names                | `keys` of the first account: `{fingerprint: {key, alias}}` for each of its keys Keys has a name for |
 | Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
 | Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
-| Signing devices          | `signers`: the devices of each of the account's keys; with the registrations of its descriptors in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
+| Signing devices          | `signers`: the devices of each of the account's keys; with its descriptors, their aliases and registrations in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
@@ -1864,8 +1871,10 @@ carries: a descriptor alone restores the account scanning from the network's def
 on the servers the network's last account used; a BIP139 document from another wallet keeps
 the BIP329 labels Reckless has (`addr`, `output`, `tx`), its confirmed transactions, its
 signing devices and, for a Multikey account, its PSBTs, imported as from a file. The review
-warns of what it holds that is not restored: proofs of registration, which only hold for the
-wallet name they were registered under and BIP139 does not record, and an SP account's PSBTs. A
+warns of what it holds that is not restored: an SP account's PSBTs, and proofs of registration
+of a wallet other than Liana. A proof only holds for the alias it was registered under, which
+BIP139 has no field for: a document whose `exporter` is `Liana <version>` gives it as its
+account's `name` (`Liana-<checksum>`), and its proofs are restored with it. A
 document needs the fields BIP139 makes mandatory and the version `BIP139-1`; an account of
 type `multi_bip380` or `bip388`, or the networks `testnet4` and `mutinynet`, are
 `Unsupported`. Anything else is refused as `Unknown`,

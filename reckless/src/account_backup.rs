@@ -748,7 +748,7 @@ pub(crate) fn backup_result(result: Result<(Vec<u8>, Vec<String>), String>) -> A
 /// What a backup file holds, once decrypted.
 #[derive(Debug, Clone)]
 enum Plaintext {
-    Document(WalletBackup),
+    Document(Box<WalletBackup>),
     Descriptor(String),
 }
 
@@ -826,7 +826,7 @@ fn decrypted(items: Vec<Item>) -> Result<Plaintext, Failure> {
         .find(|(content, _)| *content == Content::Bip139)
     {
         return WalletBackup::parse(bytes)
-            .map(Plaintext::Document)
+            .map(|document| Plaintext::Document(Box::new(document)))
             .map_err(Failure::Malformed);
     }
     let Some((_, bytes)) = items
@@ -870,7 +870,7 @@ fn read_plain(bytes: &[u8]) -> Result<Plaintext, Failure> {
         .trim();
     if text.starts_with('{') {
         return WalletBackup::parse(text.as_bytes())
-            .map(Plaintext::Document)
+            .map(|document| Plaintext::Document(Box::new(document)))
             .map_err(Failure::Unknown);
     }
     if is_descriptor(text) {
@@ -1028,7 +1028,8 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
             .unwrap_or_default(),
         settings,
         dropped: BackupDropped {
-            registrations: document.has_registrations(),
+            registrations: document.has_registrations()
+                && backup_state::liana_alias(&document).is_none(),
             psbts: false,
         },
         key_states: backup_state::key_states(&document, own.and_then(|own| own.get(KEYS_ENTRY))),
@@ -1091,7 +1092,7 @@ fn from_descriptor(descriptor: String) -> Restorable {
 
 fn restorable(plaintext: Plaintext) -> Result<Restorable, Failure> {
     match plaintext {
-        Plaintext::Document(document) => from_document(document),
+        Plaintext::Document(document) => from_document(*document),
         Plaintext::Descriptor(descriptor) => Ok(from_descriptor(descriptor)),
     }
 }

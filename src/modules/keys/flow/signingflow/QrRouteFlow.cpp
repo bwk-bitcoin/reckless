@@ -72,10 +72,10 @@ void QrRouteFlow::start() {
         m_qr_engine->registerDescriptor(row().fingerprint, request().descriptor);
         return;
     case Context::CheckRegistration:
-        m_qr_engine->checkRegistration(request().descriptor);
+        m_qr_engine->checkRegistration(row().fingerprint, request().descriptor);
         return;
     case Context::Unregister:
-        m_qr_engine->unregisterDescriptor(request().descriptor);
+        m_qr_engine->unregisterDescriptor(row().fingerprint, request().descriptor);
         return;
     }
 }

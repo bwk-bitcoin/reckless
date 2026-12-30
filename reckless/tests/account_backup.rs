@@ -1396,7 +1396,7 @@ fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
 const LIANA_XPUB: &str = "tpubDEwqCvJxKwKWX9xvRe48uofWJn1Y89Jn8UeH1Efrjb1UEVjUDy3URYTiqWaVCW7WdvHrL8XrSihHEhTwv5H3VDJoakjuCHiAnr6xcF2Xm4s";
 
 #[test]
-fn a_liana_export_restores_and_names_what_it_drops() {
+fn a_liana_export_restores_with_its_registrations() {
     let name = test_account_name();
     let bytes = include_bytes!("fixtures/liana.bip139");
     let contents = inspect_account_backup(bytes, vec![], String::new());
@@ -1424,8 +1424,18 @@ fn a_liana_export_restores_and_names_what_it_drops() {
     );
     let dropped = &contents.dropped;
     assert!(
-        dropped.registrations && !dropped.psbts,
-        "its proofs of registration, of Liana's wallet name, are told dropped: {dropped:?}"
+        !dropped.registrations && !dropped.psbts,
+        "nothing is told dropped: {dropped:?}"
+    );
+    let mut unknown: serde_json::Value =
+        serde_json::from_slice(bytes).expect("the fixture is JSON");
+    unknown["exporter"] = "Other 1.0".into();
+    let unknown = serde_json::to_vec(&unknown).expect("JSON");
+    assert!(
+        inspect_account_backup(&unknown, vec![], String::new())
+            .dropped
+            .registrations,
+        "the proofs of a wallet whose alias is not known are told dropped"
     );
 
     let mut keys = new_keys_module(Network::Testnet);
@@ -1478,11 +1488,28 @@ fn a_liana_export_restores_and_names_what_it_drops() {
         ],
         "the key in Keys has the devices Liana lists"
     );
+    let registrations: Vec<_> = keys
+        .key_descriptors("73c5da0a")
+        .into_iter()
+        .map(|entry| (entry.descriptor, entry.alias, entry.hmac))
+        .collect();
+    assert_eq!(
+        registrations,
+        [(
+            config.get_descriptor(),
+            "Liana-uacwhmkg".to_string(),
+            "d2c58bc79bc7a9efc9783f469b9a09d99142ea5025d9c6fca415771dcb80f38c".to_string(),
+        )],
+        "Liana's proof, with the alias it registered the wallet under"
+    );
+    let asked = keys.qr_request_check_registration("73c5da0a", &config.get_descriptor());
+    assert!(asked.is_ok, "the check request: {}", asked.error);
     assert!(
-        keys.key_descriptors("73c5da0a")
-            .iter()
-            .all(|entry| entry.hmac.is_empty()),
-        "never Liana's proof: it does not hold for Reckless's wallet name"
+        asked
+            .payload
+            .windows(b"Liana-uacwhmkg".len())
+            .any(|window| window == b"Liana-uacwhmkg"),
+        "a QR device is asked by Liana's alias"
     );
     let saved = account.saved_psbts(true);
     assert!(saved.is_ok, "saved PSBTs: {}", saved.error);

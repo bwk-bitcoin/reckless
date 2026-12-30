@@ -6,7 +6,7 @@
 //! so a decoded response is checked against what was actually asked before it is
 //! accepted. Nonce cache MuSig requests are built and checked by bwk's QR MuSig host.
 
-use std::str::FromStr;
+use std::{collections::BTreeMap, str::FromStr};
 
 use bip377::{
     backend::{rust_bitcoin::RustBitcoin, Backend},
@@ -100,6 +100,8 @@ pub struct QrSession {
     /// The capability bits of the device the next request goes to, `None` (or 0) when
     /// not known: they pick the descriptor form (ws-plaude/silent#139).
     device: Option<u32>,
+    /// The alias that device knows each wallet by, by descriptor.
+    aliases: BTreeMap<String, String>,
 }
 
 impl QrSession {
@@ -156,6 +158,19 @@ impl QrSession {
         self.device = capabilities;
     }
 
+    /// The aliases the next requests name the wallets by, by descriptor, as recorded.
+    pub fn set_wallet_aliases(&mut self, aliases: BTreeMap<String, String>) {
+        self.aliases = aliases;
+    }
+
+    /// The recorded alias of `descriptor`, else the one a first registration gives it.
+    fn wallet_alias(&self, descriptor: &str) -> String {
+        self.aliases
+            .get(descriptor)
+            .cloned()
+            .unwrap_or_else(|| hwi::wallet_name(descriptor))
+    }
+
     /// `descriptor` in the form the device takes (ws-plaude/silent#139): a BIP-380
     /// descriptor when it advertises them, or when its bits are not known; a BIP-388
     /// wallet policy when it takes policies only, refused here when the wallet does not
@@ -185,7 +200,7 @@ impl QrSession {
     }
 
     pub fn register_descriptor(&mut self, descriptor: &str) -> Result<QrRequest, Error> {
-        let alias = hwi::wallet_name(descriptor);
+        let alias = self.wallet_alias(descriptor);
         let body = request::Body::RegisterDescriptor(request::RegisterDescriptor {
             descriptor_alias: alias.clone(),
             descriptor: Some(self.account_body(descriptor)?),
@@ -201,7 +216,7 @@ impl QrSession {
     /// ws-plaude/silent#130): its alias alone. The answer is an Unregistered.
     pub fn unregister_descriptor(&mut self, descriptor: &str) -> Result<QrRequest, Error> {
         let body = request::Body::UnregisterDescriptor(request::UnregisterDescriptor {
-            descriptor_alias: hwi::wallet_name(descriptor),
+            descriptor_alias: self.wallet_alias(descriptor),
         });
         self.issue(body, None, None, None)
     }
@@ -211,7 +226,7 @@ impl QrSession {
     /// ws-plaude/silent#115). The answer is a Registration.
     pub fn check_registration(&mut self, descriptor: &str) -> Result<QrRequest, Error> {
         let body = request::Body::RegisterDescriptor(request::RegisterDescriptor {
-            descriptor_alias: hwi::wallet_name(descriptor),
+            descriptor_alias: self.wallet_alias(descriptor),
             descriptor: None,
         });
         self.issue(body, None, None, None)
@@ -240,7 +255,7 @@ impl QrSession {
     ) -> Result<QrRequest, Error> {
         let (descriptor_body, proof) = registration.carried(self.account_body(descriptor)?);
         let body = request::Body::VerifyAddress(request::VerifyAddress {
-            descriptor_alias: hwi::wallet_name(descriptor),
+            descriptor_alias: self.wallet_alias(descriptor),
             derivation_path: RustBitcoin::to_ll_path(&path),
             address: Some(address.clone()),
             descriptor: descriptor_body,
@@ -271,7 +286,7 @@ impl QrSession {
                 let (body, proof) =
                     registration(descriptor).carried(self.descriptor_body(descriptor)?);
                 Ok(request::Descriptor {
-                    alias: hwi::wallet_name(descriptor),
+                    alias: self.wallet_alias(descriptor),
                     descriptor: body,
                     proof,
                 })
@@ -346,8 +361,10 @@ impl QrSession {
             mut descriptor,
             psbt,
         } = material;
-        // The cache builds a BIP-380 body: the device may take a wallet policy instead.
+        // The cache builds a BIP-380 body: the device may take a wallet policy instead, and
+        // knows it by its recorded alias.
         if let Some(request::DescriptorBody::Bip380(text)) = &descriptor.descriptor {
+            descriptor.alias = self.wallet_alias(text);
             descriptor.descriptor = Some(self.descriptor_body(text)?);
         }
         let id = self.next_id();
@@ -458,7 +475,7 @@ impl QrSession {
         let body = response.body;
         match &body {
             response::Body::Error(e) if musig && e.error == response::Error::MusigSession => {}
-            // The alias is a hash of the descriptor: a device holding it holds this wallet,
+            // The alias names this descriptor alone: a device holding it holds this wallet,
             // kept from an earlier registration.
             response::Body::Error(e) if e.error == response::Error::AlreadyRegistered => {
                 let Some(alias) = outstanding.registering.clone() else {

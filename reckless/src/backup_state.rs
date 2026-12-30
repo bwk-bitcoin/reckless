@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use crate::{
     bip139::WalletBackup,
     ffi::SavedPsbtRecord,
-    hwi::wallet_name,
+    hwi::parse_hmac,
     keys::{record::QR_MODULE, DescriptorEntry, DeviceRecord, KeyRecord},
     musig::decode_psbt,
     psbt_transfer::decode_psbt_text,
@@ -31,6 +31,8 @@ const HWI_MODULE: &str = "hwi";
 /// The BIP139 device transports of the modules above.
 const TRANSPORT_USB: &str = "usb";
 const TRANSPORT_QR: &str = "qr";
+/// What the `exporter` of a Liana backup starts with, its version following.
+const LIANA_EXPORTER: &str = "Liana ";
 
 /// A transaction of the account, with its block's height and time when it has one.
 #[derive(Debug, Clone)]
@@ -45,7 +47,8 @@ pub(crate) struct AccountTx {
 pub(crate) struct KeyState {
     #[serde(default)]
     pub(crate) devices: Vec<DeviceRecord>,
-    /// The account's descriptors a device registered.
+    /// The account's descriptors, with the alias the devices know each by and what they
+    /// answered to its registration.
     #[serde(default)]
     pub(crate) registrations: Vec<DescriptorEntry>,
 }
@@ -161,10 +164,7 @@ impl KeyState {
             registrations: record
                 .descriptors
                 .iter()
-                .filter(|entry| {
-                    descriptors.contains(&entry.descriptor.as_str())
-                        && (entry.hmac.is_some() || entry.stored || entry.proof.is_some())
-                })
+                .filter(|entry| descriptors.contains(&entry.descriptor.as_str()))
                 .cloned()
                 .collect(),
         }
@@ -176,7 +176,8 @@ impl KeyState {
 }
 
 /// The BIP139 signer of the key `fingerprint`. Its registrations are left out: a proof only
-/// holds for the wallet name it was registered under, which BIP139 does not record.
+/// holds for the alias it was registered under, which BIP139 has no field for, and a wallet
+/// reading it would send its own.
 pub(crate) fn signer_object(fingerprint: &str, devices: &[DeviceRecord]) -> Value {
     let devices: Vec<Value> = devices
         .iter()
@@ -236,6 +237,71 @@ fn device_of(device: &Value) -> Option<DeviceRecord> {
     })
 }
 
+/// The alias Liana registered the account of `document` under: the name it gives the account.
+/// None when Liana did not write it.
+pub(crate) fn liana_alias(document: &WalletBackup) -> Option<&str> {
+    document
+        .exporter
+        .as_deref()
+        .filter(|exporter| exporter.starts_with(LIANA_EXPORTER))?;
+    let [account] = document.accounts.as_slice() else {
+        return None;
+    };
+    account.name.as_deref().filter(|name| !name.is_empty())
+}
+
+/// The registration of the account's descriptor on the `devices` of the key `fingerprint`,
+/// as Liana writes it: a proof for each device that registered it, in the order of the
+/// devices, those that keep the wallet themselves last as they may give none.
+fn liana_registration(
+    document: &WalletBackup,
+    fingerprint: &str,
+    devices: &Value,
+) -> Option<DescriptorEntry> {
+    let alias = liana_alias(document)?;
+    let account = document.accounts.first()?;
+    let descriptor = account.descriptor.as_str()?;
+    let (_, checksum) = descriptor.rsplit_once('#')?;
+    let mut proofs = account.keys[fingerprint]["proof_of_registration"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|pair| pair[0].as_str() == Some(descriptor))
+        .filter_map(|pair| pair[1].as_str());
+    let has_transport = |device: &Value, name: &str| {
+        device["transports"]
+            .as_array()
+            .is_some_and(|transports| transports.iter().any(|transport| transport == name))
+    };
+    let stores =
+        |device: &Value| has_transport(device, TRANSPORT_QR) && device["descriptor_stored"] == true;
+    let (keeping, proving): (Vec<&Value>, Vec<&Value>) = devices
+        .as_array()?
+        .iter()
+        .filter(|device| device["registered"] == true && device["descriptor_checksum"] == checksum)
+        .partition(|device| stores(device));
+    let mut entry = DescriptorEntry {
+        alias: alias.into(),
+        descriptor: descriptor.into(),
+        hmac: None,
+        stored: !keeping.is_empty(),
+        proof: None,
+    };
+    for device in proving {
+        let Some(proof) = proofs.next() else {
+            break;
+        };
+        if has_transport(device, TRANSPORT_USB) {
+            if parse_hmac(proof).is_ok_and(|hmac| hmac.is_some()) {
+                entry.hmac.get_or_insert_with(|| proof.into());
+            }
+        } else if !entry.stored && hex::decode(proof).is_ok_and(|proof| !proof.is_empty()) {
+            entry.proof.get_or_insert_with(|| proof.into());
+        }
+    }
+    (entry.hmac.is_some() || entry.stored || entry.proof.is_some()).then_some(entry)
+}
+
 /// What `document` holds of its keys, by fingerprint: from `own`, what Reckless wrote of
 /// them, else from the signers BIP139 lists.
 pub(crate) fn key_states(
@@ -247,10 +313,7 @@ pub(crate) fn key_states(
             .iter()
             .filter_map(|(fingerprint, state)| {
                 let mut state: KeyState = serde_json::from_value(state.clone()).ok()?;
-                // A proof is of the name the wallet was registered under.
-                state
-                    .registrations
-                    .retain(|entry| entry.alias == wallet_name(&entry.descriptor));
+                state.registrations.retain(|entry| !entry.alias.is_empty());
                 Some((fingerprint.to_lowercase(), state))
             })
             .collect();
@@ -265,11 +328,13 @@ pub(crate) fn key_states(
             .collect();
         for fingerprint in signer["fingerprints"].as_array().into_iter().flatten() {
             if let Some(fingerprint) = fingerprint.as_str() {
-                states
-                    .entry(fingerprint.to_lowercase())
-                    .or_default()
-                    .devices
-                    .extend(devices.iter().cloned());
+                let state = states.entry(fingerprint.to_lowercase()).or_default();
+                state.devices.extend(devices.iter().cloned());
+                state.registrations.extend(liana_registration(
+                    document,
+                    fingerprint,
+                    &signer["devices"],
+                ));
             }
         }
     }

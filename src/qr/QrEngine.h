@@ -42,12 +42,13 @@ public:
                                const QString &path, const QString &address) = 0;
     // Asks the device to register the wallet `descriptor` (ws-plaude/silent#114).
     virtual void registerDescriptor(const QString &fingerprint, const QString &descriptor) = 0;
-    // Asks whether the device holds the wallet `descriptor` (ws-plaude/silent#115):
-    // answered through descriptorRegistered too, `registered` saying whether it does.
-    virtual void checkRegistration(const QString &descriptor) = 0;
-    // Asks the device to forget the wallet (bipqr Unregister Descriptor,
+    // Asks whether the device of the key `fingerprint` holds the wallet `descriptor`
+    // (ws-plaude/silent#115): answered through descriptorRegistered too, `registered` saying
+    // whether it does.
+    virtual void checkRegistration(const QString &fingerprint, const QString &descriptor) = 0;
+    // Asks that device to forget the wallet (bipqr Unregister Descriptor,
     // ws-plaude/silent#130); answers descriptorUnregistered() or error().
-    virtual void unregisterDescriptor(const QString &descriptor) = 0;
+    virtual void unregisterDescriptor(const QString &fingerprint, const QString &descriptor) = 0;
     // Ends the exchange: a late answer is dropped.
     virtual void stop() = 0;
 

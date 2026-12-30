@@ -445,7 +445,8 @@ impl KeyManager {
     }
 
     /// Adds the devices and registered descriptors a restored backup holds of the key
-    /// `fingerprint`. What Keys knows already is newer and stays. One not in the keys gets no
+    /// `fingerprint`. What Keys knows already is newer and stays: a registration it has is
+    /// only completed by one of the same alias. One not in the keys gets no
     /// key: they are kept in a removed key's record, for when it is added.
     pub(crate) fn restore_devices(
         &mut self,
@@ -465,6 +466,12 @@ impl KeyManager {
             for entry in registrations {
                 let known =
                     upsert_descriptor_entry(record, entry.alias.clone(), entry.descriptor.clone());
+                if known.hmac.is_none() && !known.stored && known.proof.is_none() {
+                    known.alias = entry.alias.clone();
+                }
+                if known.alias != entry.alias {
+                    continue;
+                }
                 if known.hmac.is_none() {
                     known.hmac = entry.hmac.clone();
                 }
@@ -1484,8 +1491,9 @@ fn insert_xpub(record: &mut KeyRecord, entry: XpubEntry) {
     record.xpubs.insert(index, entry);
 }
 
-/// The entry of `descriptor` in `record`, inserted in sorted order when missing. An
-/// existing entry takes `alias` and keeps its hmac.
+/// The entry of `descriptor` in `record`, inserted in sorted order, named `alias`, when
+/// missing. An existing one keeps its alias: the devices know the wallet by it, and a proof
+/// of registration only holds for it.
 fn upsert_descriptor_entry(
     record: &mut KeyRecord,
     alias: String,
@@ -1496,10 +1504,7 @@ fn upsert_descriptor_entry(
         .iter()
         .position(|entry| entry.descriptor == descriptor)
     {
-        Some(index) => {
-            record.descriptors[index].alias = alias;
-            index
-        }
+        Some(index) => index,
         None => {
             let index = record
                 .descriptors
@@ -1937,6 +1942,40 @@ mod tests {
             key.descriptors,
             [registration("ab")],
             "a proof fills a missing one, and replaces none"
+        );
+        let renamed = DescriptorEntry {
+            alias: "other".to_string(),
+            stored: true,
+            ..registration("cd")
+        };
+        manager
+            .restore_devices(fingerprint(1), &[], std::slice::from_ref(&renamed))
+            .expect("restore another alias");
+        assert_eq!(
+            manager.registered_descriptors(fingerprint(1)),
+            [registration("ab")],
+            "a proof of another alias is never mixed in"
+        );
+        manager
+            .set_descriptor_registration(
+                fingerprint(1),
+                "alias".to_string(),
+                "unproved".to_string(),
+                false,
+                None,
+            )
+            .expect("an entry without a proof");
+        let unproved = DescriptorEntry {
+            descriptor: "unproved".to_string(),
+            ..renamed
+        };
+        manager
+            .restore_devices(fingerprint(1), &[], std::slice::from_ref(&unproved))
+            .expect("restore its proof");
+        assert_eq!(
+            manager.registered_descriptors(fingerprint(1))[1],
+            unproved,
+            "an entry without a proof takes the restored one with its alias"
         );
 
         manager
@@ -3091,13 +3130,13 @@ mod tests {
         assert_eq!(
             descriptors,
             &[DescriptorEntry {
-                alias: "new alias".to_string(),
+                alias: "first alias".to_string(),
                 descriptor: "descriptor".to_string(),
                 hmac: None,
                 stored: false,
                 proof: None,
             }],
-            "expected the alias to update in place, got {descriptors:?}"
+            "expected the stored alias kept, got {descriptors:?}"
         );
     }
 
@@ -3353,13 +3392,13 @@ mod tests {
         assert_eq!(
             descriptors,
             &[DescriptorEntry {
-                alias: "new alias".to_string(),
+                alias: "alias".to_string(),
                 descriptor: "descriptor".to_string(),
                 hmac: Some("ab".repeat(32)),
                 stored: false,
                 proof: None,
             }],
-            "expected the alias updated and the hmac kept, got {descriptors:?}"
+            "expected the alias and the hmac kept, got {descriptors:?}"
         );
     }
 

@@ -658,8 +658,8 @@ mod ffi {
     /// What a BIP139 document of another wallet holds that a restore does not bring back.
     #[derive(Debug, Clone, Default)]
     pub struct BackupDropped {
-        /// The proofs that a device registered the account's descriptor: they hold for the
-        /// name the other wallet registered it under.
+        /// The proofs that a device registered the account's descriptor, of a wallet other
+        /// than Liana: they hold for the alias it registered it under, which is not known.
         pub registrations: bool,
         /// The PSBTs of a silent payment account, which saves none.
         pub psbts: bool,
@@ -1321,7 +1321,7 @@ mod ffi {
     pub struct KeyDescriptor {
         pub fingerprint: String,
         pub descriptor: String,
-        /// The sha256-prefix alias the device knows this descriptor by.
+        /// The stored alias the devices know this descriptor by.
         pub alias: String,
         pub registered: bool,
         /// The proof the device returned for the registration, hex, empty when none.
@@ -3270,11 +3270,13 @@ mod ffi {
         /// (bipqr Unregister Descriptor, ws-plaude/silent#130).
         fn qr_request_unregister_descriptor(
             self: &mut KeysModule,
+            fingerprint: &str,
             descriptor: &str,
         ) -> QrMessageResult;
         /// The registration check of `descriptor`: its alias, no descriptor body.
         fn qr_request_check_registration(
             self: &mut KeysModule,
+            fingerprint: &str,
             descriptor: &str,
         ) -> QrMessageResult;
         /// To the QR device of `fingerprint`: the request carries the descriptor body

@@ -229,6 +229,28 @@ pub fn descriptor_registration_recorded(
     }
 }
 
+/// The name the devices of the key `fingerprint` know the wallet `descriptor` by: the one
+/// stored with it, else the one a first registration gives it.
+pub(crate) fn stored_wallet_name(
+    network: BtcNetwork,
+    fingerprint: Fingerprint,
+    descriptor: &str,
+) -> String {
+    let stored = match KeyStore::new(datadir().join(KEYS_DIR_NAME), network).load(fingerprint) {
+        Ok(record) => record
+            .descriptors
+            .into_iter()
+            .find(|entry| entry.descriptor == descriptor)
+            .map(|entry| entry.alias),
+        Err(Error::NotFound(_)) => None,
+        Err(e) => {
+            log::warn!("stored_wallet_name: key {fingerprint}: {e}");
+            None
+        }
+    };
+    stored.unwrap_or_else(|| wallet_name(descriptor))
+}
+
 /// See the bridge declaration.
 pub fn saved_key_name(network: ffi::Network, fingerprint: &str) -> String {
     let Ok(fp) = parse_fingerprint(fingerprint) else {
@@ -893,7 +915,7 @@ impl KeysModule {
         fingerprint: &str,
         descriptor: &str,
     ) -> ffi::QrMessageResult {
-        self.set_qr_device(fingerprint);
+        self.set_qr_device(Fingerprint::from_str(fingerprint).ok());
         to_message(self.session.register_descriptor(descriptor))
     }
 
@@ -904,19 +926,36 @@ impl KeysModule {
     }
 
     /// The next request goes to the QR device of `fingerprint`: its form follows that
-    /// device's bits.
-    fn set_qr_device(&mut self, fingerprint: &str) {
-        let device = Fingerprint::from_str(fingerprint)
-            .ok()
-            .and_then(|fingerprint| self.qr_device_capabilities(fingerprint));
+    /// device's bits, and it names each wallet as the key's record does.
+    fn set_qr_device(&mut self, fingerprint: Option<Fingerprint>) {
+        let device = fingerprint.and_then(|fingerprint| self.qr_device_capabilities(fingerprint));
+        let aliases = match (&self.inner, fingerprint) {
+            (Some(manager), Some(fingerprint)) => manager
+                .registered_descriptors(fingerprint)
+                .iter()
+                .map(|entry| (entry.descriptor.clone(), entry.alias.clone()))
+                .collect(),
+            _ => BTreeMap::new(),
+        };
         self.session.set_device_capabilities(device);
+        self.session.set_wallet_aliases(aliases);
     }
 
-    pub fn qr_request_unregister_descriptor(&mut self, descriptor: &str) -> ffi::QrMessageResult {
+    pub fn qr_request_unregister_descriptor(
+        &mut self,
+        fingerprint: &str,
+        descriptor: &str,
+    ) -> ffi::QrMessageResult {
+        self.set_qr_device(Fingerprint::from_str(fingerprint).ok());
         to_message(self.session.unregister_descriptor(descriptor))
     }
 
-    pub fn qr_request_check_registration(&mut self, descriptor: &str) -> ffi::QrMessageResult {
+    pub fn qr_request_check_registration(
+        &mut self,
+        fingerprint: &str,
+        descriptor: &str,
+    ) -> ffi::QrMessageResult {
+        self.set_qr_device(Fingerprint::from_str(fingerprint).ok());
         to_message(self.session.check_registration(descriptor))
     }
 
@@ -932,7 +971,7 @@ impl KeysModule {
             Err(e) => return failed_message(&format!("invalid derivation path '{path}': {e}")),
         };
         let registration = self.qr_registration(fingerprint, descriptor);
-        self.set_qr_device(fingerprint);
+        self.set_qr_device(Fingerprint::from_str(fingerprint).ok());
         to_message(self.session.verify_address_registered(
             descriptor,
             path,
@@ -966,7 +1005,7 @@ impl KeysModule {
                 .cloned()
                 .unwrap_or(qr::QrRegistration::Unknown)
         };
-        self.set_qr_device(fingerprint);
+        self.set_qr_device(Fingerprint::from_str(fingerprint).ok());
         to_message(
             self.session
                 .sign_registered(&descriptors, &psbt, &registration),
@@ -1059,10 +1098,7 @@ impl KeysModule {
     /// The box is the CXX ownership form across the boundary, not an allocation.
     #[allow(clippy::boxed_local)]
     pub fn qr_request_sign_musig(&mut self, signing: Box<QrMusigSign>) -> ffi::QrMessageResult {
-        let device = signing
-            .fingerprint
-            .and_then(|fingerprint| self.qr_device_capabilities(fingerprint));
-        self.session.set_device_capabilities(device);
+        self.set_qr_device(signing.fingerprint);
         match signing.inner {
             Ok(material) => to_message(self.session.sign_nonce_cache(material)),
             Err(error) => failed_message(&error),
