@@ -118,7 +118,7 @@ void malformedViews(MusigAccountController &controller) {
     registration.reject();
 
     ViewServices services;
-    musig::SignModal signing(&controller, &services.blockchain);
+    musig::SignModal signing(&controller, &services.blockchain, QString());
     signing.show();
     QApplication::processEvents();
     require(signing.m_rows->findChildren<catalog::SelectRow *>().empty() &&

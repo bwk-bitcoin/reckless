@@ -262,7 +262,7 @@ void cachedNonceStep() {
         }
         require(controller.hasAccountMetadata(), "the offline MuSig account opens");
         ViewServices services;
-        musig::SignModal signing(&controller, &services.blockchain);
+        musig::SignModal signing(&controller, &services.blockchain, QString());
         signing.show();
 
         renderNonceStep(signing, candidate(CACHED_FINGERPRINT, false, true),
@@ -338,7 +338,7 @@ void musigResetSmoke() {
     }
     require(!controller.accountLoading(), "missing account opening finishes safely");
     ViewServices services;
-    musig::SignModal signing(&controller, &services.blockchain);
+    musig::SignModal signing(&controller, &services.blockchain, QString());
     signing.show();
     QApplication::processEvents();
     auto *reset = button(signing, TR("psbt-reset"));

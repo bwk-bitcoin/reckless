@@ -645,7 +645,7 @@ void signerPlanPresentation(const SoftwareKey &key) {
     waitFor([&controller] { return !controller.accountLoading(); }, "signer account load finishes");
     controller.m_spend_signers = {key.fingerprint};
     ViewServices services;
-    musig::SignModal view(&controller, &services.blockchain);
+    musig::SignModal view(&controller, &services.blockchain, QString());
     view.m_plan = std::make_shared<SigningPlan>();
     view.m_plan->is_ok = true;
     view.m_plan_ready = true;

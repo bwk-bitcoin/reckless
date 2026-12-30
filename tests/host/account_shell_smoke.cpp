@@ -583,10 +583,10 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
     FakeDeviceInstance stranger(QStringLiteral("fake.stranger"), QStringLiteral("deadbeef"),
                                 {{path, other_xpub}});
     Host::get()->registerInstance(stranger.id(), &stranger, owner);
-    require(deviceRows(*modal).contains(QStringLiteral("Jade #deadbeef ") +
-                                        TR("restore-device-ask")) &&
-                stranger.device()->asked().isEmpty(),
-            "a connected device is offered and asked nothing");
+    require(
+        deviceRows(*modal).contains(QStringLiteral("Jade #deadbeef ") + TR("restore-device-ask")) &&
+            stranger.device()->asked().isEmpty(),
+        "a connected device is offered and asked nothing");
     clickDevice(*modal, stranger.id());
     waitFor(
         [&modal] {
