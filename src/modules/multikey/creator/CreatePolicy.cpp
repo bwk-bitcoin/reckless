@@ -25,6 +25,7 @@
 #include "interfaces/host.h"
 #include "metatypes.h"
 #include "modules/keys/KeysView.h"
+#include "modules/keys/flow/signingflow/LiveDevice.h"
 #include "modules/multikey/MusigModule.h"
 #include "modules/multikey/creator/MusigCreatorModule.h"
 #include "modules/multikey/creator/PathEditor.h"
@@ -1147,6 +1148,16 @@ void CreatePolicy::runFlow(Flow flow) {
     }
 }
 
+auto CreatePolicy::refuseOutdatedLedger() -> bool {
+    for (const auto &fingerprint : m_fingerprints) {
+        if (auto outdated = keys::flow::outdatedLedger(fingerprint); !outdated.isEmpty()) {
+            showStatus(outdated, catalog::LabelTone::Error);
+            return true;
+        }
+    }
+    return false;
+}
+
 auto CreatePolicy::beginAsk(Ask ask, const QString &fingerprint) -> ReqId {
     auto req = Host::get()->keys(MusigCreatorModule::get())->newRequest();
     m_asks.insert(req, {.ask = ask, .fingerprint = fingerprint});
@@ -1231,6 +1242,9 @@ void CreatePolicy::onNextClicked() {
                 }
             }
         }
+        if (refuseOutdatedLedger()) {
+            break;
+        }
         m_account_xpubs.clear();
         if (auto *keys = Host::get()->keys(MusigCreatorModule::get()); keys != nullptr) {
             for (const auto &fingerprint : m_fingerprints) {
@@ -1275,6 +1289,10 @@ void CreatePolicy::onNextClicked() {
         showElectrum();
         break;
     case View::Electrum:
+        // Connected since the paths were checked.
+        if (refuseOutdatedLedger()) {
+            break;
+        }
         if (m_install_btn->isEnabled()) {
             install();
         }

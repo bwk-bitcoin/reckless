@@ -848,6 +848,9 @@ keys-hot-import-sub
 keys-hot-import-words => "Import Words" => "Importar palavras"
 keys-keys => "Keys" => "Chaves"
 keys-keys-empty-title => "No Key on %1" => "Nenhuma chave em %1"
+keys-ledger-app-outdated
+=> "The Bitcoin app on this Ledger is too old (%1). Update it to 2.6.0 or later to create accounts and sign with it."
+=> "O aplicativo Bitcoin neste Ledger é antigo demais (%1). Atualize-o para a 2.6.0 ou posterior para criar contas e assinar com ele.";;
 keys-module-column => "Module" => "Módulo"
 keys-module-not-ready
 => "The keys module is not ready."

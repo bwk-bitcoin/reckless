@@ -3182,13 +3182,10 @@ mod ffi {
             original: &str,
             signed_psbt: &str,
         ) -> SignResult;
-        /// `caches` false is a Ledger app whose nonces are bound to the transaction: it
-        /// signs in two rounds of its own, no session of its own taken.
         fn ledger_nonce_sign(
             fingerprint: &str,
             policy: &str,
             psbt_v2_hex: &str,
-            caches: bool,
             routes: Vec<MusigSignerRoute>,
         ) -> LedgerNonceSignResult;
 

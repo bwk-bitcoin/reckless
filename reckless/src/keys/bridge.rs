@@ -1970,7 +1970,6 @@ pub fn ledger_nonce_sign(
     fingerprint: &str,
     policy: &str,
     psbt_v2_hex: &str,
-    caches: bool,
     routes: Vec<ffi::MusigSignerRoute>,
 ) -> ffi::LedgerNonceSignResult {
     let mut response = ffi::LedgerNonceSignResult {
@@ -2003,18 +2002,6 @@ pub fn ledger_nonce_sign(
                 return Err(payload.error.into());
             }
             response.psbt_base64 = payload.psbt_base64;
-            return Ok(());
-        }
-        if !caches {
-            let request =
-                ledger_nonces::prepare_bound_request(fp, policy, &bytes, &plan_routes(&routes))?;
-            let request = hex::encode(request);
-            let payload = usb_sign_payload(&request, policy, false);
-            if !payload.is_ok {
-                return Err(payload.error.into());
-            }
-            response.psbt_base64 = payload.psbt_base64;
-            response.request_v2_hex = request;
             return Ok(());
         }
         response.musig = true;

@@ -2060,3 +2060,6 @@ settings-plugin-stop-not-saved
 
 settings-language-unavailable
 => "Its plugin is off or removed: English is shown until it is back.";;
+
+keys-ledger-app-outdated
+=> "The Bitcoin app on this Ledger is too old (%1). Update it to 2.6.0 or later to create accounts and sign with it.";;

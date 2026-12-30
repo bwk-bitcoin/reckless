@@ -1,6 +1,7 @@
 #include "DeviceSign.h"
 
 #include "LedgerNonces.h"
+#include "LiveDevice.h"
 
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
@@ -65,6 +66,10 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
             fail(UsbError::Failed, TR("keys-module-not-ready"));
             return;
         }
+        if (auto outdated = outdatedLedger(m_device.data()); !outdated.isEmpty()) {
+            fail(UsbError::Failed, outdated);
+            return;
+        }
         auto checked = m_module->rust()->check_device_signing(
             m_psbt_v2_hex.toStdString(), m_fingerprint.toStdString(),
             KeysModule::deviceCapabilities({.instanceId = m_instance_id, .signer = m_device}));
@@ -78,9 +83,6 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
                                  .startsWith(QStringLiteral("ledger"), Qt::CaseInsensitive);
     if (ledger) {
         // A disconnected Ledger answers from the sessions it gave before.
-        m_caches_nonces =
-            m_device.isNull() || ::supports_nonce_cache(KeysModule::deviceCapabilities(
-                                     {.instanceId = m_instance_id, .signer = m_device}));
         prepareLedger();
         return;
     }
@@ -142,9 +144,9 @@ void DeviceSign::prepareLedger() {
     auto prepared = m_prepared;
     auto *thread = QThread::create([prepared, fingerprint = m_fingerprint.toStdString(),
                                     descriptor = m_descriptor.toStdString(),
-                                    psbt = m_psbt_v2_hex.toStdString(), caches = m_caches_nonces,
+                                    psbt = m_psbt_v2_hex.toStdString(),
                                     routes = KeysModule::toBridgeRoutes(m_routes)]() mutable {
-        *prepared = ::ledger_nonce_sign(fingerprint, descriptor, psbt, caches, std::move(routes));
+        *prepared = ::ledger_nonce_sign(fingerprint, descriptor, psbt, std::move(routes));
     });
     connect(thread, &QThread::finished, this, &DeviceSign::onPrepared, qontrol::UNIQUE);
     connect(thread, &QThread::finished, thread, &QObject::deleteLater, qontrol::UNIQUE);

@@ -870,6 +870,10 @@ void KeysModule::signOnDevice(ReqId req_id, const QString &requested_psbt_v2_hex
         m_bus->deliverError(req_id, TR("keys-module-not-ready"));
         return;
     }
+    if (auto outdated = flow::outdatedLedger(fingerprint); !outdated.isEmpty()) {
+        m_bus->deliverError(req_id, outdated);
+        return;
+    }
     // A transaction whose MuSig2 attempt for this key is spent signs in a fresh attempt
     // (ws-plaude/silent#136): the PSBT carries its new attempt id from here on.
     auto renewed = rust()->renew_spent_musig_attempt(
@@ -918,6 +922,10 @@ void KeysModule::prepareNonces(ReqId req_id, const QString &psbt_v2_hex, const Q
                                const QString &fingerprint) {
     if (rust() == nullptr) {
         m_bus->deliverError(req_id, TR("keys-module-not-ready"));
+        return;
+    }
+    if (auto outdated = flow::outdatedLedger(fingerprint); !outdated.isEmpty()) {
+        m_bus->deliverError(req_id, outdated);
         return;
     }
     // signing_plan() blocks on nothing (no device I/O), so calling it from the GUI

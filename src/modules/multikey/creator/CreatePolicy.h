@@ -210,6 +210,8 @@ protected:
     void showStatus(const QString &text, catalog::LabelTone tone);
     // Opens `flow` for the key m_flow_fingerprint. Its answer may come during the call.
     void runFlow(Flow flow);
+    // Says a key's connected Ledger is too old for a new account, true when one is.
+    auto refuseOutdatedLedger() -> bool;
     // Sends a request to the key `fingerprint` for `ask`: the id the answer comes with.
     // Recorded before the call, as the answer may come during it.
     auto beginAsk(Ask ask, const QString &fingerprint) -> ReqId;

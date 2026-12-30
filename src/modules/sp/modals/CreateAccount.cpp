@@ -19,6 +19,7 @@
 #include "interfaces/host.h"
 #include "metatypes.h"
 #include "modules/keys/KeysView.h"
+#include "modules/keys/flow/signingflow/LiveDevice.h"
 #include "modules/sp/SpModule.h"
 #include "theme/Icon.h"
 #include "views/BackendErrors.h"
@@ -539,6 +540,10 @@ void CreateAccount::showFetchError(const QString &message) {
 void CreateAccount::onCreate() {
     auto *bus = Host::get()->keys(SpModule::get());
     if (!disabledReason().isEmpty() || bus == nullptr) {
+        return;
+    }
+    if (auto outdated = keys::flow::outdatedLedger(m_descriptor_fingerprint); !outdated.isEmpty()) {
+        showFetchError(outdated);
         return;
     }
     m_fetch_error->setVisible(false);

@@ -93,6 +93,10 @@ void FetchNonces::onNextClicked() {
         onFetched(TR("keys-nonces-connect"));
         return;
     }
+    if (auto outdated = flow::outdatedLedger(device->signer); !outdated.isEmpty()) {
+        onFetched(outdated);
+        return;
+    }
     if (!::supports_nonce_cache(KeysModule::deviceCapabilities(*device))) {
         onFetched(TR("flow-nonces-unsupported"));
         return;
