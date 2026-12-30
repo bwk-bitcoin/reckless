@@ -13,3 +13,5 @@ result
 scripts/__pycache__/*
 reckless/target/
 *.pyc
+release_assets/
+release_build/

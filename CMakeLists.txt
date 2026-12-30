@@ -681,6 +681,8 @@ elseif(APPLE)
         OUTPUT_NAME Reckless
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/src/resources/Info.plist.in
         MACOSX_BUNDLE_BUNDLE_NAME Reckless
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_GUI_IDENTIFIER dev.reckless.Reckless
         MACOSX_BUNDLE_ICON_FILE reckless.icns)
 else()

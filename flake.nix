@@ -4,6 +4,9 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.05";
 
+    # What the Linux build links against: the nixpkgs qt_static 6.6.3 pins, with glibc 2.35.
+    nixpkgs-linux.url = "github:NixOS/nixpkgs/nixos-22.11";
+
     qt_static = {
       url = "github:pythcoiner/qt_static/6.6.3";
       flake = false;  # Use as source only — its flake.nix requires impure Qt source
@@ -40,7 +43,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, qt_static, qt_src, qt_svg_src, bwk, spdk, qontrol, rust-overlay }:
+  outputs = { self, nixpkgs, nixpkgs-linux, qt_static, qt_src, qt_svg_src, bwk, spdk, qontrol, rust-overlay }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
@@ -54,30 +57,48 @@
 
       qtVersion = "6.6.3";
 
-      # Build static Qt6 for Linux using qt_static's nix/linux.nix
-      linuxQt6Base = pkgs.callPackage "${qt_static}/nix/linux.nix" {
+      version = (builtins.fromTOML (builtins.readFile ./reckless/Cargo.toml)).package.version;
+
+      # GCC 12 is the oldest one Bitcoin Core builds with, and its libstdc++ is the one of
+      # Ubuntu 22.04 and Debian 12.
+      linuxPkgs = import nixpkgs-linux { inherit system; };
+      linuxStdenv = linuxPkgs.gcc12Stdenv;
+
+      # The Qt tools (moc, rcc, uic) the Windows and macOS Qt builds run on the build machine.
+      hostQt6Base = pkgs.callPackage "${qt_static}/nix/linux.nix" {
         qt6Source = qt_src;
         inherit qtVersion;
       };
 
-      linuxQt6Svg = (pkgs.callPackage "${qt_static}/nix/qtsvg-linux.nix" {
+      # Build static Qt6 for Linux using qt_static's nix/linux.nix
+      linuxQt6Base = (linuxPkgs.callPackage "${qt_static}/nix/linux.nix" {
+        stdenv = linuxStdenv;
+        qt6Source = qt_src;
+        inherit qtVersion;
+      }).overrideAttrs (old: {
+        # Qt's own copies of the libraries distributions ship under different sonames
+        # (libjpeg) or do not install by default.
+        cmakeFlags = old.cmakeFlags ++ [
+          "-DFEATURE_system_doubleconversion=OFF"
+          "-DFEATURE_system_harfbuzz=OFF"
+          "-DFEATURE_system_jpeg=OFF"
+          "-DFEATURE_system_libb2=OFF"
+          "-DFEATURE_system_pcre2=OFF"
+          "-DFEATURE_system_png=OFF"
+        ];
+      });
+
+      linuxQt6Svg = (linuxPkgs.callPackage "${qt_static}/nix/qtsvg-linux.nix" {
+        stdenv = linuxStdenv;
         qtSvgSource = qt_svg_src;
         qt6Linux = linuxQt6Base;
         inherit qtVersion;
       }).overrideAttrs (old: {
-        buildInputs = old.buildInputs ++ (with pkgs; [
-          zlib pcre2 double-conversion libb2 openssl libpng libjpeg sqlite
-          glib fontconfig freetype harfbuzz dbus at-spi2-core libinput mtdev systemd
-          xorg.libX11 xorg.libXext xorg.libXrender xorg.libXi xorg.libXcursor
-          xorg.libXrandr xorg.libXinerama xorg.libXfixes xorg.libXcomposite
-          xorg.libXdamage xorg.libxcb xorg.xcbutil xorg.xcbutilwm xorg.xcbutilimage
-          xorg.xcbutilkeysyms xorg.xcbutilrenderutil xorg.xcbutilcursor
-          xorg.libSM xorg.libICE libxkbcommon wayland wayland-protocols
-          mesa libGL vulkan-headers vulkan-loader libdrm xorg.libxshmfence
-        ]);
+        buildInputs = old.buildInputs ++ linuxGuiBuildInputs;
       });
 
-      linuxQt6 = pkgs.callPackage "${qt_static}/nix/combine.nix" {
+      linuxQt6 = linuxPkgs.callPackage "${qt_static}/nix/combine.nix" {
+        stdenv = linuxStdenv;
         qtbase = linuxQt6Base;
         qtsvg = linuxQt6Svg;
       };
@@ -102,6 +123,12 @@
           "x86_64-apple-darwin"
         ];
       };
+
+      # The toolchain brings the compiler of its nixpkgs along, the Linux build needs its own.
+      linuxRustToolchain = rustToolchain.overrideAttrs (_: {
+        depsHostHostPropagated = [ linuxStdenv.cc ];
+        propagatedBuildInputs = [ linuxStdenv.cc ];
+      });
 
       # Each phase gets only the files it reads, a change elsewhere does not rebuild it.
       sourceOf = files: pkgs.lib.fileset.toSource {
@@ -162,6 +189,9 @@ CARGO_EOF
       # Phase 1: Build all dependency crates (cached when Cargo.lock/Cargo.toml unchanged).
       # Uses a stub crate so only the deps compile.
       buildRustDeps = { rustTarget ? null
+                      , targetPkgs ? pkgs
+                      , stdenv ? pkgs.stdenv
+                      , toolchain ? rustToolchain
                       , extraNativeBuildInputs ? []
                       , extraBuildInputs ? []
                       , preBuildSetup ? ""
@@ -169,7 +199,7 @@ CARGO_EOF
         let
           targetArg = if rustTarget != null then "--target ${rustTarget}" else "";
         in
-        pkgs.stdenv.mkDerivation {
+        stdenv.mkDerivation {
           pname = "reckless-rust-deps";
           version = "0.1.0";
 
@@ -177,16 +207,16 @@ CARGO_EOF
           dontConfigure = true;
 
           nativeBuildInputs = [
-            rustToolchain
-            pkgs.pkg-config
-            pkgs.perl
+            toolchain
+            targetPkgs.pkg-config
+            targetPkgs.perl
             # mozjpeg-sys (behind nokhwa's Linux-only "decoding" feature) builds
             # with its nasm_simd feature active; see the mozjpeg-sys/nasm_simd
             # cargo tree entry checked when that feature was enabled.
-            pkgs.nasm
+            targetPkgs.nasm
           ] ++ extraNativeBuildInputs;
 
-          buildInputs = (with pkgs; [
+          buildInputs = (with targetPkgs; [
             openssl
             openssl.dev
             systemd.dev
@@ -224,6 +254,9 @@ CARGO_EOF
       # Phase 2: Build the Rust static library + CXX bridge headers.
       # Reuses cached dependency artifacts from buildRustDeps.
       buildRustLib = { rustTarget ? null
+                     , targetPkgs ? pkgs
+                     , stdenv ? pkgs.stdenv
+                     , toolchain ? rustToolchain
                      , extraNativeBuildInputs ? []
                      , extraBuildInputs ? []
                      , preBuildSetup ? ""
@@ -234,10 +267,11 @@ CARGO_EOF
                        then "target/${rustTarget}/release"
                        else "target/release";
           deps = buildRustDeps {
-            inherit rustTarget extraNativeBuildInputs extraBuildInputs preBuildSetup;
+            inherit rustTarget targetPkgs stdenv toolchain;
+            inherit extraNativeBuildInputs extraBuildInputs preBuildSetup;
           };
         in
-        pkgs.stdenv.mkDerivation {
+        stdenv.mkDerivation {
           pname = "reckless-rust";
           version = "0.1.0";
 
@@ -245,16 +279,16 @@ CARGO_EOF
           dontConfigure = true;
 
           nativeBuildInputs = [
-            rustToolchain
-            pkgs.pkg-config
-            pkgs.perl
+            toolchain
+            targetPkgs.pkg-config
+            targetPkgs.perl
             # mozjpeg-sys (behind nokhwa's Linux-only "decoding" feature) builds
             # with its nasm_simd feature active; see the mozjpeg-sys/nasm_simd
             # cargo tree entry checked when that feature was enabled.
-            pkgs.nasm
+            targetPkgs.nasm
           ] ++ extraNativeBuildInputs;
 
-          buildInputs = (with pkgs; [
+          buildInputs = (with targetPkgs; [
             openssl
             openssl.dev
             systemd.dev
@@ -300,6 +334,7 @@ CARGO_EOF
       # Build the C++ GUI against pre-built Rust lib and static Qt6.
       # Static Qt6 requires all its dependencies available at link time.
       buildGui = { rustLib, qt6Static
+                 , targetPkgs ? pkgs
                  , stdenvOverride ? pkgs.stdenv
                  , extraCmakeFlags ? []
                  , guiBuildInputs ? linuxGuiBuildInputs
@@ -314,7 +349,7 @@ CARGO_EOF
 
           src = guiSource;
 
-          nativeBuildInputs = with pkgs; [
+          nativeBuildInputs = with targetPkgs; [
             cmake
             ninja
             pkg-config
@@ -389,7 +424,7 @@ CARGO_EOF
         };
 
       # Linux GUI dependencies (static Qt6 transitive deps)
-      linuxGuiBuildInputs = with pkgs; [
+      linuxGuiBuildInputs = with linuxPkgs; [
         zlib pcre2 double-conversion libb2 openssl libpng libjpeg sqlite
         glib fontconfig freetype harfbuzz dbus at-spi2-core libinput mtdev systemd
         xorg.libX11 xorg.libXext xorg.libXrender xorg.libXi xorg.libXcursor
@@ -407,18 +442,31 @@ CARGO_EOF
 
       # ─── Linux ───
       linuxRustLib = buildRustLib {
+        targetPkgs = linuxPkgs;
+        stdenv = linuxStdenv;
+        toolchain = linuxRustToolchain;
         # v4l2-sys-mit (bwk-camera's Linux capture) generates its bindings with bindgen.
-        extraNativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
+        extraNativeBuildInputs = [ linuxPkgs.rustPlatform.bindgenHook ];
       };
 
-      linux = buildGui {
+      linuxGui = buildGui {
+        targetPkgs = linuxPkgs;
+        stdenvOverride = linuxStdenv;
         rustLib = linuxRustLib;
         qt6Static = linuxQt6;
         # Keep host ABI surface visible for runtime-loaded plugins.
-        extraCmakeFlags = [ "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--export-dynamic" ];
+        extraCmakeFlags = [ "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--export-dynamic,--as-needed" ];
+      };
+
+      linux = import ./nix/portable-linux.nix {
+        inherit pkgs version;
+        gui = linuxGui;
+        libraries = ./contrib/release/debian/libraries;
       };
 
       linuxTrace = buildGui {
+        targetPkgs = linuxPkgs;
+        stdenvOverride = linuxStdenv;
         rustLib = linuxRustLib;
         qt6Static = linuxQt6;
         extraCmakeFlags = [ "-DRECKLESS_I18N_TRACE_IDS=ON" ];
@@ -440,12 +488,12 @@ CARGO_EOF
       windowsQt6Base = pkgs.callPackage "${qt_static}/nix/windows.nix" {
         qt6Source = qt_src;
         inherit qtVersion mingwPkgs;
-        qt6HostTools = linuxQt6Base;
+        qt6HostTools = hostQt6Base;
       };
 
       windowsQt6Svg = pkgs.callPackage "${qt_static}/nix/qtsvg-windows.nix" {
         qtSvgSource = qt_svg_src;
-        qt6Linux = linuxQt6Base;
+        qt6Linux = hostQt6Base;
         qt6Windows = windowsQt6Base;
         inherit qtVersion mingwPkgs;
       };
@@ -702,14 +750,14 @@ TOOLCHAIN
       macosArmQt6Base = pkgs.callPackage "${qt_static}/nix/macos.nix" {
         qt6Source = qt_src;
         inherit qtVersion xcode;
-        qt6HostTools = linuxQt6Base;
+        qt6HostTools = hostQt6Base;
         targetArch = "aarch64";
         llvmPackages = llvmPkgs;
       };
 
       macosArmQt6Svg = pkgs.callPackage "${qt_static}/nix/qtsvg-macos.nix" {
         qtSvgSource = qt_svg_src;
-        qt6Linux = linuxQt6Base;
+        qt6Linux = hostQt6Base;
         qt6Macos = macosArmQt6Base;
         inherit qtVersion xcode;
         targetArch = "aarch64";
@@ -758,14 +806,14 @@ TOOLCHAIN
       macosX86Qt6Base = pkgs.callPackage "${qt_static}/nix/macos.nix" {
         qt6Source = qt_src;
         inherit qtVersion xcode;
-        qt6HostTools = linuxQt6Base;
+        qt6HostTools = hostQt6Base;
         targetArch = "x86_64";
         llvmPackages = llvmPkgs;
       };
 
       macosX86Qt6Svg = pkgs.callPackage "${qt_static}/nix/qtsvg-macos.nix" {
         qtSvgSource = qt_svg_src;
-        qt6Linux = linuxQt6Base;
+        qt6Linux = hostQt6Base;
         qt6Macos = macosX86Qt6Base;
         inherit qtVersion xcode;
         targetArch = "x86_64";
@@ -784,6 +832,8 @@ TOOLCHAIN
         rustLib = macosX86RustLib;
         qt6Static = macosX86Qt6;
         guiBuildInputs = [];
+        # Room for the load command rcodesign adds: ld64.lld signs arm64 only.
+        extraCmakeFlags = [ "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad,0x1000" ];
         preConfigureExtra = ''
           cmakeFlags="$cmakeFlags -DCMAKE_TOOLCHAIN_FILE=$TMPDIR/macos-gui-cross/toolchain.cmake -DCMAKE_FIND_ROOT_PATH=${macosX86Qt6};${sdkRoot}"
         '';
@@ -798,6 +848,31 @@ TOOLCHAIN
           sed -i '/^\s*udev$/d' CMakeLists.txt
           sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"\n\1"-framework AVFoundation"\n\1"-framework CoreMedia"\n\1"-framework CoreVideo"/; }' CMakeLists.txt
         '';
+      };
+
+      macosUniversal = pkgs.runCommand "reckless-macos-universal-${version}" {
+        nativeBuildInputs = [ llvmPkgs.llvm ];
+      } ''
+        mkdir -p $out
+        cp -r ${macosArm}/Reckless.app $out/
+        chmod -R u+w $out/Reckless.app
+        exe=Reckless.app/Contents/MacOS/Reckless
+        llvm-lipo -create -output "$out/$exe" ${macosArm}/$exe ${macosX86}/$exe
+      '';
+
+      # ─── Release ───
+      windowsSetup = import ./nix/windows-installer.nix {
+        inherit pkgs version;
+        exe = "${windows}/bin/reckless.exe";
+        icon = ./src/resources/brand/reckless.ico;
+        readme = ./README.md;
+        script = ./contrib/release/windows/installer.nsi;
+      };
+
+      release = pkgs.linkFarm "reckless-release-${version}" {
+        inherit linux;
+        windows = windowsSetup;
+        macos = macosUniversal;
       };
 
       # The slow build inputs of a target. Nothing in the final binary refers to them, so
@@ -822,18 +897,21 @@ TOOLCHAIN
             let
               isWindows = platform == "windows";
               isApple = target ? arch;
-              stdenv = if isWindows then mingwPkgs.stdenv else pkgs.stdenv;
+              isLinux = platform == "linux";
+              targetPkgs = if isLinux then linuxPkgs else pkgs;
+              stdenv = if isWindows then mingwPkgs.stdenv else if isLinux then linuxStdenv else pkgs.stdenv;
+              toolchain = if isLinux then linuxRustToolchain else rustToolchain;
             in stdenv.mkDerivation {
               inherit pname version src;
-              nativeBuildInputs = [ pkgs.cmake pkgs.ninja pkgs.pkg-config rustToolchain ]
+              nativeBuildInputs = [ targetPkgs.cmake targetPkgs.ninja targetPkgs.pkg-config toolchain ]
                 ++ pkgs.lib.optionals isApple [ llvmPkgs.clang-unwrapped llvmPkgs.lld llvmPkgs.llvm ];
-              buildInputs = pkgs.lib.optionals (platform == "linux") linuxGuiBuildInputs
+              buildInputs = pkgs.lib.optionals isLinux linuxGuiBuildInputs
                 ++ pkgs.lib.optionals isWindows [ mingwPkgs.windows.pthreads ];
               dontWrapQtApps = true;
               dontStrip = isApple;
               CARGO_NET_OFFLINE = "true";
-              HOST_CC = "${pkgs.stdenv.cc}/bin/cc";
-              HOST_CXX = "${pkgs.stdenv.cc}/bin/c++";
+              HOST_CC = "${targetPkgs.stdenv.cc}/bin/cc";
+              HOST_CXX = "${targetPkgs.stdenv.cc}/bin/c++";
               postUnpack = pkgs.lib.optionalString isApple (macosGuiPostUnpack target.arch);
               preConfigure = ''
                 export HOME="$TMPDIR"
@@ -870,10 +948,13 @@ TOOLCHAIN
         in packages // { default = packages.linux; };
 
       packages.${system} = {
-        inherit linux windows;
+        inherit linux windows release;
+        windows-setup = windowsSetup;
         linux-trace = linuxTrace;
         aarch64-apple-darwin = macosArm;
         x86_64-apple-darwin = macosX86;
+        macos-universal = macosUniversal;
+        certum-pkcs11 = pkgs.callPackage ./nix/certum-pkcs11.nix { };
         default = linux;
 
         linux-cache = buildCache linuxRustLib linuxQt6;
@@ -882,27 +963,53 @@ TOOLCHAIN
         x86_64-apple-darwin-cache = buildCache macosX86RustLib macosX86Qt6;
       };
 
-      devShells.${system}.default = pkgs.mkShell {
-        buildInputs = [
-          # Rust (with cross-compilation targets)
-          rustToolchain
+      devShells.${system} = {
+        # Packaging and signing tools (contrib/release/release.sh and sign.sh)
+        release = pkgs.mkShell {
+          buildInputs = [
+            pkgs.dpkg
+            pkgs.gnutar
+            # macOS signing and disk image (contrib/release/macos/create-dmg.sh)
+            pkgs.rcodesign
+            pkgs.xorriso
+            (pkgs.callPackage ./nix/libdmg-hfsplus.nix { })
+            (pkgs.python3.withPackages (ps: [ ps.ds-store ]))
+            # Windows installer signing
+            pkgs.osslsigncode
+            pkgs.pkcs11-provider
+            pkgs.opensc
+            pkgs.openssl
+            pkgs.curl
+          ];
 
-          # C++ build
-          pkgs.cmake
-          pkgs.ninja
-          pkgs.pkg-config
+          # Trust bundle for `osslsigncode verify`
+          RECKLESS_CA_BUNDLE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          # Where `osslsigncode -provider pkcs11` finds the pkcs11-provider module.
+          OPENSSL_MODULES = "${pkgs.pkcs11-provider}/lib/ossl-modules";
+        };
 
-          # Libraries
-          pkgs.openssl
-          pkgs.openssl.dev
-        ];
+        default = pkgs.mkShell {
+          buildInputs = [
+            # Rust (with cross-compilation targets)
+            rustToolchain
 
-        shellHook = ''
-          export CMAKE_PREFIX_PATH="${linuxQt6}"
-          export QT_DIR="${linuxQt6}"
-          echo "Reckless dev shell"
-          echo "  CMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH"
-        '';
+            # C++ build
+            pkgs.cmake
+            pkgs.ninja
+            pkgs.pkg-config
+
+            # Libraries
+            pkgs.openssl
+            pkgs.openssl.dev
+          ];
+
+          shellHook = ''
+            export CMAKE_PREFIX_PATH="${linuxQt6}"
+            export QT_DIR="${linuxQt6}"
+            echo "Reckless dev shell"
+            echo "  CMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH"
+          '';
+        };
       };
     };
 }

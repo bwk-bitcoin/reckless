@@ -1,0 +1,9 @@
+Package: reckless
+Version: VERSION_PLACEHOLDER-1
+Architecture: amd64
+Maintainer: pythcoiner
+Depends: DEPENDS_PLACEHOLDER
+Section: utils
+Priority: optional
+Homepage: https://github.com/bwk-bitcoin/silent
+Description: Bitcoin wallet for Silent Payments and multikey accounts

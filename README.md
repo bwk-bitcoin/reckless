@@ -37,6 +37,7 @@ layout. See [docs/MODULES.md](docs/MODULES.md) for the plugin system.
 - Use the project's `just` recipes for build, run, test, lint, and release flows.
 - Local development uses system Qt; release builds use Nix flakes.
 - Release binaries are produced in `./result/bin/`.
+- Installers and packages: see [docs/RELEASE.md](docs/RELEASE.md).
 
 ## External Plugin Example
 
