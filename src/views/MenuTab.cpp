@@ -101,38 +101,38 @@ void MenuTab::onTrashClicked() {
     if (btn == nullptr) {
         return;
     }
-    auto name = btn->property("accountName").toString();
+    auto id = btn->property("accountName").toString();
     auto modulePtr = btn->property("modulePtr").toULongLong();
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     auto *module = reinterpret_cast<IModule *>(modulePtr);
-    if (module == nullptr || name.isEmpty()) {
+    if (module == nullptr || id.isEmpty()) {
         return;
     }
     m_pending_delete_module = module;
-    m_pending_delete_id = name;
-    auto *modal = new modal::ConfirmDelete(name);
+    m_pending_delete_id = id;
+    auto *modal = new modal::ConfirmDelete(entryName(module, id));
     connect(modal, &modal::ConfirmDelete::confirmed, this, &MenuTab::onDeleteConfirmed,
             qontrol::UNIQUE);
     AppController::execModal(modal);
 }
 
-void MenuTab::onDeleteConfirmed(const QString &name) {
+void MenuTab::onDeleteConfirmed() {
     auto *controller = AppController::get();
     auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
-    if (registry != nullptr && name == m_pending_delete_id) {
-        registry->deleteInstance(m_pending_delete_module, name);
+    if (registry != nullptr) {
+        registry->deleteInstance(m_pending_delete_module, m_pending_delete_id);
     }
     m_pending_delete_module = nullptr;
     m_pending_delete_id.clear();
 }
 
 void MenuTab::onAccountDeletionFinished(IModule *module, const QString &id, const QString &error) {
-    Q_UNUSED(module);
     if (!error.isEmpty()) {
+        auto name = entryName(module, id);
         rebuildRows();
         AppController::execModal(new catalog::MessageModal(
             TR("common-error"),
-            TR("delete-wallet-title") + QStringLiteral(": ") + id + QLatin1Char('\n') + error));
+            TR("delete-wallet-title") + QStringLiteral(": ") + name + QLatin1Char('\n') + error));
     }
 }
 
@@ -206,6 +206,15 @@ void MenuTab::onHostSettingsChanged() {
 
 void MenuTab::onPluginRegistryChanged() {
     onRefreshLauncherItems();
+}
+
+auto MenuTab::entryName(const IModule *module, const QString &id) const -> QString {
+    for (const auto &entry : m_entries) {
+        if (entry.module == module && entry.id == id) {
+            return entry.name;
+        }
+    }
+    return id;
 }
 
 void MenuTab::rebuildRows() {

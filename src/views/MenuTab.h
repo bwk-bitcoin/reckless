@@ -31,7 +31,7 @@ public slots:
     void onCreateClicked();
     void onItemClicked();
     void onTrashClicked();
-    void onDeleteConfirmed(const QString &name);
+    void onDeleteConfirmed();
     void onAccountDeletionFinished(IModule *module, const QString &id, const QString &error);
     void onHostInstanceChanged(const QString &id);
     void onHostSettingsChanged();
@@ -44,6 +44,8 @@ protected:
     void view();
     void clearRows();
     void rebuildRows();
+    // The name the entry `id` of `module` shows, `id` itself when it is not listed.
+    [[nodiscard]] auto entryName(const IModule *module, const QString &id) const -> QString;
     // The logo for the theme now applied (ws-plaude/silent#120).
     void refreshLogo();
     void changeEvent(QEvent *event) override;

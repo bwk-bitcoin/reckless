@@ -19,7 +19,7 @@ public:
     explicit ConfirmDelete(const QString &name);
 
 signals:
-    void confirmed(const QString &name);
+    void confirmed();
 
 public slots:
     void onDeleteClicked();

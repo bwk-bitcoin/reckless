@@ -29,7 +29,7 @@ void ConfirmDelete::doConnect() {
 }
 
 void ConfirmDelete::onDeleteClicked() {
-    emit confirmed(m_name);
+    emit confirmed();
     accept();
 }
 
