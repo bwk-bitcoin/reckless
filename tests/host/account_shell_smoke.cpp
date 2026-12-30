@@ -538,10 +538,22 @@ auto deviceRows(account::view::RestoreAccount &modal) -> QStringList {
     return rowTexts(modal.m_device_rows);
 }
 
+// Clicks the row of the device `instance` in the Decrypt view.
+void clickDevice(account::view::RestoreAccount &modal, const QString &instance) {
+    for (auto *row : modal.m_device_rows->findChildren<catalog::SelectRow *>()) {
+        if (row->property("instance").toString() == instance) {
+            emit row->clicked();
+            return;
+        }
+    }
+    qFatal("account shell: no device row %s", qPrintable(instance));
+}
+
 // The Decrypt view of `backup`: no device listed, an invalid xpub, an xpub that does not
 // open it and an invalid mnemonic refused under their field. Then a fake device that holds
-// no key of the account is listed and fails, and one holding `xpub` at `path` is listed,
-// asked its xpub at the backup's path and opens it: the review says which device did.
+// no key of the account is listed, asked nothing until clicked, and fails, and one holding
+// `xpub` at `path` is clicked, asked its xpub at the backup's path and opens it: the review
+// says which device did.
 void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const QString &path,
                        const QString &xpub, const QString &other_xpub, IModule *owner) {
     auto modal = restoreModal(plugin_id, backup);
@@ -571,6 +583,11 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
     FakeDeviceInstance stranger(QStringLiteral("fake.stranger"), QStringLiteral("deadbeef"),
                                 {{path, other_xpub}});
     Host::get()->registerInstance(stranger.id(), &stranger, owner);
+    require(deviceRows(*modal).contains(QStringLiteral("Jade #deadbeef ") +
+                                        TR("restore-device-ask")) &&
+                stranger.device()->asked().isEmpty(),
+            "a connected device is offered and asked nothing");
+    clickDevice(*modal, stranger.id());
     waitFor(
         [&modal] {
             return deviceRows(*modal).contains(QStringLiteral("Jade #deadbeef ") +
@@ -582,6 +599,7 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
     FakeDeviceInstance holder(QStringLiteral("fake.holder"), QStringLiteral("73c5da0a"),
                               {{path, xpub}});
     Host::get()->registerInstance(holder.id(), &holder, owner);
+    clickDevice(*modal, holder.id());
     waitFor([&modal] { return modal->m_view == account::view::RestoreAccount::View::Review; },
             "the device holding the key opens the backup");
     require(holder.device()->asked() == modal->m_paths, "it is asked each path of the backup");

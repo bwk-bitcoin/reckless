@@ -1244,9 +1244,13 @@ restore-airgap-help
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:";;
 restore-busy-sub => "This takes a few seconds." => "This takes a few seconds."
 restore-choose-file => "Choose the backup file." => "Choose the backup file."
+restore-choose-network => "Choose the network." => "Choisissez le réseau."
+restore-device-ask
+=> "Click to try this device"
+=> "Cliquez pour essayer cet appareil";;
 restore-device-description
-=> "Plug in and unlock a signing device belonging to this account to decrypt the backup."
-=> "Plug in and unlock a signing device belonging to this account to decrypt the backup.";;
+=> "Click a signing device of this account to decrypt the backup, once it is plugged in and unlocked."
+=> "Cliquez sur un appareil de signature de ce compte, branché et déverrouillé, pour déchiffrer la sauvegarde.";;
 restore-device-failed
 => "Failed to decrypt the file with this device"
 => "Failed to decrypt the file with this device";;
@@ -1284,9 +1288,13 @@ restore-invalid-type
 => "The file has been decrypted but the content type is not supported.";;
 restore-invalid-xpub => "Invalid xpub" => "Invalid xpub"
 restore-key-ask => "Ask for its scan key" => "Ask this key for its scan key"
+restore-key-ask-xpub => "Click to try this key" => "Cliquez pour essayer cette clé"
 restore-key-failed
 => "Its scan key cannot decrypt this file"
 => "Its scan key cannot decrypt this file";;
+restore-key-xpub-failed
+=> "This key cannot decrypt this file"
+=> "Cette clé ne peut pas déchiffrer ce fichier";;
 restore-keys-text
 => "This backup opens only with the account's silent payment scan key, which no signing device gives: ask its key in Keys for it, or enter the key's mnemonic under Other options."
 => "This backup opens only with the account's silent payment scan key, which no signing device gives: ask its key in Keys for it, or enter the key's mnemonic under Other options.";;
@@ -1307,6 +1315,9 @@ restore-no-file => "No file chosen" => "No file chosen"
 restore-open-failed => "The file is not read: %1" => "The file is not read: %1"
 restore-open-title => "Open Account Backup" => "Open Account Backup"
 restore-opened-device => "Decrypted with %1 %2" => "Decrypted with %1 %2"
+restore-opened-keys
+=> "Decrypted with an xpub of the Keys tab"
+=> "Déchiffré avec une xpub de l'onglet Clés";;
 restore-opened-mnemonic
 => "Decrypted with the mnemonic given"
 => "Decrypted with the mnemonic given";;
@@ -1329,6 +1340,9 @@ restore-xpub-cannot-decrypt
 => "Xpub is valid but cannot decrypt this file";;
 restore-xpub-field => "Xpub:" => "Xpub:"
 restore-xpub-file-field => "Xpub file:" => "Xpub file:"
+restore-xpub-keys-text
+=> "Or click a key of the Keys tab that belongs to this account:"
+=> "Ou cliquez sur une clé de l'onglet Clés qui appartient à ce compte :";;
 route-primary-tooltip => "%1 · Primary" => "NONE"
 scan-progress-done => "All %1 parts received" => "NONE"
 scan-progress-parts => "%1 of %2 parts" => "NONE"

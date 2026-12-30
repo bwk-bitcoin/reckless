@@ -1881,7 +1881,6 @@ restore-unknown-format => "This file is not a backup Reckless reads: expected a 
 restore-locked => "None of the keys given opens this backup."
 restore-invalid-type => "The file has been decrypted but the content type is not supported."
 restore-invalid-descriptor => "The file has been read but its descriptor is not one a Reckless account takes."
-restore-device-description => "Plug in and unlock a signing device belonging to this account to decrypt the backup."
 restore-device-trying => "Trying to decrypt with this device…"
 restore-device-unlock => "Please unlock or open the app on the device"
 restore-device-failed => "Failed to decrypt the file with this device"
@@ -1938,3 +1937,24 @@ spend-refuted-title
 
 spend-refuted-message
 => "BlindBit reports this coin as spent, but Electrum shows no transaction spending it: one of the two servers is wrong. The coin stays spendable.\n\n%1";;
+
+restore-device-description
+=> "Click a signing device of this account to decrypt the backup, once it is plugged in and unlocked.";;
+
+restore-device-ask
+=> "Click to try this device";;
+
+restore-xpub-keys-text
+=> "Or click a key of the Keys tab that belongs to this account:";;
+
+restore-key-ask-xpub
+=> "Click to try this key";;
+
+restore-key-xpub-failed
+=> "This key cannot decrypt this file";;
+
+restore-opened-keys
+=> "Decrypted with an xpub of the Keys tab";;
+
+restore-choose-network
+=> "Choose the network.";;

@@ -47,11 +47,13 @@ namespace account::view {
 // Restores an account from its backup through `target`, a module's restore target (an
 // IAccountBackend with no account behind it): the backup file, then what inspectBackup()
 // reports it holds and needs, then restore(), which makes the account. An encrypted backup
-// asks for a key first, as Liana's decrypt modal does: each connected signing device is
-// listed and tried with its xpubs at the paths the backup names, and other options paste
-// or import an xpub, or take a mnemonic. The keys that open the backup are held from then
-// to the restore, never longer. A backup that a silent payment scan key opens also lists the
-// keys of Keys that can give one (a QR or hot route), each asked on a click. `module` asks
+// asks for a key first, as Liana's decrypt modal does. A backup does not say which keys open
+// it, only their paths: the xpubs Keys caches at those paths are tried at once, asking
+// nothing. Then each connected signing device, and each key of Keys with a QR or hot route,
+// is listed and asked on a click, so a device of another account never prompts. Other
+// options paste or import an xpub, or take a mnemonic. The keys that open the backup are held
+// from then to the restore, never longer. A backup that a silent payment scan key opens lists
+// the keys of Keys that can give one. `module` asks
 // for the devices to be polled while they are
 // listed, none when null; `device_name` names each one, as the keys module does (the shared
 // account page reaches no module). The modal takes `target` as its child.
@@ -75,7 +77,10 @@ public slots:
     void onInstanceChanged(const QString &id);
     void onDeviceXpub(ReqId req_id, const QString &xpub);
     void onDeviceError(std::optional<ReqId> req_id, const QString &message);
+    void onDeviceRowClicked();
     void onKeyRowClicked();
+    void onKeyXpubReady(ReqId req_id, const QString &xpub, const QString &fingerprint,
+                        const QString &path);
     void onSpDescriptorReady(ReqId req_id, const QString &descriptor, const QString &fingerprint);
     void onKeysError(std::optional<ReqId> req_id, const QString &message);
     void onKeysCancelled(ReqId req_id);
@@ -85,6 +90,7 @@ public slots:
     void onMnemonicAckToggled(bool acknowledged);
     void onMnemonicEdited();
     void onNameEdited();
+    void onNetworkChosen(int index);
 
 protected:
     enum class View : std::uint8_t { File, Busy, Decrypt, Review, Restored };
@@ -105,22 +111,25 @@ protected:
         backend::RequestId read_req = 0;
     };
 
-    // How asking a key of Keys for its scan key goes.
+    // How asking a key of Keys goes.
     enum class KeyStatus : std::uint8_t { Offered, Asking, Failed };
 
-    // A key of Keys asked for its silent payment account, whose scan secret may open the
-    // backup.
+    // A key of Keys asked for what may open the backup: its silent payment account, for the
+    // scan secret, or its xpub at each path.
     struct KeyTry {
         QString fingerprint;
         QString alias;
         plugin::Network network = plugin::Network::Regtest;
         KeyStatus status = KeyStatus::Offered;
-        // Why it gave no scan key, empty when it did or was not asked.
+        bool scan_key = false;
+        // The index of the path the key is asked its xpub at.
+        int path = 0;
+        // Why it gave no key, empty when it did or was not asked.
         QString error;
         ReqId req = 0;
         backend::RequestId read_req = 0;
-        // Its answer, the sp() descriptor carrying its scan secret.
-        QString descriptor;
+        // Its answer: the sp() descriptor carrying its scan secret, or an xpub.
+        QString given;
     };
 
     void init();
@@ -149,7 +158,7 @@ protected:
     void showDecrypt(const QStringList &derivation_paths);
     void hideDecrypt();
     void leaveDecrypt();
-    // Lists the connected devices again, trying each new ready one.
+    // Lists the connected devices again, each ready one asked on a click.
     void refreshDevices();
     void tryDevice(const QString &instance_id, ISigner *signer);
     // Asks the device its xpub at the next path, or reads the backup with the ones it gave.
@@ -160,8 +169,17 @@ protected:
     // The backup opens with a silent payment scan key only: an xpub cannot open it.
     [[nodiscard]] auto scanKeyOnly() const -> bool;
     void stopDevices();
-    // Lists the keys of Keys that can give a scan key at the backup's scan path.
+    // Lists the keys of Keys that can give a scan key at the backup's scan path, else an
+    // xpub at its other paths.
     void listKeys();
+    // Reads the backup with the xpubs Keys caches at its paths.
+    void readWithCachedXpubs();
+    // The networks of the keys at `path`, by its coin.
+    static auto pathNetworks(const QString &path) -> QList<plugin::Network>;
+    // Asks the key its xpub at its path.
+    void askKeyXpub(KeyTry &key);
+    // Reads the backup with what the key gave.
+    void readWithKey(KeyTry &key, const QString &given);
     void refreshKeyRows();
     auto keyAsked(ReqId req_id) -> KeyTry *;
     auto keyRead(backend::RequestId request_id) -> KeyTry *;
@@ -174,6 +192,8 @@ protected:
     auto viewReview() -> QWidget *;
     void showReview(const backend::BackupInfo &info);
     void hideReview();
+    // Restore opens once the account is named and its network known.
+    void refreshRestore();
     void restoreBackup();
     // A titled list of `lines`, one bullet each.
     static auto reviewList(const QString &title, const QStringList &lines) -> QWidget *;
@@ -195,6 +215,7 @@ private:
     View m_view = View::File;
     backend::RequestId m_read_req = 0;
     backend::RequestId m_xpub_req = 0;
+    backend::RequestId m_cached_req = 0;
     backend::RequestId m_mnemonic_req = 0;
     backend::RequestId m_restore_req = 0;
     QByteArray m_backup;
@@ -206,7 +227,9 @@ private:
     QStringList m_xpub_paths;
     // The devices tried, by instance id.
     QHash<QString, DeviceTry> m_devices;
-    // The keys of Keys offered for a scan key.
+    // The xpubs of Keys tried by m_cached_req.
+    QStringList m_cached_xpubs;
+    // The keys of Keys offered.
     QList<KeyTry> m_keys_tried;
     // Null when the modal has no module to ask Keys through.
     IKeys *m_keys = nullptr;
