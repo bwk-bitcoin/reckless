@@ -1275,6 +1275,25 @@ void unlocksOnNewBlock(MusigAccountWidget *widget, backend::IBlockchain *chain) 
     }
 }
 
+// The path the user picked stays when other coins are spent, whose first one gives the leaves
+// other hashes, and comes back after a moment without it.
+void keepsPickedPath(MusigAccountWidget *widget) {
+    auto *section = widget->findChild<musig::SigningSection *>();
+    auto *combo = section->m_leaf_combo;
+    const auto last = combo->count() - 1;
+    require(last > 0, "Send lists more than one spend path");
+    combo->setCurrentIndex(last);
+    section->m_leaves.leaves[last].leaf_hash = rust::String("another coin's leaf hash");
+    section->onCoinsSelected({CHAIN_COIN});
+    require(combo->currentIndex() == last && section->m_leaf_index == last,
+            "the picked path stays for other coins");
+    section->m_leaves.leaves.clear();
+    section->m_leaf_index = -1;
+    section->onCoinsSelected({});
+    require(combo->currentIndex() == last, "the picked path is selected once listed again");
+    combo->setCurrentIndex(0);
+}
+
 auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
     return {.outputs = {backend::Output{.address = EXTERNAL, .amount = 40000}},
             .inputs = inputs,
@@ -1412,6 +1431,7 @@ void chainSpendSmoke() {
 
     reportChainCoin(services.blockchain, key.descriptor);
     unlocksOnNewBlock(widget, services.blockchain);
+    keepsPickedPath(widget);
     ChainReplies replies;
     QObject::connect(services.transaction, &backend::ITransaction::coinsSelected, &replies,
                      &ChainReplies::onCoinsSelected, qontrol::UNIQUE);

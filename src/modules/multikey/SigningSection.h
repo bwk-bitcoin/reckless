@@ -60,7 +60,8 @@ public slots:
     void onEndpointStateChanged();
     // A finalize() failure gives its reason as error() of request 0.
     void onTransactionError(backend::RequestId request_id, const QString &message);
-    void onSpendLeafChosen(int index);
+    // The user picked a path, kept for the payment whatever coins it ends up spending.
+    void onSpendLeafPicked(int index);
     // Sign, and Broadcast once the transaction is finalized: the Sign modal broadcasts.
     void onSignClicked();
     // The session's transaction is finalized: Broadcast takes Sign's place.
@@ -88,6 +89,12 @@ protected:
     // `leaf` in words, after `name`, its spend path's, when that has one.
     [[nodiscard]] static auto leafText(const MusigSpendLeaf &leaf, const QString &name,
                                        const QHash<QString, KeyEntry> &keys) -> QString;
+    // The path to select in m_leaves, listed again after `previous_count` ones: the one the
+    // user picked while it is spendable, else the selected one, else the default. A path is
+    // its position: its leaf hash changes with the first coin spent.
+    [[nodiscard]] auto keptLeafIndex(std::size_t previous_count,
+                                     const QHash<QString, KeyEntry> &keys) const -> int;
+    void selectLeaf(int index);
     // The spend path picked in the picker, nullptr when none is.
     [[nodiscard]] auto chosenLeaf() const -> const MusigSpendLeaf *;
     [[nodiscard]] auto defaultLeafIndex(const QHash<QString, KeyEntry> &keys) const -> int;
@@ -124,6 +131,8 @@ private:
     // The names of the spend paths of m_leaves, as pathNames() gives them.
     QStringList m_leaf_names;
     int m_leaf_index = -1;
+    // The path the user picked, -1 while the selected one is the default.
+    int m_picked_index = -1;
 
     catalog::Label *m_reason_label = nullptr;
     catalog::Label *m_save_warning_label = nullptr;

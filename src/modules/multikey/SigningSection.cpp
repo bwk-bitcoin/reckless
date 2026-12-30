@@ -127,7 +127,7 @@ void SigningSection::doConnect() {
             &SigningSection::onSessionCleared, qontrol::UNIQUE);
     connect(m_controller, &MusigAccountController::saveWarningChanged, this,
             &SigningSection::onSaveWarningChanged, qontrol::UNIQUE);
-    connect(m_leaf_combo, &QComboBox::currentIndexChanged, this, &SigningSection::onSpendLeafChosen,
+    connect(m_leaf_combo, &QComboBox::currentIndexChanged, this, &SigningSection::onSpendLeafPicked,
             qontrol::UNIQUE);
     connect(m_sign_btn, &QPushButton::clicked, this, &SigningSection::onSignClicked,
             qontrol::UNIQUE);
@@ -262,6 +262,23 @@ auto SigningSection::defaultLeafIndex(const QHash<QString, KeyEntry> &keys) cons
     return firstSpendable < 0 ? 0 : firstSpendable;
 }
 
+auto SigningSection::keptLeafIndex(std::size_t previous_count,
+                                   const QHash<QString, KeyEntry> &keys) const -> int {
+    const auto &leaves = m_leaves.leaves;
+    if (leaves.empty()) {
+        return -1;
+    }
+    if (m_picked_index >= 0 && std::cmp_less(m_picked_index, leaves.size()) &&
+        leaves[m_picked_index].spendable) {
+        return m_picked_index;
+    }
+    // A restored PSBT lists its own path alone.
+    if (m_leaf_index >= 0 && previous_count == leaves.size() && leaves[m_leaf_index].spendable) {
+        return m_leaf_index;
+    }
+    return defaultLeafIndex(keys);
+}
+
 auto SigningSection::chosenLeaf() const -> const MusigSpendLeaf * {
     if (m_leaf_index < 0 || std::cmp_greater_equal(m_leaf_index, m_leaves.leaves.size())) {
         return nullptr;
@@ -323,6 +340,10 @@ void SigningSection::openSignModal() {
         return;
     }
     closeSession();
+    // The next payment starts on the default path.
+    m_picked_index = -1;
+    m_leaf_index = -1;
+    onCoinsSelected({});
     // Before the modal: Send must not show the payment again behind it.
     emit sent();
     AppController::execModal(new catalog::MessageModal(
@@ -354,18 +375,11 @@ void SigningSection::closeSession() {
 void SigningSection::onCoinsSelected(const QStringList &outpoints) {
     m_outpoints = outpoints;
     auto inputs = outpoints.isEmpty() ? unspentOutpoints() : outpoints;
-    // Keep the path the user picked when the new list still has it, spendable.
-    const auto *chosen = chosenLeaf();
-    bool hadChoice = chosen != nullptr;
-    QString previous;
-    if (hadChoice) {
-        previous = chosen->key_path ? QString() : toQString(chosen->leaf_hash);
-    }
-
+    const auto previousCount = m_leaves.leaves.size();
     m_leaves = m_controller->spendLeaves(inputs);
     m_leaf_names = m_controller->pathNames(m_leaves.leaves);
     auto keys = keyEntries();
-    int index = defaultLeafIndex(keys);
+    int index = keptLeafIndex(previousCount, keys);
     {
         // The picked index is applied once, below.
         QSignalBlocker blocker(m_leaf_combo);
@@ -375,17 +389,10 @@ void SigningSection::onCoinsSelected(const QStringList &outpoints) {
             m_leaf_combo->addItem(leafText(leaf, m_leaf_names.value(static_cast<int>(i)), keys));
             // A path its timelock still holds is shown, greyed out, and cannot be picked.
             m_leaf_combo->setItemEnabled(static_cast<int>(i), leaf.spendable);
-            auto hash = leaf.key_path ? QString() : toQString(leaf.leaf_hash);
-            if (hadChoice && hash == previous && leaf.spendable) {
-                index = static_cast<int>(i);
-            }
-        }
-        if (m_leaves.leaves.empty()) {
-            index = -1;
         }
         m_leaf_combo->setCurrentIndex(index);
     }
-    onSpendLeafChosen(index);
+    selectLeaf(index);
 }
 
 void SigningSection::onCoinsChanged() {
@@ -422,7 +429,12 @@ void SigningSection::onEndpointStateChanged() {
     }
 }
 
-void SigningSection::onSpendLeafChosen(int index) {
+void SigningSection::onSpendLeafPicked(int index) {
+    m_picked_index = index;
+    selectLeaf(index);
+}
+
+void SigningSection::selectLeaf(int index) {
     m_leaf_index = index;
     updateSignState();
     bool estimates = estimatesFee();
