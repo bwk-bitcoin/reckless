@@ -45,6 +45,12 @@ public:
         emit accountDeleted(req_id, id, QStringLiteral("Account deletion is not supported"));
     }
 
+    // Whether the instances list() answers are accounts, which the launcher offers to
+    // delete through deleteAccount(). Default: they are.
+    [[nodiscard]] virtual auto keepsAccounts() const -> bool {
+        return true;
+    }
+
     // Stop accepting work and asynchronously drain every owned instance, including
     // already-closing ones, workers, callbacks and backend writes. Success promises
     // no owned work or callbacks can outlive plugin destruction. Never infer this from a

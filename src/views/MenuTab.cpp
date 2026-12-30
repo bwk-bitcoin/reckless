@@ -259,8 +259,7 @@ void MenuTab::rebuildRows() {
                               QVariant::fromValue(reinterpret_cast<qulonglong>(entry.module)));
         connect(trashBtn, &QPushButton::clicked, this, &MenuTab::onTrashClicked, qontrol::UNIQUE);
         // The entry of a module that keeps no account: its row stays aligned with the others.
-        if (host::ask(entry.module, &IModule::meta).value(QStringLiteral("launcher.deletable")) ==
-            QStringLiteral("false")) {
+        if (!host::ask(entry.module, &IModule::keepsAccounts)) {
             auto policy = trashBtn->sizePolicy();
             policy.setRetainSizeWhenHidden(true);
             trashBtn->setSizePolicy(policy);

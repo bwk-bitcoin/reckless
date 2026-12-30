@@ -68,8 +68,11 @@ public:
     }
 
     [[nodiscard]] auto meta() const -> QMap<QString, QString> override {
-        return {{QStringLiteral("id"), QStringLiteral("custom.widget.module")},
-                {QStringLiteral("launcher.deletable"), QStringLiteral("false")}};
+        return {{QStringLiteral("id"), QStringLiteral("custom.widget.module")}};
+    }
+
+    [[nodiscard]] auto keepsAccounts() const -> bool override {
+        return false;
     }
 
     auto list() -> ReqId override {

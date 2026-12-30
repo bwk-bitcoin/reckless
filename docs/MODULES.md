@@ -326,6 +326,8 @@ keeps no instance state. The module exposes:
   module answers `accountDeleted(req_id, id, error)` exactly once, including refusal;
   an empty error means success. The result may arrive inside the call. Default is
   an explicit unsupported error, not successful no-op deletion.
+- `keepsAccounts()`: whether the instances the module lists are accounts, which the
+  launcher offers to delete. Default true.
 
 A module is **not limited to the host-driven path**: it may call
 `host->registerInstance(id, instance, this)` and `host->removeInstance(id, this)` at any
@@ -412,8 +414,8 @@ An instance is brought up by one of:
   "<type>.restore" one, named after the create entry (`PluginRegistry::creatorLaunchers()`).
   Picking a type that has both offers Create or Restore, each starting its entry; a type
   with one entry starts it at once.
-  Every other entry has a button to delete it, unless its module keeps no account and says
-  so with `launcher.deletable` = `"false"` in its `meta()`.
+  Every other entry has a button to delete it, unless its module's `keepsAccounts()` is
+  false.
 - **Another instance**: an instance may ask a module to start further instances.
 
 Because instances appear and disappear at runtime, **discovery is dynamic**:
@@ -806,6 +808,7 @@ public:
     virtual void  startInstance(const QString &id) = 0;  // construct + register it
     virtual void  deleteInstance(const QString &id) {}   // runtime release only
     virtual void  deleteAccount(ReqId req_id, const QString &id); // explicit deletion
+    virtual bool  keepsAccounts() const { return true; }  // its instances can be deleted
     // the host's side of the polling switch; default no-op for modules that poll nothing
     virtual void  setSignerPolling(bool enabled) {}
     virtual bool  instanceClosing(const QString &id) const { return false; } // winding down
