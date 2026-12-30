@@ -37,7 +37,8 @@ DeviceSign::DeviceSign(KeysModule *module, ISigner *device, QString instance_id,
       m_device(device),
       m_instance_id(std::move(instance_id)),
       m_psbt_v2_hex(std::move(psbt_v2_hex)),
-      m_fingerprint(device != nullptr ? device->fingerprint() : std::move(fingerprint)) {
+      m_fingerprint(device != nullptr ? host::ask(device, &ISigner::fingerprint)
+                                      : std::move(fingerprint)) {
     connect(Host::get()->events(), &HostEvents::instanceRemoved, this,
             &DeviceSign::onInstanceRemoved, qontrol::UNIQUE);
 }

@@ -380,7 +380,7 @@ void RestoreAccount::refreshDevices() {
             continue;
         }
         if (!m_devices.contains(entry.instanceId)) {
-            row->setSub(QStringLiteral("#") + entry.signer->fingerprint());
+            row->setSub(QStringLiteral("#") + host::ask(entry.signer, &ISigner::fingerprint));
             row->setNote(TR("restore-device-ask"));
             row->setProperty(K_INSTANCE, entry.instanceId);
             row->setClickable(true);
