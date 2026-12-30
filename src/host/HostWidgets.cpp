@@ -128,8 +128,7 @@ void HostStepTrail::rebuild() {
 
 HostConfirmModal::HostConfirmModal(QWidget *over, plugin::Confirmation request)
     : m_request(std::move(request)) {
-    // A plugin's QStringLiteral points into its library, unmapped once it is unloaded:
-    // the modal keeps its own copies.
+    // A plugin's QStringLiteral points into its library: the modal keeps its own copies.
     m_request.title.detach();
     m_request.message.detach();
     m_request.confirmLabel.detach();

@@ -1009,8 +1009,7 @@ void AppSettings::onPluginsChanged() {
                 m_plugin_registry->pluginHasBuiltinModules(id)) {
                 continue;
             }
-            // External row text must not retain QStringLiteral backing in a library
-            // that will be unmapped before the next completion-driven refresh.
+            // External row text must not retain QStringLiteral backing in a library.
             meta = m_plugin_registry->pluginMetadata(id);
             id = meta.value(QStringLiteral("id"));
             QString version = meta.value(QStringLiteral("version")).trimmed();

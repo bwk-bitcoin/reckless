@@ -2,6 +2,7 @@
 #include "PluginMetadata.h"
 #include "interfaces/module.h"
 
+#include <QCryptographicHash>
 #include <QObject>
 #include <QString>
 #include <QStringLiteral>
@@ -10,6 +11,7 @@
 #include <QtTypes>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <reckless.h>
 
 #ifdef Q_OS_LINUX
@@ -20,6 +22,8 @@
 #else
 #include <QFile>
 #include <QPluginLoader>
+#include <QTemporaryDir>
+#include <memory>
 #endif
 
 auto hostArchRequirements() -> quint8 {
@@ -45,8 +49,106 @@ auto installPluginBundle(const QString &path) -> PluginInstallResult {
                             QT_VERSION_MAJOR, QT_VERSION_MINOR, hostArchRequirements());
 }
 
+namespace {
+
+#ifdef Q_OS_LINUX
+
+// The entry point Q_PLUGIN_METADATA exports: the plugin's root object, a new one once the
+// last was deleted.
+using PluginInstanceFn = QObject *(*)();
+using LibraryEntry = PluginInstanceFn;
+
+auto createRoot(LibraryEntry entry) -> QObject * {
+    return entry();
+}
+
+// Null with `error` set when the library does not map.
+auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> LibraryEntry {
+    int fd = memfd_create(name.toUtf8().constData(), MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0) {
+        error = QStringLiteral("memfd_create failed");
+        return nullptr;
+    }
+    qsizetype written = 0;
+    while (written < bytes.size()) {
+        ssize_t n = ::write(fd, bytes.constData() + written,
+                            static_cast<std::size_t>(bytes.size() - written));
+        if (n <= 0) {
+            ::close(fd);
+            error = QStringLiteral("could not write the library to memory");
+            return nullptr;
+        }
+        written += n;
+    }
+    if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) < 0) {
+        ::close(fd);
+        error = QStringLiteral("could not seal the admitted library bytes");
+        return nullptr;
+    }
+    QByteArray path = QStringLiteral("/proc/self/fd/%1").arg(fd).toUtf8();
+    auto *handle = dlopen(path.constData(), RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char *reason = dlerror();
+        error = QString::fromUtf8(reason != nullptr ? reason : "dlopen failed");
+        ::close(fd);
+        return nullptr;
+    }
+    // Mapped: `fd` stays open with it. dlopen caches names, so reusing /proc/self/fd/N
+    // could return this library for another.
+    auto entry = reinterpret_cast<PluginInstanceFn>(dlsym(handle, "qt_plugin_instance"));
+    if (entry == nullptr) {
+        error = QStringLiteral("not a Qt plugin: no qt_plugin_instance");
+    }
+    return entry;
+}
+
+#else
+
+using LibraryEntry = QPluginLoader *;
+
+auto createRoot(LibraryEntry entry) -> QObject * {
+    return entry->instance();
+}
+
+// Null with `error` set when the library does not map.
+auto mapLibrary(const QByteArray &bytes, const QString &name, QString &error) -> LibraryEntry {
+    QTemporaryDir directory;
+    if (!directory.isValid()) {
+        error = directory.errorString();
+        return nullptr;
+    }
+    QFile file(directory.filePath(name));
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        error = file.errorString();
+        return nullptr;
+    }
+    file.close();
+    auto loader = std::make_unique<QPluginLoader>(file.fileName());
+    if (!loader->load()) {
+        error = loader->errorString();
+        return nullptr;
+    }
+    // Never deleted: it holds the mapping.
+    return loader.release();
+}
+
+#endif
+
+struct MappedLibrary {
+    LibraryEntry entry = nullptr;
+    QPointer<QObject> root;
+};
+
+// Every library mapped since Reckless started, by the sha256 of its bytes.
+auto mappedLibraries() -> std::map<QByteArray, MappedLibrary> & {
+    static std::map<QByteArray, MappedLibrary> libraries;
+    return libraries;
+}
+
+} // namespace
+
 PluginLibrary::~PluginLibrary() {
-    unload();
+    deleteInstance();
 }
 
 auto PluginLibrary::instance() const -> QObject * {
@@ -57,134 +159,32 @@ auto PluginLibrary::errorString() const -> QString {
     return m_error;
 }
 
-#ifdef Q_OS_LINUX
-
-namespace {
-// The entry point Q_PLUGIN_METADATA exports: the plugin's root object, created once.
-using PluginInstanceFn = QObject *(*)();
-} // namespace
-
 auto PluginLibrary::load(const QByteArray &bytes, const QString &name) -> bool {
     m_error = pluginMetadataError(bytes, QString::fromLatin1(RECKLESS_IPlugin_IID));
     if (!m_error.isEmpty()) {
         return false;
     }
-    int fd = memfd_create(name.toUtf8().constData(), MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    if (fd < 0) {
-        m_error = QStringLiteral("memfd_create failed");
+    auto &library = mappedLibraries()[QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)];
+    // It would answer this same root object, another plugin's.
+    if (library.root != nullptr) {
+        m_error = QStringLiteral("the library is already loaded");
         return false;
     }
-    qsizetype written = 0;
-    while (written < bytes.size()) {
-        ssize_t n = ::write(fd, bytes.constData() + written,
-                            static_cast<std::size_t>(bytes.size() - written));
-        if (n <= 0) {
-            ::close(fd);
-            m_error = QStringLiteral("could not write the library to memory");
-            return false;
-        }
-        written += n;
+    if (library.entry == nullptr) {
+        library.entry = mapLibrary(bytes, name, m_error);
     }
-    if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) < 0) {
-        ::close(fd);
-        m_error = QStringLiteral("could not seal the admitted library bytes");
+    if (library.entry == nullptr) {
         return false;
     }
-    QByteArray path = QStringLiteral("/proc/self/fd/%1").arg(fd).toUtf8();
-    m_handle = dlopen(path.constData(), RTLD_NOW | RTLD_LOCAL);
-    if (m_handle == nullptr) {
-        const char *error = dlerror();
-        m_error = QString::fromUtf8(error != nullptr ? error : "dlopen failed");
-        ::close(fd);
-        return false;
-    }
-    auto entry = reinterpret_cast<PluginInstanceFn>(dlsym(m_handle, "qt_plugin_instance"));
-    if (entry == nullptr) {
-        dlclose(m_handle);
-        m_handle = nullptr;
-        ::close(fd);
-        m_error = QStringLiteral("not a Qt plugin: no qt_plugin_instance");
-        return false;
-    }
-    m_instance = entry();
-    if (m_instance == nullptr) {
-        dlclose(m_handle);
-        m_handle = nullptr;
-        ::close(fd);
+    library.root = createRoot(library.entry);
+    if (library.root == nullptr) {
         m_error = QStringLiteral("the plugin created no instance");
         return false;
     }
-    // dlopen caches names: reusing /proc/self/fd/N could return another live library.
-    m_fd = fd;
+    m_instance = library.root;
     return true;
 }
 
-auto PluginLibrary::unload() -> bool {
-    if (m_handle == nullptr) {
-        return true;
-    }
-    // Its code lives in the library: the root object goes first.
+void PluginLibrary::deleteInstance() {
     delete m_instance.data();
-    if (dlclose(m_handle) != 0) {
-        const char *error = dlerror();
-        m_error = QString::fromUtf8(error != nullptr ? error : "dlclose failed");
-        return false;
-    }
-    m_handle = nullptr;
-    ::close(m_fd);
-    m_fd = -1;
-    return true;
 }
-
-#else
-
-auto PluginLibrary::load(const QByteArray &bytes, const QString &name) -> bool {
-    m_error = pluginMetadataError(bytes, QString::fromLatin1(RECKLESS_IPlugin_IID));
-    if (!m_error.isEmpty()) {
-        return false;
-    }
-    m_dir = new QTemporaryDir();
-    if (!m_dir->isValid()) {
-        m_error = m_dir->errorString();
-        delete m_dir;
-        m_dir = nullptr;
-        return false;
-    }
-    m_path = m_dir->filePath(name);
-    QFile file(m_path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
-        m_error = file.errorString();
-        return false;
-    }
-    file.close();
-    m_loader = new QPluginLoader(m_path);
-    m_instance = m_loader->instance();
-    if (m_instance == nullptr) {
-        m_error = m_loader->errorString();
-        delete m_loader;
-        m_loader = nullptr;
-        delete m_dir;
-        m_dir = nullptr;
-        return false;
-    }
-    // Loaded: the file is no longer needed where the system lets it go.
-    QFile::remove(m_path);
-    return true;
-}
-
-auto PluginLibrary::unload() -> bool {
-    if (m_loader == nullptr) {
-        return true;
-    }
-    if (!m_loader->unload()) {
-        m_error = m_loader->errorString();
-        return false;
-    }
-    delete m_loader;
-    m_loader = nullptr;
-    delete m_dir;
-    m_dir = nullptr;
-    return true;
-}
-
-#endif

@@ -542,7 +542,7 @@ void pluginRemovalSmoke() {
     require(probe.error.contains(QStringLiteral("deliberate native refusal")),
             "native shutdown failure is explicit");
     require(!registry->isPluginEnabled(id), "failed removal stays disabled");
-    require(!read(sentinel).contains("unload"), "refused shutdown cannot unload the library");
+    require(!read(sentinel).contains("destructor"), "refused shutdown cannot delete the plugin");
     require(read(privatePath) == privateBytes,
             "shutdown refusal preserves complete private ciphertext");
     require(!registry->setEnabled(id, true), "pending removal cannot be enabled");
@@ -567,7 +567,7 @@ void pluginRemovalSmoke() {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
     }
     require(!probe.finished, "native work remains pending after runtime registrations are gone");
-    require(!read(sentinel).contains("unload"), "library remains mapped during native delay");
+    require(!read(sentinel).contains("destructor"), "the plugin lives during native delay");
     auto writeFailure = qEnvironmentVariableIsSet("RECKLESS_EXPECT_NATIVE_WRITE_FAILURE");
     auto privatePermissions = QFileInfo(QFileInfo(privatePath).path()).permissions();
     if (writeFailure) {
@@ -582,45 +582,24 @@ void pluginRemovalSmoke() {
         require(QFile::setPermissions(QFileInfo(privatePath).path(), privatePermissions),
                 "restore private storage permissions");
         require(probe.error.contains(QStringLiteral("io")),
-                "native final persistence failure is explicit and cannot permit unload");
-        require(!read(sentinel).contains("unload"),
-                "failed native flush retains the mapped worker owner");
+                "native final persistence failure is explicit and cannot delete the plugin");
+        require(!read(sentinel).contains("destructor"),
+                "failed native flush retains the worker owner");
         require(read(privatePath) == privateBytes,
                 "failed final persistence leaves the original complete private tree");
-        removeAndWait(registry, probe, id);
-    }
-    if (qEnvironmentVariableIsSet("RECKLESS_EXPECT_UNLOAD_FAILURE")) {
-        require(probe.error.contains(QStringLiteral("Unload failed")),
-                "actual dlclose failure is explicit");
-        require(!read(sentinel).contains("unload"),
-                "failed dlclose keeps the native library mapped");
-        QJsonObject retained{{QStringLiteral("id"), QStringLiteral("retained")},
-                             {QStringLiteral("op"), QStringLiteral("read")},
-                             {QStringLiteral("storage"), handle},
-                             {QStringLiteral("path"), QStringLiteral("account")}};
-        require(storageRequest(session, QJsonDocument(retained).toJson())
-                        .value(QStringLiteral("data")) == QStringLiteral("d2FsbGV0"),
-                "unload failure preserves the original account alongside completed final writes");
-        retained[QStringLiteral("path")] = QStringLiteral("shutdown-flush");
-        require(storageRequest(session, QJsonDocument(retained).toJson())
-                        .value(QStringLiteral("data")) ==
-                    QStringLiteral("bmF0aXZlLWZpbmFsLXdyaXRl"),
-                "native shutdown final persistence completes before the unload attempt");
-        require(::plugin_library(rust::String(id.toStdString())).is_ok,
-                "unload failure retains bundle and metadata");
-        require(removalPending(id), "unload failure remains disabled and retryable");
         removeAndWait(registry, probe, id);
     }
     require(probe.removed && probe.error.isEmpty(),
             "retry waits for native completion then removes");
     auto events = read(sentinel);
     require(
-        events.count("widget\n") == 1 && events.indexOf("widget\n") < events.indexOf("unload\n"),
-        "native widget destruction precedes library unload without a global deferred-delete flush");
+        events.count("widget\n") == 1 &&
+            events.indexOf("widget\n") < events.indexOf("destructor\n"),
+        "native widget destruction precedes the plugin's without a global deferred-delete flush");
     events.replace("widget\n", "");
-    require(events == (writeFailure ? "constructor\nworker\nflush-failed\nflush\nunload\n"
-                                    : "constructor\nworker\nflush\nunload\n"),
-            "worker completion precedes real library-unload sentinel");
+    require(events == (writeFailure ? "constructor\nworker\nflush-failed\nflush\ndestructor\n"
+                                    : "constructor\nworker\nflush\ndestructor\n"),
+            "worker completion precedes the plugin's destruction");
     require(!removalPending(id), "successful cleanup clears durable journal");
     require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
             "reinstall after successful purge");

@@ -210,7 +210,6 @@ private:
     [[nodiscard]] IPlugin *pluginById(const QString &plugin_id) const;
     bool enablePlugin(const QString &plugin_id, const PluginLibraryResult &opened);
     bool disablePlugin(const QString &plugin_id);
-    bool unloadPlugin(const QString &plugin_id);
     void activateModule(IModule *module, const QString &plugin_id);
     void deactivateModule(IModule *module);
     bool startOwnedInstance(IModule *module, const QString &instance_id);

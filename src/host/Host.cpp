@@ -953,8 +953,7 @@ void HostImpl::setTabTitle(TabId tab, const QString &title) {
         return;
     }
     auto &entry = m_tabs[tab];
-    // A plugin's QStringLiteral points into its library: QTabBar keeps tab texts as
-    // keys of its size cache after the tab and the library are gone, so it gets a copy.
+    // A plugin's QStringLiteral points into its library: the tab gets its own copy.
     window->setTabTitle(entry.content, QString::fromUtf8(title.toUtf8()));
 }
 

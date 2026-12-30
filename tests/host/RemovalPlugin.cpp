@@ -24,12 +24,6 @@ void record(const char *event) {
         qFatal("removal fixture sentinel failed");
     }
 }
-
-struct Finalizer {
-    ~Finalizer() {
-        record("unload\n");
-    }
-} finalizer;
 } // namespace
 
 class Q_DECL_HIDDEN RemovalPanel final : public QWidget {
@@ -208,6 +202,10 @@ class Q_DECL_HIDDEN RemovalPlugin final : public QObject, public IPlugin {
 public:
     RemovalPlugin() : m_module(new RemovalModule(this)) {
         record("constructor\n");
+    }
+
+    ~RemovalPlugin() override {
+        record("destructor\n");
     }
 
     [[nodiscard]] auto meta() const -> QMap<QString, QString> override {

@@ -53,7 +53,6 @@
 #ifdef RECKLESS_PRICE_FEED_FIXTURE
 #include "host/PluginLibrary.h"
 #include <QFile>
-#include <cerrno>
 #include <cstdint>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -984,12 +983,13 @@ void priceSourceGeometry(HostImpl *host, const QString &first_id, const QString 
 #ifdef RECKLESS_PRICE_FEED_FIXTURE
 auto literalPage(IFeed *feed, std::uintptr_t page_size) -> void * {
     auto address = static_cast<std::uintptr_t>(feed->raw(QByteArrayLiteral("literal-address")));
-    // mincore needs the actual plugin storage address to prove dlclose unmapped it.
+    // mincore needs the actual plugin storage address to prove it stays mapped.
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     return reinterpret_cast<void *>(address - address % page_size);
 }
 
-void libraryUnload(HostImpl *host, PriceModule *module) {
+// A deleted plugin's library stays mapped, and the same bytes loaded again reuse it.
+void libraryReload(HostImpl *host, PriceModule *module) {
     QFile file(QString::fromUtf8(RECKLESS_PRICE_FEED_FIXTURE));
     require(file.open(QIODevice::ReadOnly), "test price library opens");
     auto bytes = file.readAll();
@@ -1004,7 +1004,7 @@ void libraryUnload(HostImpl *host, PriceModule *module) {
     unsigned char residency = 0;
     require(::mincore(page, pageSize, &residency) == 0, "plugin literal storage starts mapped");
     PriceInstance instance;
-    instance.instanceId = QStringLiteral("price-unload-library");
+    instance.instanceId = QStringLiteral("price-reload-library");
     instance.provider = feed;
     host->registerInstance(instance.id(), &instance, module);
     auto sourceId = host->priceSources().first().id;
@@ -1012,17 +1012,20 @@ void libraryUnload(HostImpl *host, PriceModule *module) {
     require(host->selectedPrice().rate == 50000, "library's initial quote is cached");
     host->selectFees({.mode = FeeMode::Smart, .source = sourceId});
     require(host->selectedFees().default_rate == 0.5 && host->selectedFees().fast == 0.75,
-            "library recommendations cached before unload");
+            "library recommendations cached before the plugin goes");
     modal::AppSettings settings;
     requireFeeRecommendations(host, settings, "0.5 sat/vB", "0.25 sat/vB", "0.5 sat/vB",
                               "0.75 sat/vB");
     feed->raw(QByteArrayLiteral("queue"));
     host->removeInstance(instance.id(), module);
-    require(library.unload(), "library unload succeeds with queued currencies and rates");
+    PluginLibrary second;
+    require(!second.load(bytes, QStringLiteral("price-feed-fixture.so")) &&
+                second.instance() == nullptr && library.instance() != nullptr,
+            "a library whose plugin lives does not load twice");
+    library.deleteInstance();
+    require(library.instance() == nullptr, "the plugin goes with queued currencies and rates");
     requireFeeRecommendations(host, settings, "-", "-", "-", "-");
-    errno = 0;
-    require(::mincore(page, pageSize, &residency) == -1 && errno == ENOMEM,
-            "the library's literal storage really is unmapped, not kept resident by dlclose");
+    require(::mincore(page, pageSize, &residency) == 0, "the library stays mapped");
 
     require(library.load(bytes, QStringLiteral("price-feed-fixture.so")), "test library reloads");
     feed = dynamic_cast<IFeed *>(library.instance());
@@ -1032,24 +1035,21 @@ void libraryUnload(HostImpl *host, PriceModule *module) {
     QApplication::processEvents();
     require(host->selectedPrice().rate == 50000 && feed->raw(QByteArrayLiteral("requests")) == 1 &&
                 host->priceSources().first().currencies == QStringList{QStringLiteral("EUR")},
-            "queued payloads survive unmapping and cannot update or request from the reload");
+            "queued payloads cannot update or request from the reload");
     require(host->selectedFees().default_rate == 0.5 && host->selectedFees().fast == 0.75 &&
                 host->feeSources().size() == 1,
             "old queued fee capabilities and rates cannot modify a reloaded library");
     requireFeeRecommendations(host, settings, "0.5 sat/vB", "0.25 sat/vB", "0.5 sat/vB",
                               "0.75 sat/vB");
-    page = literalPage(feed, pageSize);
+    require(literalPage(feed, pageSize) == page, "the reload uses the library already mapped");
     feed->raw(QByteArrayLiteral("queue"));
     host->removeInstance(instance.id(), module);
-    require(library.unload(), "reloaded test library unloads");
-    errno = 0;
-    require(::mincore(page, pageSize, &residency) == -1 && errno == ENOMEM,
-            "reloaded literal storage is unmapped before queued payload destruction");
+    library.deleteInstance();
     QApplication::processEvents();
     require(!host->selectedPrice().rate.has_value() && host->priceSources().empty(),
-            "queued payload destruction after unload leaves the source unavailable");
+            "queued payload destruction after the plugin leaves the source unavailable");
     require(!host->selectedFees().fast.has_value() && host->feeSources().empty(),
-            "unloaded library leaves no fee recommendation");
+            "a deleted plugin leaves no fee recommendation");
     requireFeeRecommendations(host, settings, "-", "-", "-", "-");
     host->selectFees({});
 }
@@ -1353,7 +1353,7 @@ auto priceFeedSmoke() -> bool {
     feeRecommendations(host, &plugin.module);
     accountWidgetLifetime(host, &plugin.module);
 #ifdef RECKLESS_PRICE_FEED_FIXTURE
-    libraryUnload(host, &plugin.module);
+    libraryReload(host, &plugin.module);
 #endif
     host->selectPrice({}, {});
     require(std::string(::app_price_source()).empty() &&

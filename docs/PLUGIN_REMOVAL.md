@@ -2,7 +2,7 @@
 
 Settings offers Remove for every installed external plugin, including disabled,
 incompatible and failed-to-load plugins. Removal uses installed metadata and does
-not construct an unloaded plugin. Built-in plugins cannot be removed.
+not construct a plugin that is not running. Built-in plugins cannot be removed.
 
 Confirmation names the plugin and warns that its installed bundle, saved state and
 accounts are deleted. Back leaves installation, grants, runtime and storage alone.
@@ -39,23 +39,31 @@ IDs, except the single configured fee provider: a disabled or removed plugin's s
 fee provider is cleared to no provider and Manual mode. Recommendations are never
 replaced by another provider. Once every
 module reports successful shutdown the host revokes caller handles, waits for accepted host-owned storage
-and transaction jobs, destroys deferred plugin UI, and unloads the library.
+and transaction jobs, destroys deferred plugin UI, and deletes the plugin's objects.
+
+The library itself stays mapped until Reckless exits: a plugin leaves callbacks into its
+code in libraries the whole process shares, such as OpenSSL's ex_data free functions, and
+unmapping it would crash the next user of that library, Reckless or another plugin. Its
+code no longer runs once its modules shut down, but its global and static variables
+survive. Enabling the plugin again, or importing the same bytes again after a removal,
+constructs a new root object from the same mapping, so a plugin must not rely on its
+globals being initialized again. Another version is mapped next to it.
 
 This is a cooperative in-process contract. It does not confine malicious native
 code, prove compliance by an arbitrary library, or implement an OS sandbox.
 
 ## Failure and retry
 
-Runtime availability is withdrawn when the action is accepted. Before unloading
-or erasing data the host durably disables the plugin and records pending removal
+Runtime availability is withdrawn when the action is accepted. Before deleting
+the plugin or erasing data the host durably disables the plugin and records pending removal
 in encrypted application state. Pending removal prevents enable and reimport,
 including after restart. Save failure retains the library and data, withdraws
 runtime access in this session and requires retry. If that checkpoint could not
 be persisted, disabled state after restart cannot be guaranteed.
 
-Shutdown refusal retains the mapped library and existing storage handles for retry.
-The host never treats a failed module response as permission to unload. Unload failure retains data and the
-bundle. Both are reported and may be retried. No failure is reported as removal.
+Shutdown refusal retains the plugin and existing storage handles for retry.
+The host never treats a failed module response as permission to delete the plugin.
+A failure is reported and may be retried. No failure is reported as removal.
 Failed Disable has a separate Retry disable action that keeps saved data. It never
 requires selecting destructive Remove to finish an ordinary runtime close.
 
@@ -79,7 +87,7 @@ Settings keeps stale rows disabled until an explicit reload. A fresh request for
 the new installation may approve its hash-specific grants. An I/O failure after
 atomic replacement may leave a complete answer on disk; the error does not claim
 otherwise. A deliberate reload reads the saved answers before another change.
-After unload, PrivateData fences all external storage publication. Rust verifies
+After the plugin is gone, PrivateData fences all external storage publication. Rust verifies
 that checkpoint under the existing storage operation/publication barriers,
 revokes matching sessions and atomically replaces the complete private tree with
 an empty tree marked already migrated. Either the previous complete tree or the

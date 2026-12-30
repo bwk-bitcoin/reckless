@@ -2,7 +2,7 @@
 // built-in module and the host's explicit unsupported implementation), the account watch
 // handed to the blockchain provider only and its outputs, indexes and reveal, refusals that
 // keep nothing, a supplying plugin retained until the assembly using it is deleted and every
-// service it was handed back is destroyed, the payloads it handed out outliving its unload,
+// service it was handed back is destroyed, the payloads it handed out outliving it,
 // and the account shell over one plugin and over two, its panels showing each one's data.
 // Apart, a Multikey account's blockchain backend: the plugins its Settings offers, its
 // services assembled over the chosen one with the account's watch, a created account's
@@ -589,7 +589,7 @@ void retention(HostImpl *host, PluginRegistry *registry,
                 outstanding(chain) == 2,
             "the chain plugin stays loaded while its services are assembled");
     QPointer<QObject> held = split->blockchain();
-    // Copies of what the chain plugin handed out, read again once it is unloaded.
+    // Copies of what the chain plugin handed out, read again once it is gone.
     auto history = split->blockchain()->history();
     auto label = split->labels()->label({});
     require(libraryMapped(CHAIN), "the chain library is mapped while it runs");
@@ -608,10 +608,11 @@ void retention(HostImpl *host, PluginRegistry *registry,
     require(replies.stopError.isEmpty(), "the chain plugin stops cleanly once released");
     waitFor([registry] { return !registry->pluginStopPending(CHAIN); },
             "the chain plugin stop settles");
-    require(chainModule == nullptr && !libraryMapped(CHAIN), "the chain plugin is unloaded");
+    require(chainModule == nullptr && libraryMapped(CHAIN),
+            "the chain plugin is deleted, its library still mapped");
     require(history.size() == 1 && history.first().txid == CHAIN &&
                 history.first().label == CHAIN && label == CHAIN,
-            "what the chain plugin handed out outlives its unload");
+            "what the chain plugin handed out outlives it");
     require(outstanding(full) == 0 && builtin->outstanding == 0,
             "the other providers got their services back");
     require(registry->isPluginEnabled(FULL), "the other providers are not stopped");

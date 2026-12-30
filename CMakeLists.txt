@@ -701,8 +701,6 @@ if(RECKLESS_BUILD_HOST_SMOKE)
     set(SMOKE host_smoke)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_library(unload_failure_shim SHARED tests/host/UnloadFailure.cpp)
-        target_link_libraries(unload_failure_shim PRIVATE dl)
         add_library(fsync_hold_shim SHARED tests/host/FsyncHold.cpp)
         target_link_libraries(fsync_hold_shim PRIVATE dl)
         string(REPEAT "x" 65536 ABI_METADATA_PADDING)

@@ -132,7 +132,7 @@ PluginRegistry::~PluginRegistry() {
             continue;
         }
         // Active native work cannot be synchronously proved stopped here. Leave its
-        // mapping alive until process exit instead of unmapping running code.
+        // objects alive until process exit instead of deleting them under running code.
         if (it->plugin != nullptr && !it->modules.isEmpty()) {
             continue;
         }
@@ -1011,9 +1011,8 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
         return true;
     }
     if (record.library != nullptr) {
-        qWarning()
-            << "Enable blocked: plugin still has active loader; disable/unload cleanup required"
-            << plugin_id;
+        qWarning() << "Enable blocked: plugin still has active loader; disable cleanup required"
+                   << plugin_id;
         return false;
     }
 
@@ -1468,14 +1467,9 @@ void PluginRegistry::finishPluginShutdown(const QString &plugin_id) {
     record.plugin_object = nullptr;
     m_plugin_order.removeAll(plugin_id);
     rebuildPluginList();
-    if (!unloadPlugin(plugin_id)) {
-        m_stops[plugin_id].phase = StopPhase::Failed;
-        m_stops[plugin_id].error =
-            QStringLiteral("Unload failed; data and bundle retained. Retry removal.");
-        rebuildPluginList();
-        emit pluginStopFinished(plugin_id, false, m_stops.value(plugin_id).error);
-        return;
-    }
+    // The plugin's objects go; its library stays mapped (PluginLibrary).
+    delete record.library;
+    record.library = nullptr;
     if (!m_stops.value(plugin_id).remove) {
         m_stops.remove(plugin_id);
         emit enabledPluginsChanged();
@@ -1505,28 +1499,6 @@ void PluginRegistry::onPluginDataRemoved(const QString &plugin_id, const QString
     rebuildPluginList();
     emit enabledPluginsChanged();
     emit pluginStopFinished(plugin_id, error.isEmpty(), error);
-}
-
-bool PluginRegistry::unloadPlugin(const QString &plugin_id) {
-    auto recordIt = m_records.find(plugin_id);
-    if (recordIt == m_records.end()) {
-        return false;
-    }
-
-    auto &record = *recordIt;
-    if (record.library == nullptr) {
-        return true;
-    }
-
-    bool ok = record.library->unload();
-    if (!ok) {
-        qWarning() << "Plugin unload error:" << plugin_id << record.library->errorString();
-        return false;
-    }
-
-    delete record.library;
-    record.library = nullptr;
-    return true;
 }
 
 void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
@@ -1566,7 +1538,7 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
             &PluginRegistry::onModuleAutoStart, qontrol::UNIQUE);
     connect(module, &IModule::error, this, &PluginRegistry::onModuleError, qontrol::UNIQUE);
     connect(module, &IModule::accountDeleted, this, &PluginRegistry::onAccountDeleted,
-            // Leave plugin code's stack before completion can permit library unload.
+            // Leave plugin code's stack before completion can delete the plugin's objects.
             static_cast<Qt::ConnectionType>(qontrol::UNIQUE | Qt::QueuedConnection));
 
     ReqId autoReqId = module->autoStart();

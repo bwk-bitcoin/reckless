@@ -269,7 +269,7 @@ void requireDisabled(PluginRegistry &registry, const QString &plugin_id) {
         qFatal("plugin disable failed: %s", qPrintable(error));
     }
     require(!registry.isPluginEnabled(plugin_id) && loadedPlugin(registry, plugin_id) == nullptr,
-            "a disabled plugin is unloaded");
+            "a disabled plugin is deleted");
 }
 
 auto writeFile(const QString &path, const QByteArray &bytes) -> QString {

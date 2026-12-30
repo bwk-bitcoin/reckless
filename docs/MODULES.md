@@ -288,7 +288,8 @@ truthful or safe, and do not replace the public ABI contract or the second
    immediately.
 3. **Disable.** The host stops every instance of every module in the plugin (each
    removes its pushed UI, stops its thread, withdraws its capabilities from
-   discovery) then unloads the library.
+   discovery) then deletes its objects. The library stays mapped until Reckless exits
+   and is reused when the plugin is enabled again ([PLUGIN_REMOVAL.md](PLUGIN_REMOVAL.md)).
 
 ### Instance lifecycle
 
@@ -1082,15 +1083,15 @@ ids. Source IDs are compact JSON arrays of plugin ID, module ID and registered
 instance ID. These IDs must remain stable across plugin reloads. Library paths,
 hashes, versions and pointers are not identities. Removing an instance disconnects
 its feed and clears its cache before stopping it. A reload starts with fresh quotes.
-Cached currency codes and the retained selection own their string storage, so plugin
-literals do not leave references into an unloaded library.
+Cached currency codes and the retained selection own their string storage, never a
+plugin's literals.
 Price signals first enter a per-registration host receiver through direct named
 slots. It copies the list and every string while the emitter is still running;
 only owned payloads and that registration's ID cross the queued connection to the
 coordinator. Stale registrations are rejected before their payloads are inspected,
 including when the same feed QObject is registered again. Removal disconnects the
 receiver and retains it until `IInstance::stop()` returns. Stop must join all feed
-emitters before returning, so no plugin code is running when its library unloads.
+emitters before returning, so no plugin code is running when the plugin is deleted.
 
 Global Settings offers explicit source and currency choices only while a provider
 advertises currencies. Neither is selected automatically. The encrypted global app
@@ -1364,7 +1365,7 @@ this way (the host smoke build lays the SDK out under `build-smoke/sdk/include/s
 - `service()` answers this provider's service of one kind for an account (its instance id) on
   a network, or null. GUI thread, no I/O. Each non-null answer is handed back exactly once
   through `releaseService()`, which destroys it, at once or later (`deleteLater()`, a timer):
-  the plugin is not unloaded while a service it was handed back still lives.
+  the plugin is not deleted while a service it was handed back still lives.
 - `watch` is set only for the Blockchain kind of a descriptor-based account: a
   `backend::AccountWatch` holding the account's public BIP-380 descriptors (checksummed, a
   multipath `<0;1>/*` one standing for each of its branches), its birthday height and time
@@ -1410,7 +1411,7 @@ A supplying plugin stays loaded while an assembly uses its services. When it sta
 use of the services and deletes the assembly (`deleteLater()` is fine), which hands each
 service back to its provider. The registry asks the plugin's modules to shut down only once no
 assembly using them is left, a deferred deletion included, so a provider's `shutdown()` never
-runs with services still out. Its library is unloaded only once every service it was handed
+runs with services still out. Its objects are deleted only once every service it was handed
 back is destroyed too: a provider may delete one later than its release. The other providers
 of a retired assembly keep running.
 
@@ -1422,7 +1423,7 @@ of a plugin, the account watch reaching the blockchain provider intact and no ot
 owned outputs and used indexes it reports and a reveal it acknowledges or refuses, the
 unsupported implementation, refusals and retention through a plugin stop,
 a service its provider deletes a while after its release included, and the payloads a
-plugin handed out read once its library is unmapped. The account shell runs over one plugin
+plugin handed out read once it is gone. The account shell runs over one plugin
 supplying all five services and over two, its History and Settings showing the data of the
 plugin each service comes from.
 
@@ -1947,7 +1948,7 @@ separately. Post-route failures start cleanup; only its confirmed `Retired` resu
 or completed signing drops the retained attempt. Failed cleanup is reported and
 keeps the valid snapshot for retry. Caller teardown keeps the handle host-owned
 until cleanup succeeds; a cleanup failure is logged and retained, not deleted
-along with the unloaded caller.
+along with the caller.
 
 ### Finalization, broadcast and lifetime
 
