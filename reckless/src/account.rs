@@ -40,7 +40,7 @@ use crate::{
         TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
-    services::{self, Undelivered, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
+    services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
 
@@ -519,13 +519,16 @@ impl Account {
         let Some(index) = self.sub_account_index(script) else {
             return String::new();
         };
-        let Some(inner) = &mut self.inner else {
+        let Some(inner) = &self.inner else {
             return String::new();
         };
-        let Some(scanner) = inner.account.scanners_mut().nth(index) else {
+        let Some(scanner) = inner.account.scanners().nth(index) else {
             return String::new();
         };
-        scanner.new_addr().address.assume_checked().to_string()
+        services::next_receive_address(scanner).unwrap_or_else(|error| {
+            log::error!("new_sub_account_addr: {error}");
+            String::new()
+        })
     }
 
     /// Get all coins (both spent and unspent, SP + sub-accounts).
@@ -1546,7 +1549,10 @@ impl Account {
                 continue;
             };
             let (receive, _) = scanner.generated_addresses();
-            for entry in receive {
+            let handed_out = receive
+                .into_iter()
+                .filter(|entry| entry.index >= FIRST_RECEIVE_INDEX);
+            for entry in handed_out {
                 addresses.push(ReceiveAddress {
                     kind: script.kind().into(),
                     address: entry.address.assume_checked().to_string(),

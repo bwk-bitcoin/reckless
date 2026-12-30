@@ -96,18 +96,19 @@ void AddressRow::setAddress(const QString &address) {
 
 void AddressRow::applyVisibility() {
     bool hasAddress = !m_address_text.isEmpty();
-    // No address: the empty QR card over Generate; the actions and the address row
-    // are hidden entirely (design).
+    // No address: the empty QR card over Generate, and the awaiting-payment list if any;
+    // the other actions and the address row are hidden entirely (design).
     m_address_row->setVisible(hasAddress);
     m_copy->setEnabled(hasAddress);
     // Gated on the stored flags (not isVisible(), which is unreliable during init).
     // The device (verify) button is owned by setVerifyVisible() and lives inside the
     // (hidden-when-empty) address row.
     m_generate->setVisible(!hasAddress && m_generate_enabled);
-    m_label->setVisible(m_label_enabled);
-    m_generate_new->setVisible(m_generate_enabled);
+    m_label->setVisible(hasAddress && m_label_enabled);
+    m_generate_new->setVisible(hasAddress && m_generate_enabled);
     m_history->setVisible(m_history_count > 0);
-    m_actions_row->setVisible(hasAddress && (m_label_enabled || m_generate_enabled));
+    m_actions_row->setVisible(m_history_count > 0 ||
+                              (hasAddress && (m_label_enabled || m_generate_enabled)));
 }
 
 auto AddressRow::address() const -> QString {

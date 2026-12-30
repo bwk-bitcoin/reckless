@@ -351,7 +351,7 @@ fn an_sp_backup_is_a_bip138_bip139_document_and_restores_its_indexes_and_labels(
         (
             &serde_json::json!("bip_380"),
             &serde_json::json!(config.segwit_descriptor),
-            &serde_json::json!(1),
+            &serde_json::json!(2),
             &serde_json::Value::Null
         ),
         "the segwit sub-account and its address indexes"
@@ -478,7 +478,7 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
             1,
             &serde_json::json!("bip_380"),
             &serde_json::json!(config.descriptor),
-            &serde_json::json!(0)
+            &serde_json::json!(1)
         ),
         "one account: the policy and its receive index"
     );
@@ -817,7 +817,7 @@ fn a_plain_bip139_document_restores_what_it_carries() {
         .iter()
         .map(|tip| (tip.kind.as_str(), tip.receive, tip.change))
         .collect();
-    assert_eq!(tips, vec![("segwit", 5, 3)], "the sub-account's addresses");
+    assert_eq!(tips, vec![("segwit", 4, 3)], "the sub-account's addresses");
 
     let restored = restore_account_backup(
         "sp",
@@ -840,8 +840,8 @@ fn a_plain_bip139_document_restores_what_it_carries() {
     let state = sp_state(&name);
     assert_eq!(
         state.addresses.len(),
-        5,
-        "segwit addresses 0 to 4 handed out"
+        4,
+        "segwit addresses 1 to 4 handed out"
     );
     assert_eq!(
         state.labels,

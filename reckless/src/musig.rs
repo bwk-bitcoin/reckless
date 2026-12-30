@@ -58,7 +58,7 @@ use crate::{
     },
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
-    services::{self, Undelivered, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
+    services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
     tx_details::{details_result, edit_scanner_label, TxSnapshot},
 };
 
@@ -230,11 +230,11 @@ pub fn musig_first_receive_address(descriptor: String, network: Network) -> Musi
         Ok(derivator) => derivator,
         Err(e) => return error(format!("cannot derive addresses: {e}")),
     };
-    let info = verify_info(&parsed, KeyChain::Receive, FIRST_RECEIVE_INDEX);
+    let info = verify_info(&parsed, KeyChain::Receive, CHECK_RECEIVE_INDEX);
     MusigReceiveAddress {
         is_ok: true,
         error: String::new(),
-        address: derivator.receive_at(FIRST_RECEIVE_INDEX).to_string(),
+        address: derivator.receive_at(CHECK_RECEIVE_INDEX).to_string(),
         descriptor: info.descriptor,
         path: info.path,
     }
@@ -578,10 +578,13 @@ impl MusigAccount {
             log::error!("new_addr: {CHAIN_RECEIVE_ONLY}");
             return String::new();
         }
-        match &mut self.inner {
-            Some(inner) => inner.account.scanner_mut().new_recv_addr().to_string(),
-            None => String::new(),
-        }
+        let Some(inner) = &self.inner else {
+            return String::new();
+        };
+        services::next_receive_address(inner.account.scanner()).unwrap_or_else(|error| {
+            log::error!("new_addr: {error}");
+            String::new()
+        })
     }
 
     /// Every coin of the account, spent ones included.
@@ -1921,6 +1924,7 @@ impl MusigAccount {
         let (receive, _) = inner.account.scanner().generated_addresses();
         receive
             .into_iter()
+            .filter(|entry| entry.index >= FIRST_RECEIVE_INDEX)
             .map(|entry| {
                 let verify = verify_info(&descriptor, KeyChain::Receive, entry.index);
                 ReceiveAddress {
@@ -3532,6 +3536,15 @@ mod tests {
     #[test]
     fn chain_view_receive_addresses_go_past_the_used_index_and_ask_a_reveal_past_the_window() {
         let (_directory, account) = chain_account();
+        let mut unused = chain_view(&account, 20);
+        unused.outputs.clear();
+        unused.used.clear();
+        assert!(account.set_chain_view(unused), "report taken");
+        assert_eq!(
+            account.next_chain_receive("taproot").index,
+            1,
+            "with nothing used the first address handed out is at index 1"
+        );
         assert!(
             account.set_chain_view(chain_view(&account, 20)),
             "report taken"

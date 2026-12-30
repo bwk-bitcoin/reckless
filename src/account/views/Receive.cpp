@@ -112,6 +112,18 @@ void Receive::changeEvent(QEvent *event) {
     qontrol::Screen::changeEvent(event);
 }
 
+void Receive::showEvent(QShowEvent *event) {
+    // A spontaneous show is the window restored: Receive was not left.
+    if (!event->spontaneous()) {
+        for (auto &section : m_sections) {
+            if (!section.kind.reusable) {
+                shelveAddress(section);
+            }
+        }
+    }
+    qontrol::Screen::showEvent(event);
+}
+
 void Receive::retranslateUi() {
     showKindNames();
     for (const auto &section : m_sections) {
@@ -230,6 +242,17 @@ void Receive::showAddressHistory(Section *section) {
     }
 }
 
+void Receive::shelveAddress(Section &section) {
+    auto current = section.row->address();
+    if (current.isEmpty()) {
+        return;
+    }
+    section.history.prepend(qMakePair(current, section.row->labelText()));
+    section.row->setAddress(QString());
+    section.row->setLabelText(QString()); // the next address starts unlabeled
+    section.row->setHistoryCount(static_cast<int>(section.history.size()));
+}
+
 // ===== Slots =====
 
 void Receive::onAddressesChanged() {
@@ -252,13 +275,8 @@ void Receive::onAddressCreated(backend::RequestId request_id, const backend::Add
     if (section == nullptr || address.address.isEmpty()) {
         return;
     }
-    auto current = section->row->address();
-    if (!current.isEmpty()) {
-        section->history.prepend(qMakePair(current, section->row->labelText()));
-    }
+    shelveAddress(*section);
     section->row->setAddress(address.address);
-    section->row->setLabelText(QString()); // the new address starts unlabeled
-    section->row->setHistoryCount(static_cast<int>(section->history.size()));
 }
 
 // A failed request leaves the address shown as it is.

@@ -10,6 +10,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QPair>
+#include <QShowEvent>
 #include <QString>
 #include <QWidget>
 #include <Qontrol>
@@ -61,6 +62,8 @@ protected:
     void doConnect() override;
     void view() override;
     void changeEvent(QEvent *event) override;
+    // Receive opens the same on every account: a generated address goes to its list.
+    void showEvent(QShowEvent *event) override;
     void retranslateUi();
     // The section `widget` (its fold or its row) belongs to, nullptr when none.
     [[nodiscard]] auto sectionOf(const QObject *widget) -> Section *;
@@ -76,6 +79,8 @@ protected:
     // Why the addresses cannot be verified here, empty when they can.
     [[nodiscard]] auto verifyUnavailableNote() const -> QString;
     void showAddressHistory(Section *section);
+    // Moves the address shown to the top of the list, leaving `section` without one.
+    void shelveAddress(Section &section);
 
 private:
     Services m_services;

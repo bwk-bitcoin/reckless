@@ -30,8 +30,10 @@ pub(crate) const SP_KIND: &str = "sp";
 pub(crate) const SEGWIT_KIND: &str = "segwit";
 pub(crate) const TAPROOT_KIND: &str = "taproot";
 
-/// The receive index a scanner hands out first.
-pub(crate) const FIRST_RECEIVE_INDEX: u32 = 0;
+/// The receive index the create wizard has checked on a device, never handed out after.
+pub(crate) const CHECK_RECEIVE_INDEX: u32 = 0;
+/// The receive index an account hands out first.
+pub(crate) const FIRST_RECEIVE_INDEX: u32 = CHECK_RECEIVE_INDEX + 1;
 
 /// The template checked against its own inputs: none given leaves it incomplete.
 pub(crate) fn craft(
@@ -163,9 +165,14 @@ pub(crate) fn address_failed(error: String) -> ReceiveAddressResult {
 }
 
 /// Hands out the scanner's next receive address through its locked coin store, as
-/// `ElectrumScanner::new_recv_addr` does without needing the scanner mutably.
+/// `ElectrumScanner::new_recv_addr` does without needing the scanner mutably: from
+/// FIRST_RECEIVE_INDEX on, and past the last one handed out or used.
 pub(crate) fn next_receive_address(scanner: &ElectrumScanner) -> Result<String, String> {
     let mut coins = scanner.coin_store().lock().map_err(|e| e.to_string())?;
+    if coins.recv_tip().is_none() {
+        // Moves past CHECK_RECEIVE_INDEX, which stays watched.
+        coins.new_recv_addr();
+    }
     Ok(coins.new_recv_addr().to_string())
 }
 

@@ -1736,7 +1736,7 @@ mod ffi {
         pub leaves: Vec<MusigSpendLeaf>,
     }
 
-    /// First receive address of a musig() descriptor, before any account holds it,
+    /// Receive address 0 of a musig() descriptor, before any account holds it,
     /// with what IKeys::verifyAddress needs (the AddressVerifyInfo of that address).
     #[derive(Debug, Clone)]
     pub struct MusigReceiveAddress {
@@ -3333,7 +3333,8 @@ mod ffi {
         fn validate_musig_descriptor(descriptor: String) -> MusigDescriptorResult;
         /// Every cosigner fingerprint of a musig() descriptor, empty on error.
         fn musig_descriptor_fingerprints(descriptor: String) -> Vec<String>;
-        /// The receive address a new account of a musig() descriptor hands out first.
+        /// The receive address at index 0 of a new account of a musig() descriptor: the
+        /// one to check on a device, the account hands out the ones after it.
         fn musig_first_receive_address(descriptor: String, network: Network)
             -> MusigReceiveAddress;
     }
@@ -3426,7 +3427,7 @@ mod ffi {
             text: String,
         ) -> LabelEditResult;
         fn receive_kinds(self: &MusigAccount) -> Vec<ReceiveKind>;
-        /// Every generated receive address.
+        /// Every receive address handed out, or passed by a payment to a later one.
         fn receive_addresses(self: &MusigAccount) -> Vec<ReceiveAddress>;
         fn new_receive_address(self: &MusigAccount, kind: &str) -> ReceiveAddressResult;
         fn craft_transaction(self: &MusigAccount, tx_template: TransactionTemplate)

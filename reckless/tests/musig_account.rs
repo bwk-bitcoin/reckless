@@ -351,7 +351,10 @@ fn musig_account_addresses() {
 
     let info = account.address_verify_info(&first);
     assert_eq!(info.descriptor, account.descriptor(), "verify descriptor");
-    assert_eq!(info.path, "0/0", "first receive address path");
+    assert_eq!(
+        info.path, "0/1",
+        "the first address handed out is at index 1"
+    );
 
     let unknown = account.address_verify_info("bcrt1qunknown");
     assert!(

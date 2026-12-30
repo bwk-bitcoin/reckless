@@ -508,9 +508,9 @@ void multikeyServices(HostImpl *host, IModule *module) {
     require(addresses.size() == 1 && addresses.first().address == answers.address->address,
             "the created address is published before addressCreated()");
     auto verify = assembly->accountBackend()->addressVerification(answers.address->address);
-    require(verify.has_value() && verify->path == QStringLiteral("0/0") &&
+    require(verify.has_value() && verify->path == QStringLiteral("0/1") &&
                 !verify->descriptor.isEmpty(),
-            "the created address verifies on its derivation path");
+            "the first created address verifies at receive index 1");
     commonServices(*assembly, answers, {QStringLiteral("electrum")});
     settingsWaitForEndpoints(*assembly, answers);
 }

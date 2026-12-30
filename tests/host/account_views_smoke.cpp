@@ -62,6 +62,7 @@
 #include "catalog/inputs/Toggle.h"
 #include "catalog/panels/home/CoinsTable.h"
 #include "catalog/panels/home/HistoryTable.h"
+#include "catalog/panels/receive/AddressRow.h"
 #include "catalog/panels/send/TxFlow.h"
 #include "host/Host.h"
 #include "host/PluginRegistry.h"
@@ -158,6 +159,8 @@ public:
     int tipRequests = 0;
     int capabilityRequests = 0;
     Receiving receiving;
+    // What newAddress() hands out, in order: it fails once empty.
+    QStringList freshAddresses;
     backend::BroadcastResult broadcastResult;
     QList<QByteArray> broadcasts;
     QString accountDescriptor;
@@ -230,8 +233,12 @@ public:
         fundsRead(funds);
     }
 
-    void newAddress(backend::RequestId token, [[maybe_unused]] QString kind) override {
-        emit failed(token, unsupported());
+    void newAddress(backend::RequestId token, QString kind) override {
+        if (freshAddresses.isEmpty()) {
+            emit failed(token, unsupported());
+            return;
+        }
+        emit addressCreated(token, {.kind = kind, .address = freshAddresses.takeFirst()});
     }
 
     // The RAM edit shows first, as a store keeps it when its save fails.
@@ -832,6 +839,37 @@ void receiveFollowsKindNames() {
             "a language change shows the names in the new language");
 }
 
+// Receive opens without an address, whatever was generated when it was last shown: that
+// address is in the list awaiting payment. A reusable address shows at once.
+void receiveOpensTheSame() {
+    ViewContext context;
+    context.receiving = {
+        .kinds = {{.id = QStringLiteral("sp"), .name = QStringLiteral("SP"), .reusable = true},
+                  {.id = QStringLiteral("taproot"), .name = QStringLiteral("Taproot")}},
+        .addresses = {{.kind = QStringLiteral("sp"), .address = QStringLiteral("tsp1q")}}};
+    context.freshAddresses = {RECIPIENT};
+    context.onReceivingChanged();
+    ViewServices view(&context);
+    account::view::Receive receive(view.services, nullptr);
+    receive.show();
+    auto *reusable = receive.m_sections.first().row;
+    auto &generated = receive.m_sections.last();
+    require(reusable->address() == QStringLiteral("tsp1q") && generated.row->address().isEmpty(),
+            "Receive opens on the reusable address and without a generated one");
+    emit generated.row->generateRequested();
+    require(generated.row->address() == RECIPIENT && generated.history.isEmpty(),
+            "Generate shows the address handed out");
+
+    receive.hide();
+    receive.show();
+    require(reusable->address() == QStringLiteral("tsp1q") && generated.row->address().isEmpty(),
+            "opened again, Receive shows the same");
+    require(generated.history.size() == 1 && generated.history.first().first == RECIPIENT &&
+                generated.row->m_history->isVisibleTo(generated.row),
+            "the address generated before is in the list, still reachable");
+    receive.hide();
+}
+
 // A finalize() failure shows its reason, as a prepare failure did.
 void finalizeReasonShown() {
     ViewContext context;
@@ -1182,6 +1220,7 @@ void accountViewsSmoke() {
     settingsIgnoresScanUpdates();
     settingsCopiesDescriptor();
     receiveFollowsKindNames();
+    receiveOpensTheSame();
     finalizeReasonShown();
     feeRow();
     finalizedBroadcast();

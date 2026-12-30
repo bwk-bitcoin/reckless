@@ -48,7 +48,7 @@ use crate::{
         LabelEditResult, LabelEntry, LabelKind, Network,
     },
     musig::MUSIG_PLUGIN_ID,
-    services::{SEGWIT_KIND, TAPROOT_KIND},
+    services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
 };
 
 const SP_PLUGIN_ID: &str = "sp";
@@ -210,9 +210,9 @@ fn tip_kind(descriptor: &str) -> String {
     }
 }
 
-/// How many addresses a branch handed out, `last` the last of them: it starts at index 0.
-fn handed_out(last: Option<u32>) -> u32 {
-    last.map_or(0, |index| index.saturating_add(1))
+/// How many addresses a branch handed out, the first at index `first` and the last at `last`.
+fn handed_out(first: u32, last: Option<u32>) -> u32 {
+    last.map_or(0, |index| index.saturating_add(1).saturating_sub(first))
 }
 
 /// The indexes `scanner` handed out.
@@ -892,8 +892,8 @@ fn contents(restorable: &Restorable) -> BackupContents {
             .iter()
             .map(|tip| BackupTip {
                 kind: tip.kind.clone(),
-                receive: handed_out(tip.receive),
-                change: handed_out(tip.change),
+                receive: handed_out(FIRST_RECEIVE_INDEX, tip.receive),
+                change: handed_out(0, tip.change),
             })
             .collect(),
         scan_start: restorable.scan_start.unwrap_or(0),

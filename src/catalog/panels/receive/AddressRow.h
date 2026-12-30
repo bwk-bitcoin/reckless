@@ -45,7 +45,7 @@ public slots:
 
 protected:
     // Show/hide the actions and the address row per the current address (no
-    // address: only the empty QR card and Generate).
+    // address: only the empty QR card, Generate and the awaiting-payment list).
     void applyVisibility();
 
 private:

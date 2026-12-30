@@ -265,7 +265,7 @@ fn musig_first_receive_address_matches_the_account() {
     );
     assert_eq!(
         receive.path, "0/0",
-        "a new account hands out receive index 0 first"
+        "the address checked before install is at receive index 0"
     );
 
     let account_name = test_account_name();
@@ -293,17 +293,29 @@ fn musig_first_receive_address_matches_the_account() {
         "the account should keep the descriptor string the creator compiled"
     );
 
-    let first = account.new_addr();
+    let info = account.address_verify_info(&receive.address);
     assert_eq!(
-        first, receive.address,
-        "the account's first address should be the one shown before install"
+        (info.descriptor, info.path.as_str()),
+        (receive.descriptor.clone(), "0/0"),
+        "the installed account watches the address shown before install"
     );
+    let first = account.new_addr();
     let info = account.address_verify_info(&first);
     assert_eq!(
-        info.descriptor, receive.descriptor,
-        "verify descriptor should match"
+        (info.descriptor, info.path.as_str()),
+        (receive.descriptor, "0/1"),
+        "the first address handed out is the one after it"
     );
-    assert_eq!(info.path, receive.path, "verify path should match");
+    let handed_out: Vec<_> = account
+        .receive_addresses()
+        .into_iter()
+        .map(|address| address.address)
+        .collect();
+    assert_eq!(
+        handed_out,
+        vec![first],
+        "the checked address is not listed as handed out"
+    );
 
     drop(account);
     cleanup_test_account(&account_name);
