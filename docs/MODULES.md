@@ -1642,7 +1642,8 @@ name, listed again when a plugin is enabled or disabled.
   account created from now on records its creation time, in unix seconds, as
   `birthday_time` in its config; an older or restored one has none. A restored one keeps
   the backup's `birth_block` as `birthday_height`, handed as `birthdayHeight` and written
-  back as `birth_block` in its backups; a created one records none.
+  back as `birth_block` in its backups. A created one records its Electrum server's tip as
+  `birthday_height`, for its backups and the rescan field: the backend is handed its time.
 - While the chosen plugin supplies the blockchain, Settings shows "Rescan from height" under
   the picker: a block height field, starting at the account's birthday height, empty
   when it records none, and
@@ -1803,8 +1804,8 @@ payments. The document holds:
 | Descriptors              | `accounts`: the sp() one (`bip392`), its sub-accounts or the policy (`bip380`) |
 | Derivation state         | each sub-account's or policy's `receive_index` and `change_index`  |
 | SP scan start            | the SP account's `birth_block`                                     |
-| Multikey birthday        | the Multikey account's `birth_block`: its birthday height, else on mainnet and testnet3 its creation time as a height, estimated from the genesis block at ten minutes a block; left out when it records neither |
-| Height synced to         | `last_height` of the first account: the SP scan's, or the blockchain backend plugin's tip; a restore scans again and reads none |
+| Multikey birthday        | the Multikey account's `birth_block`: its birthday height (its Electrum server's tip as it was created, or a restored backup's `birth_block`), else on mainnet and testnet3 its creation time as a height, estimated from the genesis block at ten minutes a block; its first coin's height when lower or when it records neither, else 0 |
+| Height synced to         | `last_height` of the first account: the SP scan's, the blockchain backend plugin's tip, or the tip of the headers validated from its Electrum server; a restore scans again and reads none |
 | Labels                   | `labels` (BIP329) of the first account, RAM edits included           |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |

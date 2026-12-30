@@ -64,6 +64,7 @@ fn closed_accounts_report_locked_and_io_failures_without_removal() {
         electrum_url: String::new(),
         verify_certificate: true,
         path_names: vec![],
+        birthday_height: 0,
     });
     assert!(
         !duplicate.is_ok && duplicate.error == "already_exists",

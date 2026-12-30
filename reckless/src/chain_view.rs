@@ -87,6 +87,14 @@ impl ChainView {
         })
     }
 
+    /// The height of the first coin confirmed, spent or not.
+    pub(crate) fn first_height(&self) -> Option<u32> {
+        self.coins
+            .values()
+            .filter_map(|coin| u32::try_from(coin.coin.height?).ok())
+            .min()
+    }
+
     /// The coin at `outpoint`, spent or not.
     pub(crate) fn coin(&self, outpoint: &OutPoint) -> Option<&Coin> {
         self.coins.get(outpoint).map(|coin| &coin.coin)

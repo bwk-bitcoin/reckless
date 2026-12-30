@@ -412,6 +412,18 @@ fn birth_block(network: Network, time: u64) -> Option<u32> {
     u32::try_from(time.checked_sub(u64::from(genesis))? / BLOCK_SECONDS).ok()
 }
 
+/// A block at or before the first that can pay the Multikey account of `config`: its birthday,
+/// or its first coin's height `first_coin` when that is lower. The genesis block when it
+/// records neither.
+pub(crate) fn multikey_birth_block(config: &Config, first_coin: Option<u32>) -> u32 {
+    let birthday = config.birthday_height.or_else(|| {
+        config
+            .birthday_time
+            .and_then(|time| birth_block(config.network, time))
+    });
+    birthday.into_iter().chain(first_coin).min().unwrap_or(0)
+}
+
 /// The network a descriptor's keys are of, when they tell it: only mainnet keys name
 /// their network, test keys are the same on every test network.
 fn network_of_keys(descriptor: &str) -> Option<Network> {
@@ -514,11 +526,11 @@ fn bip380_account(descriptor: &str, tip: Option<&Tip>) -> bip139::Account {
 
 /// The BIP139 document of the account `config` describes: an SP account first, its
 /// sub-accounts after it, or a Multikey account's policy. Every label goes on the first,
-/// synced to `last_height`.
+/// scanned from `first_block` and synced to `last_height`.
 fn document(
     config: &Config,
     backend: &BackupBackend,
-    scan_start: Option<u32>,
+    first_block: Option<u32>,
     last_height: Option<u32>,
     tips: &[Tip],
     labels: Vec<Label>,
@@ -526,17 +538,13 @@ fn document(
     let tip = |kind: &str| tips.iter().find(|tip| tip.kind == kind);
     let mut accounts = if config.plugin_id == MUSIG_PLUGIN_ID {
         vec![bip139::Account {
-            birth_block: config.birthday_height.or_else(|| {
-                config
-                    .birthday_time
-                    .and_then(|time| birth_block(config.network, time))
-            }),
+            birth_block: first_block,
             last_height,
             ..bip380_account(&config.descriptor, tip(TAPROOT_KIND))
         }]
     } else {
         let mut accounts = vec![bip139::Account {
-            birth_block: scan_start,
+            birth_block: first_block,
             last_height,
             ..bip139::Account::new(bip139::TYPE_BIP392, &config.descriptor)
         }];
@@ -576,12 +584,12 @@ fn document(
 pub(crate) fn backup(
     config: &Config,
     backend: &BackupBackend,
-    scan_start: Option<u32>,
+    first_block: Option<u32>,
     last_height: Option<u32>,
     tips: Vec<Tip>,
     labels: Vec<Label>,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let document = document(config, backend, scan_start, last_height, &tips, labels)?;
+    let document = document(config, backend, first_block, last_height, &tips, labels)?;
     let json = Zeroizing::new(serde_json::to_vec(&document).map_err(|e| e.to_string())?);
     let keying = keying(config)?;
     let bytes = encrypt_document(&json, keying.keys.to_vec(), &keying.paths)?;

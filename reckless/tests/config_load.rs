@@ -347,6 +347,7 @@ fn a_created_multikey_account_records_its_birthday() {
         electrum_url: String::new(),
         verify_certificate: true,
         path_names: vec![],
+        birthday_height: 0,
     });
     assert!(created.is_ok, "create Multikey: {}", created.error);
     let after = now();

@@ -2252,16 +2252,43 @@ impl MusigAccount {
         if !labels.is_ok {
             return Err(labels.error);
         }
-        // bwk does not tell the height its Electrum scanner is at.
-        let last_height = self.chain_view().ok().flatten().and_then(|view| view.tip());
+        let (first_coin, last_height) = self.chain_heights();
         account_backup::backup(
             &inner.config,
             backend,
-            None,
+            Some(account_backup::multikey_birth_block(
+                &inner.config,
+                first_coin,
+            )),
             last_height,
             vec![account_backup::scanner_tip(inner.account.scanner())],
             account_backup::labels_of(labels.labels),
         )
+    }
+
+    /// The height of the account's first coin, and the one it is synced to: from its
+    /// blockchain backend plugin, else its Electrum server's validated headers.
+    fn chain_heights(&self) -> (Option<u32>, Option<u32>) {
+        if let Ok(Some(view)) = self.chain_view() {
+            return (view.first_height(), view.tip());
+        }
+        let Some(inner) = &self.inner else {
+            return (None, None);
+        };
+        let scanner = inner.account.scanner();
+        let entries = scanner.coins();
+        let first_coin = crate::spending::funding_heights(
+            entries.values().map(|entry| &entry.coin),
+            &scanner.tx_history(),
+        )
+        .into_iter()
+        .min();
+        let tip = inner
+            .account
+            .header_store()
+            .and_then(|headers| headers.chain_snapshot([]))
+            .map(|snapshot| snapshot.height);
+        (first_coin, tip)
     }
 
     /// Puts a backup's indexes and labels in this account, freshly restored.
@@ -3467,6 +3494,20 @@ mod tests {
             crate::musig::change_tip(scanner),
             CHAIN_USED_CHANGE + 1,
             "its change index is registered"
+        );
+    }
+
+    #[test]
+    fn chain_heights_are_the_first_coin_and_the_tip_of_the_backend() {
+        let (_directory, account) = chain_account();
+        assert_eq!(account.chain_heights().0, None, "no coin yet");
+        let view = chain_view(&account, 20);
+        let tip = u32::try_from(view.tip).expect("tip");
+        assert!(account.set_chain_view(view), "report taken");
+        assert_eq!(
+            account.chain_heights(),
+            (Some(110), Some(tip)),
+            "the lowest coin, a spent one, and the backend's tip"
         );
     }
 

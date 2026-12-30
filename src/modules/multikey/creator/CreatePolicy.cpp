@@ -944,8 +944,12 @@ void CreatePolicy::install() {
     for (const auto &name : m_review_names) {
         request.path_names.push_back(rust::String(name.toStdString()));
     }
-    m_creation_worker =
-        QThread::create([this, request]() { emit creationReady(::create_musig_account(request)); });
+    m_creation_worker = QThread::create([this, request]() mutable {
+        // No coin is paid to the account before this block. Unknown, its creation time stands.
+        auto tip = ::electrum_tip_height(request.electrum_url, request.verify_certificate);
+        request.birthday_height = tip.is_ok ? tip.height : 0;
+        emit creationReady(::create_musig_account(request));
+    });
     connect(m_creation_worker, &QThread::finished, m_creation_worker, &QThread::deleteLater,
             qontrol::UNIQUE);
     setEnabled(false);

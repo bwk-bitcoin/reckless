@@ -99,6 +99,7 @@ fn creation_validation_exclusive_write_and_preference_failure() {
         electrum_url: "ssl://localhost:50002".into(),
         verify_certificate: false,
         path_names: vec![],
+        birthday_height: 0,
     };
     let result = create_musig_account(multikey.clone());
     assert!(result.is_ok, "create Multikey: {}", result.error);

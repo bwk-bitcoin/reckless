@@ -54,6 +54,7 @@ fn cached_account() -> CachedAccount {
             electrum_url: String::new(),
             verify_certificate: true,
             path_names: vec![],
+            birthday_height: 0,
         },
         manager,
         fingerprints,

@@ -364,6 +364,8 @@ mod ffi {
         /// The names typed for the spend paths, in the order `review_policy` lists them:
         /// an empty one was not named.
         pub path_names: Vec<String>,
+        /// The chain tip as the account is created, 0 when unknown.
+        pub birthday_height: u32,
     }
 
     #[derive(Debug, Clone, Default)]

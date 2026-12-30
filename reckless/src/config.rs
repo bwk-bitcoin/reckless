@@ -930,6 +930,7 @@ pub fn create_musig_account(request: MusigCreationRequest) -> AccountCreationRes
     config.plugin_id = crate::musig::MUSIG_PLUGIN_ID.into();
     config.verify_certificate = request.verify_certificate;
     config.birthday_time = Some(created);
+    config.birthday_height = Some(request.birthday_height).filter(|height| *height != 0);
     config.path_names = request.path_names;
     persist_creation(config)
 }

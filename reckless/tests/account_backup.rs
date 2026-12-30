@@ -153,6 +153,7 @@ fn create_multikey(name: &str) -> Vec<String> {
         electrum_url: ELECTRUM.into(),
         verify_certificate: true,
         path_names: vec!["Everyday".into(), String::new()],
+        birthday_height: 0,
     });
     assert!(
         created.is_ok,
@@ -481,8 +482,8 @@ fn a_multikey_backup_restores_its_indexes_and_labels_without_saved_psbts() {
         "one account: the policy and its receive index"
     );
     assert!(
-        config.birthday_time.is_some() && accounts[0].get("birth_block").is_none(),
-        "on Regtest, whose blocks keep no pace, a creation time gives no birth block"
+        config.birthday_time.is_some() && accounts[0]["birth_block"] == serde_json::json!(0),
+        "on Regtest, whose blocks keep no pace, a creation time alone gives the genesis block"
     );
     let contents = inspect_account_backup(&bytes, vec![keys[0].1.clone()], String::new());
     assert!(contents.is_ok, "inspect the backup: {}", contents.error);
@@ -754,6 +755,35 @@ fn a_multikey_backup_keeps_its_birthday_height() {
         "its backup writes the birthday back as birth_block"
     );
     cleanup_test_account(&name);
+}
+
+#[test]
+fn a_created_multikey_account_is_backed_up_from_the_tip_at_its_creation() {
+    let name = test_account_name();
+    let created = create_musig_account(MusigCreationRequest {
+        account_name: name.clone(),
+        network: Network::Signet,
+        descriptor: multikey_descriptor(),
+        electrum_url: ELECTRUM.into(),
+        verify_certificate: true,
+        path_names: vec![],
+        birthday_height: 240_000,
+    });
+    assert!(created.is_ok, "create the account: {}", created.error);
+    let mut account = new_musig_account_offline(&config_from_file(name.clone()));
+    assert!(account.is_ok(), "open it: {}", account.get_error());
+    let backup = account.backup();
+    assert!(backup.is_ok, "back it up: {}", backup.error);
+    assert!(account.shutdown_backend().is_empty(), "close the account");
+    cleanup_test_account(&name);
+    let bytes: Vec<u8> = backup.bytes.into_iter().collect();
+    let keys = multikey_keys();
+    let document = document_of(&bytes, xpub_key(keys[2].1.split(']').nth(1).expect("xpub")));
+    assert_eq!(
+        document["accounts"][0]["birth_block"],
+        serde_json::json!(240_000),
+        "on Signet, the tip as the account was created"
+    );
 }
 
 #[test]
@@ -1291,6 +1321,7 @@ fn a_multikey_backup_without_musig_is_a_bip139_export_of_registered_fields() {
         electrum_url: ELECTRUM.into(),
         verify_certificate: true,
         path_names: vec![],
+        birthday_height: 0,
     });
     assert!(created.is_ok, "create the account: {}", created.error);
     let mut config = config_from_file(name.clone());
