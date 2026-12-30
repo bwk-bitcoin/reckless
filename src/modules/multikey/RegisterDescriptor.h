@@ -27,7 +27,8 @@ namespace musig::modal {
 
 // Register Descriptor, from a Multikey account's Settings: one row per key of the
 // wallet. On open every key on its connected USB device is asked whether it holds the
-// account (nothing registered), so its row reads Registered or Not Registered. A click
+// account (nothing registered), so its row reads Registered or Not Registered; a QR
+// key's row reads the answer its device last gave, as recorded. A click
 // registers the account on that key's device, every device at once; a failure says why
 // on its row and a click tries again. A key whose device is not connected is greyed and
 // checked again when clicked; a key with no device to register on reads Not Needed.

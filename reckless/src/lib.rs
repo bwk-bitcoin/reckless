@@ -3081,6 +3081,14 @@ mod ffi {
         fn is_ok(self: &AccountXpubUsage) -> bool;
         fn get_error(self: &AccountXpubUsage) -> String;
         fn account_xpub_usage(network: Network) -> Box<AccountXpubUsage>;
+        /// Whether the QR device of the key `fingerprint` answered that it registered
+        /// `descriptor`: it kept the wallet, or gave a proof of registration. Reads the
+        /// key's record from disk, asks no device.
+        fn descriptor_registration_recorded(
+            network: Network,
+            fingerprint: &str,
+            descriptor: &str,
+        ) -> bool;
         fn musig_session_refresh(fingerprint: &str) -> KeyOpResult;
         fn musig_session_count(fingerprint: &str, policy: &str, provider: KeyRouteKind) -> u32;
         fn musig_session_limit() -> u32;
@@ -4106,16 +4114,16 @@ pub use hwi_config::{
 };
 pub use keys::{
     bridge::{
-        account_xpub_usage, commit_key_file, hot_cached_nonces, hot_create_sessions, hot_reveal,
-        hot_seal, hot_sign, hot_sp_descriptor, hot_xpub, key_file_preview, ledger_nonce_count,
-        ledger_nonce_fetch, ledger_nonce_fetch_for_signing, ledger_nonce_invalidate,
-        ledger_nonce_limit, ledger_nonce_merge, ledger_nonce_plan, ledger_nonce_refresh,
-        ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt, musig_session_count,
-        musig_session_limit, musig_session_plan, musig_session_refresh, musig_session_restart,
-        new_keys_module, qr_musig_accept, qr_musig_prepare_material, qr_musig_sign_material,
-        usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial, KeyFileCommit,
-        KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse,
-        SealedHotKey,
+        account_xpub_usage, commit_key_file, descriptor_registration_recorded, hot_cached_nonces,
+        hot_create_sessions, hot_reveal, hot_seal, hot_sign, hot_sp_descriptor, hot_xpub,
+        key_file_preview, ledger_nonce_count, ledger_nonce_fetch, ledger_nonce_fetch_for_signing,
+        ledger_nonce_invalidate, ledger_nonce_limit, ledger_nonce_merge, ledger_nonce_plan,
+        ledger_nonce_refresh, ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt,
+        musig_session_count, musig_session_limit, musig_session_plan, musig_session_refresh,
+        musig_session_restart, new_keys_module, qr_musig_accept, qr_musig_prepare_material,
+        qr_musig_sign_material, usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial,
+        KeyFileCommit, KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign,
+        QrResponse, SealedHotKey,
     },
     capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };

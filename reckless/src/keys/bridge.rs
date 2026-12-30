@@ -206,6 +206,29 @@ fn open_manager(network: ffi::Network) -> Result<KeyManager, String> {
     KeyManager::new(store, network).map_err(|e| format!("failed to open key store: {e}"))
 }
 
+/// See the bridge declaration.
+pub fn descriptor_registration_recorded(
+    network: ffi::Network,
+    fingerprint: &str,
+    descriptor: &str,
+) -> bool {
+    let Ok(fp) = parse_fingerprint(fingerprint) else {
+        log::error!("descriptor_registration_recorded: invalid fingerprint '{fingerprint}'");
+        return false;
+    };
+    let store = KeyStore::new(datadir().join(KEYS_DIR_NAME), network.into());
+    match store.load(fp) {
+        Ok(record) => record
+            .descriptors
+            .iter()
+            .any(|entry| entry.descriptor == descriptor && (entry.stored || entry.proof.is_some())),
+        Err(e) => {
+            log::warn!("descriptor_registration_recorded: key {fp}: {e}");
+            false
+        }
+    }
+}
+
 fn build_module(network: ffi::Network) -> KeysModule {
     let (inner, error) = match open_manager(network) {
         Ok(manager) => (Some(manager), String::new()),

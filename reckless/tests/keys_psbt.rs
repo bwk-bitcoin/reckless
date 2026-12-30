@@ -768,6 +768,15 @@ fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
         body
     };
 
+    let recorded = || {
+        reckless::descriptor_registration_recorded(
+            FfiNetwork::Regtest,
+            TEST_FINGERPRINT_HEX,
+            POLICY,
+        )
+    };
+    assert!(!recorded(), "no answer recorded yet");
+
     let proof = vec![0x5au8; 40];
     let saved = module.set_descriptor_registration(
         TEST_FINGERPRINT_HEX,
@@ -776,6 +785,7 @@ fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
         &hex::encode(&proof),
     );
     assert!(saved.is_ok, "record the proof: {}", saved.error);
+    assert!(recorded(), "a proof is a registration");
     let body = verification(&mut module);
     assert!(
         body.descriptor.is_some(),
@@ -785,9 +795,14 @@ fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
 
     let saved = module.set_descriptor_registration(TEST_FINGERPRINT_HEX, POLICY, true, "");
     assert!(saved.is_ok, "record the device kept it: {}", saved.error);
+    assert!(recorded(), "a kept wallet is a registration");
     let body = verification(&mut module);
     assert!(
         body.descriptor.is_none() && body.proof.is_none(),
         "a kept wallet is named by its alias alone"
     );
+
+    let saved = module.set_descriptor_registration(TEST_FINGERPRINT_HEX, POLICY, false, "");
+    assert!(saved.is_ok, "record it forgot it: {}", saved.error);
+    assert!(!recorded(), "a forgotten wallet is not registered");
 }

@@ -119,10 +119,15 @@ void RegisterDescriptor::check(const QString &fingerprint) {
     if (keys == nullptr) {
         return;
     }
-    // A QR or SD card key is never asked: it reads Not Registered until registered here.
+    // A QR or SD card key is never asked: it reads as its device's last answer was
+    // recorded, here or when the account was created.
     auto entry = m_key_entries.value(fingerprint.toLower());
     if (entry.route != plugin::KeyRouteKind::Usb) {
-        m_states.insert(fingerprint, State::NotRegistered);
+        auto key = fingerprint.toStdString();
+        auto descriptor = m_descriptor.toStdString();
+        bool registered = ::descriptor_registration_recorded(m_controller->network(),
+                                                             rust::Str(key), rust::Str(descriptor));
+        m_states.insert(fingerprint, registered ? State::Registered : State::NotRegistered);
         return;
     }
     if (!entry.on_device) {
