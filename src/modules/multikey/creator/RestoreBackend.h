@@ -53,7 +53,8 @@ public slots:
     void onEndpointEdited();
     void onTestClicked();
     void onEndpointTested(backend::RequestId request_id);
-    void onSettingsValue(backend::RequestId request_id, const QJsonValue &payload);
+    // The plugin has read or changed its settings: the endpoints not edited here follow.
+    void onSettingsChanged();
     void onSettingsError(backend::RequestId request_id, const QString &message);
     // The plugin of the settings shown stops: they are handed back, the backends listed again.
     void onSettingsRetired();
@@ -72,9 +73,9 @@ protected:
     // Shows the settings of the plugin's module.
     void openSettings(IModule *module, const QString &module_id);
     void closeSettings();
-    void showPresentation();
-    // Fills the endpoints the plugin says are not set on this computer with the backup's.
-    void offerBackedUp();
+    // What the plugin's `endpoint` starts as: the backup's when none is set on this computer.
+    // A plugin may share its settings between its accounts: one set stays.
+    [[nodiscard]] auto offered(const backend::Endpoint &endpoint) const -> backend::Endpoint;
     void onAccountRestored(bool backend_saved);
     // Saves the endpoints that differ from the plugin's own, each having passed its test.
     void saveSettings();
@@ -101,9 +102,7 @@ private:
     std::optional<backend::Network> m_network;
     bool m_restored = false;
     std::unique_ptr<host::ServiceAssembly> m_assembly;
-    backend::RequestId m_presentation_req = 0;
     backend::RequestId m_save_req = 0;
-    QJsonObject m_presentation;
     // The settings shown are of the backup's backend.
     bool m_is_backed_up = false;
     std::vector<Row> m_rows;

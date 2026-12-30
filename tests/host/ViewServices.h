@@ -283,9 +283,12 @@ class FakeSettings final : public FakeService<backend::IBackendSettings> {
 public:
     struct Model {
         backend::Settings settings{.network = backend::Network::Regtest};
+        // By endpoint id.
+        QHash<QString, backend::EndpointInfo> infos;
     };
 
     [[nodiscard]] auto settings() const -> backend::Settings override;
+    [[nodiscard]] auto endpointInfo(const QString &id) const -> backend::EndpointInfo override;
 
     void setSettings(const backend::Settings &settings);
     // Answers extension::ENDPOINTS_BUSY with `busy` from now on, and emits it as its

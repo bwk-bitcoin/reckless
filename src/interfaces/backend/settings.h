@@ -16,6 +16,13 @@ public:
     // The saved settings. Changes with settingsChanged().
     [[nodiscard]] virtual auto settings() const -> Settings = 0;
 
+    // How the endpoint `id` of settings() shows, and what a backup does with it: read again
+    // after settingsChanged() and a language change. Default: it shows by its name, and no
+    // backup keeps it.
+    [[nodiscard]] virtual auto endpointInfo(const QString & /*id*/) const -> EndpointInfo {
+        return {};
+    }
+
 public slots:
     // Checks the server `endpoint` describes answers on the account's network, saving nothing
     // and leaving the live connection alone: answered by endpointTested(), or error() saying
@@ -27,7 +34,7 @@ public slots:
     virtual void save(backend::RequestId request_id, backend::Settings settings) = 0;
 
 signals:
-    // settings() changed.
+    // settings() or an endpointInfo() changed.
     void settingsChanged();
     // Answers testEndpoint(): the server answered.
     void endpointTested(backend::RequestId request_id);

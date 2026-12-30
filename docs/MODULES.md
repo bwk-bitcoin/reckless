@@ -1528,7 +1528,6 @@ account's `account::ServiceContext`, which the account controller owns:
 | `IBlockchain`      | `reckless.transactionExtras`       | txid           | `{version, lockTime, chainTip?, scripts}` of a fetched transaction, `scripts` by output index for outputs paying no address |
 | `IBackendSettings` | `reckless.endpointCapabilities`    | endpoint id    | the BlindBit server's `{tweaksOnly, tweaksFullBasic, tweaksFullWithDustFilter, tweaksCutThroughWithDustFilter}` |
 | `IBackendSettings` | `reckless.endpointsBusy`           | none           | whether an endpoint operation runs; also sent as a `valueEvent()` of that name when it changes |
-| `IBackendSettings` | `reckless.endpointPresentation`    | none           | per endpoint id: `{label, placeholder, connect, disconnect}` texts in the current language, `transport` (SSL and certificate toggles), `capabilities` (`reckless.endpointCapabilities` under its row), `backup` (its URL holds no secret: an account's backup keeps it), `unset` (none was saved on this computer: a restore may offer the backup's) |
 | `IAccountBackend`  | `reckless.addressKindTitles`       | none           | per address kind id: the title of its list of addresses awaiting payment, in the current language |
 | `IAccountBackend`, a restore target | `reckless.restoreBackend` | module id | none: the blockchain backend the next `restore()` saves, empty for Electrum; also sent as a `valueEvent()` of that name before `backupInspected()`, with the backup's backend `{moduleId, pluginId, name, endpoints}`, null for Electrum |
 
@@ -1564,8 +1563,8 @@ titles, endpoints and their presentation), and the amount and fee rules from
   `reckless.transactionExtras` when the provider answers it.
 - Receive lists `addressKinds()`, titled by their names: a reusable kind shows its address
   from `addresses()`, the others are generated with `newAddress()`.
-- Settings lists the endpoints of `IBackendSettings::settings()`, shown as the provider
-  presents them. Test runs `testEndpoint()`, saves the tested endpoint alone with `save()`,
+- Settings lists the endpoints of `IBackendSettings::settings()`, shown as
+  `endpointInfo()` says: their texts, their SSL and certificate toggles. Test runs `testEndpoint()`, saves the tested endpoint alone with `save()`,
   then disconnects it with `IBlockchain::setConnected()`, so the account reopens on it. A
   built-in account refuses the test and the save up front while it would refuse that
   disconnect (a Multikey signing step running), so nothing is saved it cannot reopen on.
@@ -1630,8 +1629,8 @@ interface, and depends on no controller nor on `AccountLifecycle`.
 ### A Multikey account's blockchain backend
 
 A Multikey account takes its blockchain service from Multikey (Electrum) or from a plugin.
-A module offers itself as a blockchain backend by holding `backend::WATCH_META`
-(`"backend.watch"`) = `backend::WATCH_DESCRIPTORS` (`"descriptors"`) in its `meta()`, read
+A module offers itself as a blockchain backend by answering true to
+`backend::IServiceProvider::watchesDescriptors()`, asked
 once at activation (`src/interfaces/backend/provider.h`); the registry lists the enabled
 ones not stopping (`PluginRegistry::blockchainBackends()`). The account's Settings shows a
 Blockchain backend picker above its policy: Electrum, then each such module by its plugin's
@@ -1825,7 +1824,7 @@ and leave out, as `BackupInfo` says:
   bring back a signing round whose nonces a signer already used.
 
 A backend's endpoint is written only when its plugin declares it fit for a backup (`backup` in
-its `reckless.endpointPresentation` answer) and its URL is an absolute path or holds neither
+its `IBackendSettings::endpointInfo()`) and its URL is an absolute path or holds neither
 `@` nor `?`, where credentials go: nothing else of the plugin's settings is. In
 `proprietary.silent`, an entry missing, malformed or unknown is ignored.
 
@@ -1839,7 +1838,7 @@ A restore never waits for the blockchain backend (`musig::RestoreBackend`, under
 - its plugin on: a picker selects it, Electrum beside it, over the plugin's own settings,
   tested. A plugin's settings may be shared by its accounts (the Bitcoin Core datadir): one
   already set on this computer is kept, the backup's filled in only for an endpoint the
-  plugin answers `unset`. Once the account is restored, the settings that
+  plugin says is `unset` (`endpointInfo()`), again each time its settings change. Once the account is restored, the settings that
   differ from the plugin's are saved in it when they passed their test; otherwise they are
   not and a notice says so;
 - its plugin off, or not installed: the account is restored on Electrum, and a notice says to

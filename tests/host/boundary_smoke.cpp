@@ -881,8 +881,9 @@ const QString SAVED_ELECTRUM = QStringLiteral("ssl://localhost:50002");
 // The rows the built-in providers present: BlindBit with its capabilities, Electrum with
 // its transport toggles.
 void builtinPresentation(ViewServices &services) {
-    services.settings.values.insert(account::extension::ENDPOINT_PRESENTATION,
-                                    account::services::endpointPresentation());
+    for (const auto &id : {BLINDBIT, ELECTRUM}) {
+        services.settings.model.infos.insert(id, account::services::endpointInfo(id));
+    }
 }
 
 void presentEndpoints(ViewServices &services) {

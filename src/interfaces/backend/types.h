@@ -368,6 +368,23 @@ struct Endpoint {
     bool verifyCertificate{true};
 };
 
+// How Settings shows an endpoint, and what a backup does with it. The texts are in the current
+// language.
+struct EndpointInfo {
+    // The title of its row, and its buttons: Endpoint::name where empty.
+    QString label;
+    QString connect;
+    QString disconnect;
+    // In its empty address input.
+    QString placeholder;
+    // Its row has SSL and certificate toggles, over an `ssl://` address.
+    bool transport{};
+    // Its URL holds no secret: a backup of the account keeps it.
+    bool backup{};
+    // None was saved on this computer: a restore may offer the backup's.
+    bool unset{};
+};
+
 // The settings of an account's blockchain service.
 struct Settings {
     // The network the account is on.

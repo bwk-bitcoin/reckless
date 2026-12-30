@@ -383,6 +383,10 @@ auto FakeSettings::settings() const -> backend::Settings {
     return model.settings;
 }
 
+auto FakeSettings::endpointInfo(const QString &id) const -> backend::EndpointInfo {
+    return model.infos.value(id);
+}
+
 void FakeSettings::setSettings(const backend::Settings &settings) {
     model.settings = settings;
     emit settingsChanged();

@@ -29,8 +29,8 @@ auto toDetails(const RustTxDetails &details) -> backend::TransactionDetails;
 auto toExtras(const RustTxDetails &details) -> QJsonObject;
 // A BlindBit server's capabilities, as extension::ENDPOINT_CAPABILITIES answers them.
 auto toCapabilities(const BackendInfo &info) -> QJsonObject;
-// How Settings shows the built-in endpoints, as extension::ENDPOINT_PRESENTATION answers.
-auto endpointPresentation() -> QJsonObject;
+// How Settings shows the built-in endpoint `id`.
+auto endpointInfo(const QString &id) -> backend::EndpointInfo;
 // The built-in address kinds' awaiting titles, as extension::ADDRESS_KIND_TITLES answers.
 auto addressKindTitles() -> QJsonObject;
 auto toLabel(const LabelEntry &entry) -> backend::Label;

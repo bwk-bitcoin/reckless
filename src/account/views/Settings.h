@@ -4,7 +4,6 @@
 #include "interfaces/backend/types.h"
 
 #include <QEvent>
-#include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
@@ -27,7 +26,7 @@ class QTimer;
 namespace account::view {
 
 // One row per server the account syncs from, as IBackendSettings lists them and presents
-// them (extension::ENDPOINT_PRESENTATION): a passing Test saves the server and leaves it
+// them (endpointInfo()): a passing Test saves the server and leaves it
 // disconnected, Connect waits for a saved server. A server's capabilities under its row,
 // then `extras`, what the account adds below, then Backup (BackupAccount, and Copy Descriptor
 // for an account that gives one). With `lock_connected`, the address of a server reached over
@@ -61,21 +60,12 @@ protected:
     // Disconnecting, which leaves the tested server disconnected.
     enum class Step : std::uint8_t { None, Testing, Saving, Disconnecting, Connecting };
 
-    // How a server's row shows, as its provider says.
-    struct Presentation {
-        QString label;
-        QString placeholder;
-        QString connect;
-        QString disconnect;
+    struct ServerRow {
+        backend::Endpoint endpoint;
         // The SSL and certificate toggles.
         bool transport = false;
         // What the server serves, under its row.
         bool capabilities = false;
-    };
-
-    struct ServerRow {
-        backend::Endpoint endpoint;
-        Presentation presentation;
         catalog::Label *label = nullptr;
         catalog::EndpointRow *field = nullptr;
         // "Height N" while connected, empty otherwise.
@@ -117,9 +107,8 @@ protected:
     // The account's descriptor, empty when it has none to give.
     [[nodiscard]] auto descriptor() const -> QString;
     void connectServices() const;
-    [[nodiscard]] auto presentationOf(const backend::Endpoint &endpoint) const -> Presentation;
     // Puts the provider's texts on the rows.
-    void showPresentation();
+    void showTexts();
     [[nodiscard]] static auto viewRow(const ServerRow &row) -> QWidget *;
     // The row `widget` (its input, toggles or buttons) belongs to, nullptr when none.
     [[nodiscard]] auto rowOf(const QObject *widget) -> ServerRow *;
@@ -151,9 +140,6 @@ protected:
 private:
     Services m_services;
     bool m_lock_connected = false;
-    // The provider's presentation of each endpoint, by id.
-    QJsonObject m_presentation;
-    backend::RequestId m_presentation_req = 0;
     QWidget *m_main_widget = nullptr;
     QList<ServerRow> m_rows;
     catalog::Label *m_capabilities = nullptr;

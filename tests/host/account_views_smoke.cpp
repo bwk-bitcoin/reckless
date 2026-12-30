@@ -798,7 +798,7 @@ void settingsIgnoresScanUpdates() {
     ViewServices view(&context);
     account::view::Settings settings(view.services, nullptr);
     settings.show();
-    require(settings.row(QStringLiteral("blindbit"))->presentation.capabilities &&
+    require(settings.row(QStringLiteral("blindbit"))->capabilities &&
                 settings.row(QStringLiteral("electrum"))->ssl != nullptr &&
                 settings.row(QStringLiteral("blindbit"))->label->text() ==
                     TR("settings-blindbit-address"),

@@ -63,30 +63,29 @@ Settings::~Settings() {
 }
 
 void Settings::init() {
-    // The built-in providers answer during the call: their rows take shape from it.
-    m_presentation_req = nextRequestId();
-    host::request(m_services.settings, &backend::IBackendSettings::value, m_presentation_req,
-                  extension::ENDPOINT_PRESENTATION, QJsonValue());
     for (const auto &endpoint :
          host::ask(m_services.settings, &backend::IBackendSettings::settings).endpoints) {
         ServerRow serverRow;
         serverRow.endpoint = endpoint;
-        serverRow.presentation = presentationOf(endpoint);
+        serverRow.transport =
+            host::ask(m_services.settings, &backend::IBackendSettings::endpointInfo, endpoint.id)
+                .transport;
+        serverRow.capabilities = endpoint.id == extension::BLINDBIT_ENDPOINT;
         serverRow.label = new catalog::Label(catalog::LabelRole::Eyebrow);
         serverRow.label->setTone(catalog::LabelTone::Muted);
         serverRow.height = new catalog::Label(catalog::LabelRole::Mono);
         serverRow.height->setTone(catalog::LabelTone::Secondary);
         // A fixed slot, so stacked rows' inputs share one width.
         serverRow.height->setFixedWidth(resolve(Size::XS));
-        serverRow.connect = catalog::btnEndpoint(serverRow.presentation.connect);
-        serverRow.disconnect = catalog::btnEndpoint(serverRow.presentation.disconnect);
+        serverRow.connect = catalog::btnEndpoint(QString());
+        serverRow.disconnect = catalog::btnEndpoint(QString());
         auto *controls = (new qontrol::Row)
                              ->spacing(resolve(Spacing::S))
                              ->push(serverRow.height)
                              ->push(serverRow.connect)
                              ->push(serverRow.disconnect);
         serverRow.field = new catalog::EndpointRow(controls);
-        if (serverRow.presentation.transport) {
+        if (serverRow.transport) {
             serverRow.ssl = new catalog::Toggle;
             serverRow.verify = new catalog::Toggle;
         }
@@ -119,7 +118,7 @@ void Settings::init() {
     m_height_timer = new QTimer(this);
     m_height_timer->setInterval(HEIGHT_REFRESH_MS);
 
-    showPresentation();
+    showTexts();
     refreshRows();
 }
 
@@ -176,7 +175,7 @@ void Settings::view() {
     auto *col = (new qontrol::Column)->spacing(resolve(Spacing::L));
     for (const auto &serverRow : m_rows) {
         auto *server = viewRow(serverRow);
-        if (serverRow.presentation.capabilities) {
+        if (serverRow.capabilities) {
             // What the server reports it serves.
             auto *capabilities = new catalog::Field(TR("settings-capabilities"), m_capabilities);
             capabilities->setTopAligned(true);
@@ -235,23 +234,21 @@ auto Settings::descriptor() const -> QString {
 // The provider says the texts in the language now in use.
 void Settings::retranslateUi() {
     m_backup_text->setText(backupSummary());
-    m_presentation_req = nextRequestId();
-    host::request(m_services.settings, &backend::IBackendSettings::value, m_presentation_req,
-                  extension::ENDPOINT_PRESENTATION, QJsonValue());
-    showPresentation();
+    showTexts();
 }
 
-void Settings::showPresentation() {
-    for (auto &serverRow : m_rows) {
-        auto presentation = presentationOf(serverRow.endpoint);
-        serverRow.presentation.label = presentation.label;
-        serverRow.presentation.placeholder = presentation.placeholder;
-        serverRow.presentation.connect = presentation.connect;
-        serverRow.presentation.disconnect = presentation.disconnect;
-        serverRow.label->setText(presentation.label);
-        serverRow.field->input()->setPlaceholderText(presentation.placeholder);
-        serverRow.connect->setText(presentation.connect);
-        serverRow.disconnect->setText(presentation.disconnect);
+void Settings::showTexts() {
+    for (const auto &serverRow : m_rows) {
+        const auto &endpoint = serverRow.endpoint;
+        auto info =
+            host::ask(m_services.settings, &backend::IBackendSettings::endpointInfo, endpoint.id);
+        auto orName = [&endpoint](const QString &text) {
+            return text.isEmpty() ? endpoint.name : text;
+        };
+        serverRow.label->setText(orName(info.label));
+        serverRow.field->input()->setPlaceholderText(info.placeholder);
+        serverRow.connect->setText(orName(info.connect));
+        serverRow.disconnect->setText(orName(info.disconnect));
     }
 }
 
@@ -309,21 +306,6 @@ auto Settings::rowOfRequest(backend::RequestId request_id) -> ServerRow * {
         }
     }
     return nullptr;
-}
-
-// What the provider says of `endpoint`, its name alone when it says nothing.
-auto Settings::presentationOf(const backend::Endpoint &endpoint) const -> Presentation {
-    auto known = m_presentation.value(endpoint.id).toObject();
-    auto text = [&known, &endpoint](const char *key) {
-        auto value = known.value(QLatin1String(key)).toString();
-        return value.isEmpty() ? endpoint.name : value;
-    };
-    return {.label = text("label"),
-            .placeholder = known.value(QStringLiteral("placeholder")).toString(),
-            .connect = text("connect"),
-            .disconnect = text("disconnect"),
-            .transport = known.value(QStringLiteral("transport")).toBool(),
-            .capabilities = known.value(QStringLiteral("capabilities")).toBool()};
 }
 
 auto Settings::connection(const QString &id) const -> std::optional<backend::Connection> {
@@ -408,7 +390,7 @@ void Settings::refreshRow(const ServerRow &row) {
     bool running = isRunning(row);
     // The lock holds a connected server reached over a transport (Electrum), the one a
     // Multikey account syncs from.
-    bool addressLocked = m_lock_connected && row.presentation.transport && running;
+    bool addressLocked = m_lock_connected && row.transport && running;
 
     row.field->setAvailable(!busy, dirty);
     row.field->input()->setReadOnly(addressLocked);
@@ -443,7 +425,7 @@ void Settings::requestCapabilities() {
         return;
     }
     auto found = std::ranges::find_if(
-        m_rows, [](const ServerRow &server_row) { return server_row.presentation.capabilities; });
+        m_rows, [](const ServerRow &server_row) { return server_row.capabilities; });
     if (found == m_rows.end()) {
         return;
     }
@@ -487,7 +469,7 @@ void Settings::finishTest(ServerRow &row, const QString &error) {
         if (current) {
             showSaved(row);
         }
-        if (row.presentation.capabilities) {
+        if (row.capabilities) {
             requestCapabilities();
         }
     }
@@ -627,7 +609,7 @@ void Settings::refreshEndpoints(bool busy_changed) {
         if (!changed) {
             continue;
         }
-        capabilitiesChanged = capabilitiesChanged || serverRow.presentation.capabilities;
+        capabilitiesChanged = capabilitiesChanged || serverRow.capabilities;
         if (m_endpoints_busy) {
             serverRow.tip_req = 0;
             serverRow.height->clear();
@@ -703,10 +685,6 @@ void Settings::onServiceError(backend::RequestId request_id, const QString &mess
         m_busy_req = 0;
         return;
     }
-    if (request_id == m_presentation_req) {
-        m_presentation_req = 0;
-        return;
-    }
     if (request_id == m_info_req) {
         m_info_req = 0;
         m_capabilities->setText("--");
@@ -735,12 +713,6 @@ void Settings::onServiceError(backend::RequestId request_id, const QString &mess
 }
 
 void Settings::onSettingsValue(backend::RequestId request_id, const QJsonValue &payload) {
-    if (request_id != 0 && request_id == m_presentation_req) {
-        m_presentation_req = 0;
-        m_presentation = payload.toObject();
-        showPresentation();
-        return;
-    }
     if (request_id != 0 && request_id == m_busy_req) {
         m_busy_req = 0;
         onSettingsEvent(extension::ENDPOINTS_BUSY, payload);

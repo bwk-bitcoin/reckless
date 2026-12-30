@@ -729,6 +729,10 @@ public:
         return context() == nullptr ? backend::Settings{} : context()->settings();
     }
 
+    [[nodiscard]] auto endpointInfo(const QString &id) const -> backend::EndpointInfo override {
+        return services::endpointInfo(id);
+    }
+
     // Tests against the account's network, saving nothing and leaving the live
     // connection alone.
     void testEndpoint(backend::RequestId request_id, backend::Endpoint endpoint) override {
@@ -752,8 +756,6 @@ public:
     void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
         if (context() == nullptr) {
             emit error(request_id, closed());
-        } else if (operation == extension::ENDPOINT_PRESENTATION) {
-            emit valueResult(request_id, services::endpointPresentation());
         } else if (operation == extension::ENDPOINTS_BUSY) {
             emit valueResult(request_id, context()->endpointsBusy());
         } else if (operation == extension::ENDPOINT_CAPABILITIES) {

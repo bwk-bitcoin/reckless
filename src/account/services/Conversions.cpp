@@ -1,5 +1,6 @@
 #include "account/services/Conversions.h"
 
+#include "account/Extensions.h"
 #include "i18n/Tr.h"
 
 #include <QJsonArray>
@@ -154,19 +155,21 @@ auto toCapabilities(const BackendInfo &info) -> QJsonObject {
              info.tweaks_cut_through_with_dust_filter}};
 }
 
-auto endpointPresentation() -> QJsonObject {
-    return {{QStringLiteral("blindbit"),
-             QJsonObject{{QStringLiteral("label"), TR("settings-blindbit-address")},
-                         {QStringLiteral("placeholder"), TR("settings-placeholder-blindbit")},
-                         {QStringLiteral("connect"), TR("btn-connect-blindbit")},
-                         {QStringLiteral("disconnect"), TR("btn-disconnect-blindbit")},
-                         {QStringLiteral("capabilities"), true}}},
-            {QStringLiteral("electrum"),
-             QJsonObject{{QStringLiteral("label"), TR("settings-electrum-address")},
-                         {QStringLiteral("placeholder"), TR("settings-placeholder-electrum")},
-                         {QStringLiteral("connect"), TR("btn-connect-electrum")},
-                         {QStringLiteral("disconnect"), TR("btn-disconnect-electrum")},
-                         {QStringLiteral("transport"), true}}}};
+auto endpointInfo(const QString &id) -> backend::EndpointInfo {
+    if (id == extension::BLINDBIT_ENDPOINT) {
+        return {.label = TR("settings-blindbit-address"),
+                .connect = TR("btn-connect-blindbit"),
+                .disconnect = TR("btn-disconnect-blindbit"),
+                .placeholder = TR("settings-placeholder-blindbit")};
+    }
+    if (id == QStringLiteral("electrum")) {
+        return {.label = TR("settings-electrum-address"),
+                .connect = TR("btn-connect-electrum"),
+                .disconnect = TR("btn-disconnect-electrum"),
+                .placeholder = TR("settings-placeholder-electrum"),
+                .transport = true};
+    }
+    return {};
 }
 
 auto addressKindTitles() -> QJsonObject {

@@ -1127,6 +1127,23 @@ void restoresOverBackend(IModule *chain) {
                 "the account is restored over it, the endpoint set kept");
     }
     chain->setProperty("savedUrl", QVariant());
+    // The plugin reads its settings once asked for them: the endpoint follows what it finds.
+    chain->setProperty("settingsUnread", true);
+    {
+        auto restore = reviewBackend(CHAIN_MODULE, CHAIN, url);
+        auto &row = restore.backend->m_rows.front();
+        require(row.field->input()->text() == CHAIN,
+                "the backup's endpoint is not offered while one may be set on this computer");
+        chain->setProperty("settingsUnread", QVariant());
+        emit restore.backend->settings()->settingsChanged();
+        require(row.field->input()->text() == url && row.field->state() == State::Ok,
+                "none was set: the backup's endpoint is offered and tested");
+        chain->setProperty("savedUrl", QStringLiteral("/saved/datadir"));
+        emit restore.backend->settings()->settingsChanged();
+        require(row.field->input()->text() == QStringLiteral("/saved/datadir"),
+                "one set on this computer replaces the backup's");
+    }
+    chain->setProperty("savedUrl", QVariant());
     {
         auto restore = reviewBackend(CHAIN_MODULE, CHAIN, QStringLiteral("refused"));
         require(restore.backend->m_rows.front().field->state() == State::Failed,

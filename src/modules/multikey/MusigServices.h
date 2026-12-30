@@ -6,9 +6,7 @@
 
 #include <QByteArray>
 #include <QHash>
-#include <QJsonValue>
 #include <QPointer>
-#include <QSet>
 #include <QString>
 #include <QtGlobal>
 #include <functional>
@@ -38,7 +36,7 @@ public:
     void broadcast(backend::RequestId token, QByteArray transaction) override;
     void newAddress(backend::RequestId token, QString kind) override;
     // Names the blockchain backend plugin the account syncs from, with the endpoints it
-    // declares fit for a backup (extension::ENDPOINT_PRESENTATION).
+    // declares fit for a backup (backend::EndpointInfo::backup).
     void backup(backend::RequestId token) override;
     // Takes the endpoints of a backup from `settings`, the blockchain backend plugin's, none
     // with null.
@@ -59,7 +57,6 @@ public:
 
 public slots:
     void onChainChanged();
-    void onSettingsValue(backend::RequestId request_id, const QJsonValue &payload);
     // The reveal of a receive address answered: the address is handed out. The reveal of a
     // change answered: its PSBT is handed out.
     void onChainCompleted(backend::RequestId request_id);
@@ -83,9 +80,6 @@ private:
     QPointer<backend::IBlockchain> m_chain;
     quint32 m_gap_limit = 0;
     QPointer<backend::IBackendSettings> m_settings;
-    backend::RequestId m_presentation_req = 0;
-    // The ids of the endpoints a backup keeps.
-    QSet<QString> m_backed_up;
     // Receive addresses waiting for their reveal, by the reveal's request id.
     QHash<backend::RequestId, Reveal> m_reveals;
     // What each change waiting for its reveal answers, by the reveal's request id.

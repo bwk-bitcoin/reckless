@@ -24,13 +24,6 @@ enum class ServiceKind : quint8 {
     Settings
 };
 
-// The meta() entry of a module whose Blockchain service watches the AccountWatch it is
-// given: key WATCH_META, value WATCH_DESCRIPTORS. A descriptor-based account offers such a
-// module as its blockchain backend. Not inline: an inline variable is a unique symbol, which
-// keeps a plugin library from being unloaded.
-constexpr auto WATCH_META = "backend.watch";
-constexpr auto WATCH_DESCRIPTORS = "descriptors";
-
 // Optional facet of an IModule, found with qobject_cast<backend::IServiceProvider *>: a
 // module declaring it supplies some of an account UI's services. The host asks each
 // service from the provider it was assigned to, so one account UI can use services of
@@ -45,6 +38,13 @@ public:
     // for the Blockchain kind of a descriptor-based account, unset otherwise.
     [[nodiscard]] virtual auto service(const QString &account, Network network, ServiceKind kind,
                                        const std::optional<AccountWatch> &watch) -> IService * = 0;
+
+    // Whether its Blockchain service watches the AccountWatch it is given: a descriptor-based
+    // account offers such a module as its blockchain backend. Asked once, when the module is
+    // activated. Default: it does not.
+    [[nodiscard]] virtual auto watchesDescriptors() const -> bool {
+        return false;
+    }
 
     // Hands back one non-null service() answer: the host holds no reference to it any
     // more. The plugin cannot stop while a service it supplied is not handed back.

@@ -1579,13 +1579,16 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
         return;
     }
     auto meta = host::ask(module, &IModule::meta);
+    const auto *provider = qobject_cast<backend::IServiceProvider *>(module);
+    auto watchesDescriptors = provider != nullptr && host::guarded(module, [provider] {
+                                  return provider->watchesDescriptors();
+                              });
     m_module_owner.insert(
         module, {.plugin_id = plugin_id,
                  .module_id = QString::fromUtf8(meta.value(QStringLiteral("id")).toUtf8()),
                  .plugin_hash = record->external ? record->plugin_hash : QString(),
                  .external = record->external,
-                 .watches_descriptors = meta.value(QString::fromLatin1(backend::WATCH_META)) ==
-                                        QLatin1String(backend::WATCH_DESCRIPTORS)});
+                 .watches_descriptors = watchesDescriptors});
     if (m_signer_polling) {
         host::ask(module, &IModule::setSignerPolling, true);
     }

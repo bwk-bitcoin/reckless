@@ -375,21 +375,14 @@ public:
         emit saved(request_id);
     }
 
-    // Declares its endpoint fit for a backup, and unset until one is saved.
-    void value(backend::RequestId request_id, QString operation, QJsonValue payload) override {
-        if (operation != QString::fromLatin1("reckless.endpointPresentation")) {
-            FixtureService::value(request_id, operation, payload);
-            return;
-        }
-        emit valueResult(request_id,
-                         QJsonObject{
-                             { pluginId(),
-                               QJsonObject {
-                                   {QString::fromLatin1("label"), pluginId()},
-                                   {QString::fromLatin1("backup"), true},
-                                   {QString::fromLatin1("unset"),
-                                    parent()->property("savedUrl").toString().isEmpty()},
-                               } }});
+    // Fit for a backup, and unset until one is saved. A test sets the module's
+    // "settingsUnread" while its settings are not read yet: whether one is saved is unknown.
+    [[nodiscard]] auto endpointInfo([[maybe_unused]] const QString &id) const
+        -> backend::EndpointInfo override {
+        return {.label = pluginId(),
+                .backup = true,
+                .unset = !parent()->property("settingsUnread").toBool() &&
+                         parent()->property("savedUrl").toString().isEmpty()};
     }
 #else
     void save(backend::RequestId request_id, [[maybe_unused]] backend::Settings settings) override {
@@ -406,14 +399,14 @@ public:
     using IModule::IModule;
 
     [[nodiscard]] auto meta() const -> QMap<QString, QString> override {
-        QMap<QString, QString> meta{
-            {QString::fromLatin1("id"), pluginId() + QString::fromLatin1(".module")}};
-#ifdef RECKLESS_SERVICE_CHAIN_FIXTURE
-        meta.insert(QString::fromLatin1(backend::WATCH_META),
-                    QString::fromLatin1(backend::WATCH_DESCRIPTORS));
-#endif
-        return meta;
+        return {{QString::fromLatin1("id"), pluginId() + QString::fromLatin1(".module")}};
     }
+
+#ifdef RECKLESS_SERVICE_CHAIN_FIXTURE
+    [[nodiscard]] auto watchesDescriptors() const -> bool override {
+        return true;
+    }
+#endif
 
     auto list() -> ReqId override {
         return 0;

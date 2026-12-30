@@ -156,8 +156,6 @@ void RestoreBackend::onBackendPicked(int index) {
     }
 }
 
-// The plugin may answer during the calls: each request is recorded before it. The endpoints
-// start as the plugin has them: its answer says which the backup's may replace.
 void RestoreBackend::openSettings(IModule *module, const QString &module_id) {
     if (!m_network.has_value()) {
         return;
@@ -180,8 +178,8 @@ void RestoreBackend::openSettings(IModule *module, const QString &module_id) {
     auto *service = settings();
     connect(service, &backend::IBackendSettings::endpointTested, this,
             &RestoreBackend::onEndpointTested, qontrol::UNIQUE);
-    connect(service, &backend::IService::valueResult, this, &RestoreBackend::onSettingsValue,
-            qontrol::UNIQUE);
+    connect(service, &backend::IBackendSettings::settingsChanged, this,
+            &RestoreBackend::onSettingsChanged, qontrol::UNIQUE);
     connect(service, &backend::IService::error, this, &RestoreBackend::onSettingsError,
             qontrol::UNIQUE);
 
@@ -189,10 +187,13 @@ void RestoreBackend::openSettings(IModule *module, const QString &module_id) {
     m_endpoints->spacing(resolve(Spacing::XS));
     for (const auto &endpoint :
          host::ask(service, &backend::IBackendSettings::settings).endpoints) {
-        Row row{.endpoint = endpoint,
+        auto info = host::ask(service, &backend::IBackendSettings::endpointInfo, endpoint.id);
+        Row row{.endpoint = offered(endpoint),
                 .label = new catalog::Label(catalog::LabelRole::Eyebrow),
                 .field = std::make_unique<catalog::EndpointRow>()};
         row.label->setTone(catalog::LabelTone::Muted);
+        row.label->setText(info.label.isEmpty() ? endpoint.name : info.label);
+        row.field->input()->setPlaceholderText(info.placeholder);
         row.field->input()->setText(row.endpoint.url);
         row.field->setState(catalog::EndpointRow::State::Untested);
         connect(row.field->input(), &QLineEdit::textEdited, this, &RestoreBackend::onEndpointEdited,
@@ -205,13 +206,9 @@ void RestoreBackend::openSettings(IModule *module, const QString &module_id) {
     m_settings_text->setText(TR("musig-restore-settings-text").arg(m_picker->currentText()));
     m_settings_text->setVisible(!m_rows.empty());
     m_endpoints->setVisible(!m_rows.empty());
-    showPresentation();
     for (auto &row : m_rows) {
         test(row);
     }
-    m_presentation_req = account::nextRequestId();
-    host::request(service, &backend::IBackendSettings::value, m_presentation_req,
-                  account::extension::ENDPOINT_PRESENTATION, QJsonValue());
 }
 
 void RestoreBackend::closeSettings() {
@@ -219,8 +216,6 @@ void RestoreBackend::closeSettings() {
     catalog::clearRows(m_endpoints);
     m_endpoints->setVisible(false);
     m_settings_text->setVisible(false);
-    m_presentation = {};
-    m_presentation_req = 0;
     m_save_req = 0;
     if (m_assembly == nullptr) {
         return;
@@ -231,34 +226,10 @@ void RestoreBackend::closeSettings() {
     m_assembly.release()->deleteLater();
 }
 
-void RestoreBackend::showPresentation() {
-    for (const auto &row : m_rows) {
-        auto known = m_presentation.value(row.endpoint.id).toObject();
-        auto label = known.value(QStringLiteral("label")).toString();
-        row.label->setText(label.isEmpty() ? row.endpoint.name : label);
-        row.field->input()->setPlaceholderText(
-            known.value(QStringLiteral("placeholder")).toString());
-    }
-}
-
-// A plugin may share its settings between its accounts: what is set on this computer stays.
-void RestoreBackend::offerBackedUp() {
-    if (!m_is_backed_up) {
-        return;
-    }
-    for (auto &row : m_rows) {
-        auto isUnset = m_presentation.value(row.endpoint.id)
-                           .toObject()
-                           .value(QStringLiteral("unset"))
-                           .toBool();
-        auto offered = backedUp(row.endpoint);
-        if (!isUnset || row.edited || offered.url == row.endpoint.url) {
-            continue;
-        }
-        row.endpoint = offered;
-        row.field->input()->setText(offered.url);
-        test(row);
-    }
+auto RestoreBackend::offered(const backend::Endpoint &endpoint) const -> backend::Endpoint {
+    auto isUnset =
+        host::ask(settings(), &backend::IBackendSettings::endpointInfo, endpoint.id).unset;
+    return m_is_backed_up && isUnset ? backedUp(endpoint) : endpoint;
 }
 
 auto RestoreBackend::settings() const -> backend::IBackendSettings * {
@@ -323,14 +294,25 @@ void RestoreBackend::onEndpointTested(backend::RequestId request_id) {
     row->field->setState(catalog::EndpointRow::State::Ok);
 }
 
-void RestoreBackend::onSettingsValue(backend::RequestId request_id, const QJsonValue &payload) {
-    if (request_id == 0 || request_id != m_presentation_req) {
+void RestoreBackend::onSettingsChanged() {
+    if (m_restored) {
         return;
     }
-    m_presentation_req = 0;
-    m_presentation = payload.toObject();
-    showPresentation();
-    offerBackedUp();
+    for (const auto &saved :
+         host::ask(settings(), &backend::IBackendSettings::settings).endpoints) {
+        auto endpoint = offered(saved);
+        auto row = std::ranges::find_if(m_rows, [&endpoint](const Row &candidate) {
+            return candidate.endpoint.id == endpoint.id;
+        });
+        if (row == m_rows.end() || row->edited ||
+            (row->endpoint.url == endpoint.url &&
+             row->endpoint.verifyCertificate == endpoint.verifyCertificate)) {
+            continue;
+        }
+        row->endpoint = endpoint;
+        row->field->input()->setText(endpoint.url);
+        test(*row);
+    }
 }
 
 void RestoreBackend::onSettingsError(backend::RequestId request_id, const QString &message) {

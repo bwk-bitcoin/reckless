@@ -44,7 +44,7 @@ public:
     };
 
     // A module an account can take its blockchain service from: an active module whose
-    // meta() holds backend::WATCH_META = backend::WATCH_DESCRIPTORS.
+    // backend::IServiceProvider::watchesDescriptors() is true.
     struct BlockchainBackend {
         IModule *module = nullptr;
         // Its meta() id.
@@ -210,7 +210,7 @@ private:
         // The library's sha256, empty for a built-in module.
         QString plugin_hash;
         bool external = false;
-        // Its meta() advertises a blockchain watching an AccountWatch.
+        // Its blockchain service watches an AccountWatch.
         bool watches_descriptors = false;
     };
 
