@@ -2,169 +2,181 @@
 # Format: id => "English" => "Translation"
 # Use \n for line breaks
 
-account-type-choice-title => "Account Type · %1" => "Account Type · %1"
-account-type-create => "Create" => "Create"
+account-type-choice-title => "Account Type · %1" => "Kontotyp · %1"
+account-type-create => "Create" => "Erstellen"
 account-type-create-sub
 => "Make a new account from your keys."
-=> "Make a new account from your keys.";;
-account-type-restore => "Restore" => "Restore"
+=> "Erstellen Sie ein neues Konto aus Ihren Schlüsseln.";;
+account-type-restore => "Restore" => "Wiederherstellen"
 account-type-restore-sub
 => "Bring back an account from its backup file."
-=> "Bring back an account from its backup file.";;
-account-type-title => "Account Type" => "Account Type"
+=> "Holen Sie ein Konto aus seiner Sicherungsdatei zurück.";;
+account-type-title => "Account Type" => "Kontotyp"
 amount-cycle => "Show as BTC / %1 / hidden" => "Als BTC / %1 / ausgeblendet anzeigen"
 amount-cycle-no-fiat => "Show as BTC / hidden" => "Als BTC / ausgeblendet anzeigen"
-backup-encrypting => "Encrypting the backup" => "Encrypting the backup"
-backup-encrypting-sub => "This takes a moment." => "This takes a moment."
+backup-encrypting => "Encrypting the backup" => "Sicherung wird verschlüsselt"
+backup-encrypting-sub => "This takes a moment." => "Das dauert einen Moment."
 backup-excluded
 => "The backup is not encrypted to these keys, so their holders cannot open it with them: %1"
-=> "The backup is not encrypted to these keys, so their holders cannot open it with them: %1";;
+=> "Die Sicherung ist nicht für diese Schlüssel verschlüsselt, ihre Inhaber können sie damit also nicht öffnen: %1";;
 backup-failed
 => "The backup could not be made: %1"
-=> "The backup could not be made: %1";;
-backup-file-filter => "Account backup (*.bip138)" => "Account backup (*.bip138)"
+=> "Die Sicherung konnte nicht erstellt werden: %1";;
+backup-file-filter => "Account backup (*.bip138)" => "Kontosicherung (*.bip138)"
 backup-includes-endpoint => "Server: %1" => "Server: %1"
-backup-includes-labels => "Labels: %1" => "Labels: %1"
+backup-includes-labels => "Labels: %1" => "Bezeichnungen: %1"
 backup-includes-policy
 => "The spending policy (descriptor)"
-=> "The spending policy (descriptor)";;
+=> "Die Ausgaberichtlinie (Deskriptor)";;
 backup-includes-scan-start
 => "Scanning starts at block %1"
-=> "Scanning starts at block %1";;
+=> "Der Scan beginnt bei Block %1";;
 backup-includes-sp-descriptor
 => "The silent payment descriptor, with its scan key: whoever opens the backup sees the account's payments"
-=> "The silent payment descriptor, with its scan key: whoever opens the backup sees the account's payments";;
+=> "Der Silent-Payment-Deskriptor mit seinem Scan-Schlüssel: Wer die Sicherung öffnet, sieht die Zahlungen des Kontos";;
 backup-includes-tip
 => "%1 addresses handed out: %2 receive, %3 change"
-=> "%1 addresses handed out: %2 receive, %3 change";;
+=> "%1 ausgegebene Adressen: %2 Empfang, %3 Wechselgeld";;
 backup-kind-segwit => "Segwit" => "Segwit"
 backup-kind-taproot => "Taproot" => "Taproot"
-backup-malformed => "This backup is damaged: %1" => "This backup is damaged: %1"
+backup-malformed
+=> "This backup is damaged: %1"
+=> "Diese Sicherung ist beschädigt: %1";;
 backup-requires-key
 => "The account's signing key, in Keys: the backup holds no secret"
-=> "The account's signing key, in Keys: the backup holds no secret";;
+=> "Der Signierschlüssel des Kontos, unter Schlüssel: Die Sicherung enthält kein Geheimnis";;
 backup-requires-keys
 => "The signing keys %1, in Keys: the backup holds no secret"
-=> "The signing keys %1, in Keys: the backup holds no secret";;
+=> "Die Signierschlüssel %1, unter Schlüssel: Die Sicherung enthält kein Geheimnis";;
 backup-requires-scan
 => "Its coins and history are found again from the Electrum server"
-=> "Its coins and history are found again from the Electrum server";;
+=> "Seine Coins und sein Verlauf werden über den Electrum-Server wiedergefunden";;
 backup-requires-servers
 => "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings."
-=> "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings.";;
+=> "Server: Die Sicherung nennt keine, daher verwendet das wiederhergestellte Konto die zuletzt in seinem Netzwerk verwendeten. Ändern Sie sie in seinen Einstellungen.";;
 backup-requires-sp-key
 => "The account's signing key, in Keys, to spend: the backup holds the scan key, not the spending key"
-=> "The account's signing key, in Keys, to spend: the backup holds the scan key, not the spending key";;
+=> "Der Signierschlüssel des Kontos, unter Schlüssel, zum Ausgeben: Die Sicherung enthält den Scan-Schlüssel, nicht den Ausgabeschlüssel";;
 backup-requires-sp-keys
 => "The signing keys %1, in Keys, to spend: the backup holds the scan key, not the spending key"
-=> "The signing keys %1, in Keys, to spend: the backup holds the scan key, not the spending key";;
+=> "Die Signierschlüssel %1, unter Schlüssel, zum Ausgeben: Die Sicherung enthält den Scan-Schlüssel, nicht den Ausgabeschlüssel";;
 backup-requires-sp-scan
 => "Its coins and history are found again by scanning from block %1"
-=> "Its coins and history are found again by scanning from block %1";;
-backup-save-failed => "The backup is not saved: %1" => "The backup is not saved: %1"
-backup-save-title => "Save Account Backup" => "Save Account Backup"
-backup-saved => "The backup is saved to %1" => "The backup is saved to %1"
+=> "Seine Coins und sein Verlauf werden durch Scannen ab Block %1 wiedergefunden";;
+backup-save-failed
+=> "The backup is not saved: %1"
+=> "Die Sicherung ist nicht gespeichert: %1";;
+backup-save-title => "Save Account Backup" => "Kontosicherung speichern"
+backup-saved
+=> "The backup is saved to %1"
+=> "Die Sicherung ist unter %1 gespeichert";;
 backup-text-multikey
 => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup."
-=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels. It is encrypted to the policy's keys: any one of them opens it, from its signing device, its xpub or its mnemonic, and it holds no signing secret. The spending keys are never in a backup.";;
+=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes und Bezeichnungen des Kontos. Sie ist für die Schlüssel der Richtlinie verschlüsselt: Jeder davon öffnet sie, über sein Signiergerät, seinen Xpub oder seine Mnemonic, und sie enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
 backup-text-sp
 => "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup."
-=> "The backup is a BIP139 wallet backup encrypted with BIP138. It holds the account's descriptors, servers, address indexes and labels, and the account's scan key, to which it is encrypted: only that key opens it, from its key in Keys or its mnemonic, and whoever opens it sees the account's payments. The spending keys are never in a backup.";;
-backup-title => "Backup Account" => "Backup Account"
+=> "Die Sicherung ist eine mit BIP138 verschlüsselte BIP139-Wallet-Sicherung. Sie enthält die Deskriptoren, Server, Adressindizes und Bezeichnungen des Kontos sowie seinen Scan-Schlüssel, für den sie verschlüsselt ist: Nur dieser Schlüssel öffnet sie, über den Schlüssel unter Schlüssel oder dessen Mnemonic, und wer sie öffnet, sieht die Zahlungen des Kontos. Die Ausgabeschlüssel sind nie in einer Sicherung.";;
+backup-title => "Backup Account" => "Konto sichern"
 backup-warning-saved-psbts
 => "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again."
-=> "Saved PSBTs and signing sessions are not in the backup: a transaction being signed is prepared again.";;
+=> "Gespeicherte PSBTs und Signiersitzungen sind nicht in der Sicherung: Eine Transaktion, die gerade signiert wird, muss neu vorbereitet werden.";;
 balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Unbestätigt"
-btn-add-a-key => "+ Add a Key" => "NONE"
-btn-add-a-label => "Add a Label" => "NONE"
-btn-add-key => "Add Key" => "NONE"
-btn-add-payment => "+ Add Payment" => "NONE"
-btn-add-route => "Add Route" => "NONE"
-btn-add-this-route => "Add This Route" => "NONE"
-btn-all-settings => "All Settings" => "NONE"
-btn-allow-access => "Allow" => "NONE"
-btn-awaiting-payment => "Addr. awaiting payment (%1)" => "NONE"
-btn-back => "Back" => "NONE"
-btn-backup-account => "Backup Account" => "Backup Account"
-btn-backup-descriptor => "Backup Descriptor" => "Backup Descriptor"
-btn-camera-settings => "Camera Settings" => "NONE"
-btn-check => "Check" => "NONE"
-btn-choose-file => "Choose File…" => "Choose File…"
+btn-add-a-key => "+ Add a Key" => "+ Schlüssel hinzufügen"
+btn-add-a-label => "Add a Label" => "Bezeichnung hinzufügen"
+btn-add-key => "Add Key" => "Schlüssel hinzufügen"
+btn-add-payment => "+ Add Payment" => "+ Zahlung hinzufügen"
+btn-add-route => "Add Route" => "Route hinzufügen"
+btn-add-this-route => "Add This Route" => "Diese Route hinzufügen"
+btn-all-settings => "All Settings" => "Alle Einstellungen"
+btn-allow-access => "Allow" => "Erlauben"
+btn-awaiting-payment
+=> "Addr. awaiting payment (%1)"
+=> "Adr. warten auf Zahlung (%1)";;
+btn-back => "Back" => "Zurück"
+btn-backup-account => "Backup Account" => "Konto sichern"
+btn-backup-descriptor => "Backup Descriptor" => "Deskriptor sichern"
+btn-camera-settings => "Camera Settings" => "Kameraeinstellungen"
+btn-check => "Check" => "Prüfen"
+btn-choose-file => "Choose File…" => "Datei auswählen…"
 btn-close => "Close" => "Schließen"
-btn-connect-blindbit => "Connect Blindbit" => "NONE"
-btn-connect-electrum => "Connect Electrum" => "NONE"
-btn-continue => "Continue" => "NONE"
-btn-copied => "Copied" => "NONE"
-btn-copy-address => "Copy Address" => "NONE"
-btn-copy-descriptor => "Copy Descriptor" => "NONE"
-btn-copy-to-clipboard => "Copy to Clipboard" => "Copy to Clipboard"
-btn-create => "Create" => "NONE"
-btn-create-account => "+ Create Account" => "+ Create Account"
-btn-delete-wallet => "Delete wallet" => "NONE"
-btn-deny-access => "Deny" => "NONE"
-btn-disable-plugin => "Disable Plugin" => "NONE"
-btn-disconnect-blindbit => "Disconnect Blindbit" => "NONE"
-btn-disconnect-electrum => "Disconnect Electrum" => "NONE"
-btn-dismiss => "Dismiss" => "NONE"
-btn-done => "Done" => "NONE"
-btn-edit-label => "Edit label" => "NONE"
-btn-export-psbt => "Export PSBT…" => "Export PSBT…"
-btn-fetch-xpub => "Fetch Xpub" => "NONE"
-btn-fetch-xpubs-from-the-device => "Fetch Xpubs From the Device" => "NONE"
-btn-forget-access => "Forget" => "NONE"
-btn-generate-new => "Generate New" => "NONE"
-btn-get-descriptor => "Get Descriptor" => "NONE"
+btn-connect-blindbit => "Connect Blindbit" => "Blindbit verbinden"
+btn-connect-electrum => "Connect Electrum" => "Electrum verbinden"
+btn-continue => "Continue" => "Weiter"
+btn-copied => "Copied" => "Kopiert"
+btn-copy-address => "Copy Address" => "Adresse kopieren"
+btn-copy-descriptor => "Copy Descriptor" => "Deskriptor kopieren"
+btn-copy-to-clipboard => "Copy to Clipboard" => "In die Zwischenablage kopieren"
+btn-create => "Create" => "Erstellen"
+btn-create-account => "+ Create Account" => "+ Konto erstellen"
+btn-delete-wallet => "Delete wallet" => "Wallet löschen"
+btn-deny-access => "Deny" => "Ablehnen"
+btn-disable-plugin => "Disable Plugin" => "Plugin deaktivieren"
+btn-disconnect-blindbit => "Disconnect Blindbit" => "Blindbit trennen"
+btn-disconnect-electrum => "Disconnect Electrum" => "Electrum trennen"
+btn-dismiss => "Dismiss" => "Verwerfen"
+btn-done => "Done" => "Fertig"
+btn-edit-label => "Edit label" => "Bezeichnung bearbeiten"
+btn-export-psbt => "Export PSBT…" => "PSBT exportieren…"
+btn-fetch-xpub => "Fetch Xpub" => "Xpub abrufen"
+btn-fetch-xpubs-from-the-device
+=> "Fetch Xpubs From the Device"
+=> "Xpubs vom Gerät abrufen";;
+btn-forget-access => "Forget" => "Vergessen"
+btn-generate-new => "Generate New" => "Neu generieren"
+btn-get-descriptor => "Get Descriptor" => "Deskriptor abrufen"
 btn-get-segwit => "Segwit" => "Segwit"
 btn-get-silent-payment => "Silent Payment" => "Silent Payment"
 btn-get-taproot => "Taproot" => "Taproot"
-btn-get-xpub => "Get Xpub" => "Get Xpub"
-btn-hide-attempts => "Hide signing attempts" => "Hide signing attempts"
-btn-hide-words => "Hide Words" => "NONE"
-btn-import-psbt => "Import PSBT…" => "Import PSBT…"
-btn-less => "Less" => "NONE"
-btn-load-signed-psbt => "Load Signed PSBT…" => "NONE"
-btn-more => "More" => "NONE"
-btn-move-down => "Move Down" => "NONE"
-btn-move-up => "Move Up" => "NONE"
-btn-next-scan-the-answer => "Next: Scan the Answer" => "NONE"
-btn-open => "Open" => "NONE"
-btn-open-file => "Open File…" => "NONE"
-btn-open-keys-tab => "Open Keys Tab" => "NONE"
-btn-other-signer => "Other Signer" => "NONE"
-btn-paste-from-clipboard => "Paste from Clipboard" => "Paste from Clipboard"
-btn-pick-another-file => "Pick Another File…" => "NONE"
-btn-plugin-access => "Access" => "NONE"
-btn-prepare-nonces => "Prepare Nonces" => "Prepare Nonces"
-btn-qr-settings => "QR Settings" => "QR Settings"
-btn-read-backup => "Read Backup" => "Read Backup"
-btn-register => "Register" => "NONE"
-btn-register-descriptor => "Register Descriptor" => "Register Descriptor"
-btn-remove-key => "Remove Key" => "NONE"
-btn-remove-path => "Remove Path" => "NONE"
-btn-remove-payment => "Remove Payment" => "NONE"
-btn-remove-plugin => "Remove" => "Remove"
-btn-rescan => "Rescan" => "Rescan"
-btn-restore-account => "Restore Account" => "Restore Account"
-btn-retry-disable-plugin => "Retry disable" => "Retry disable"
-btn-reveal-mnemonic => "Reveal Mnemonic" => "NONE"
-btn-save => "Save" => "NONE"
-btn-save-alias => "Save Alias" => "NONE"
-btn-save-backup => "Save Backup" => "Save Backup"
-btn-save-settings => "Save Settings" => "NONE"
-btn-save-spend-path => "Save Path" => "Save Path"
-btn-save-to-file => "Save to File…" => "Save to File…"
-btn-save-unsigned-psbt => "Save Unsigned PSBT…" => "NONE"
-btn-scan-address => "Scan an Address QR Code" => "Scan an Address QR Code"
-btn-scan-again => "Scan Again" => "NONE"
-btn-seal-key => "Seal Key" => "NONE"
-btn-show-attempts => "Show signing attempts" => "Show signing attempts"
-btn-show-mnemonic => "Show Mnemonic" => "NONE"
-btn-show-words => "Show Words" => "NONE"
-btn-sign => "Sign" => "NONE"
-btn-test-ok => "✓ Test" => "NONE"
-btn-try-again => "Try Again" => "NONE"
-btn-unlock => "Unlock" => "NONE"
+btn-get-xpub => "Get Xpub" => "Xpub abrufen"
+btn-hide-attempts => "Hide signing attempts" => "Signierversuche ausblenden"
+btn-hide-words => "Hide Words" => "Wörter ausblenden"
+btn-import-psbt => "Import PSBT…" => "PSBT importieren…"
+btn-less => "Less" => "Weniger"
+btn-load-signed-psbt => "Load Signed PSBT…" => "Signierten PSBT laden…"
+btn-more => "More" => "Mehr"
+btn-move-down => "Move Down" => "Nach unten"
+btn-move-up => "Move Up" => "Nach oben"
+btn-next-scan-the-answer => "Next: Scan the Answer" => "Weiter: Antwort scannen"
+btn-open => "Open" => "Öffnen"
+btn-open-file => "Open File…" => "Datei öffnen…"
+btn-open-keys-tab => "Open Keys Tab" => "Tab Schlüssel öffnen"
+btn-other-signer => "Other Signer" => "Anderer Unterzeichner"
+btn-paste-from-clipboard
+=> "Paste from Clipboard"
+=> "Aus der Zwischenablage einfügen";;
+btn-pick-another-file => "Pick Another File…" => "Andere Datei auswählen…"
+btn-plugin-access => "Access" => "Zugriff"
+btn-prepare-nonces => "Prepare Nonces" => "Nonces vorbereiten"
+btn-qr-settings => "QR Settings" => "QR-Einstellungen"
+btn-read-backup => "Read Backup" => "Sicherung lesen"
+btn-register => "Register" => "Registrieren"
+btn-register-descriptor => "Register Descriptor" => "Deskriptor registrieren"
+btn-remove-key => "Remove Key" => "Schlüssel entfernen"
+btn-remove-path => "Remove Path" => "Pfad entfernen"
+btn-remove-payment => "Remove Payment" => "Zahlung entfernen"
+btn-remove-plugin => "Remove" => "Entfernen"
+btn-rescan => "Rescan" => "Neu scannen"
+btn-restore-account => "Restore Account" => "Konto wiederherstellen"
+btn-retry-disable-plugin => "Retry disable" => "Erneut deaktivieren"
+btn-reveal-mnemonic => "Reveal Mnemonic" => "Mnemonic aufdecken"
+btn-save => "Save" => "Speichern"
+btn-save-alias => "Save Alias" => "Alias speichern"
+btn-save-backup => "Save Backup" => "Sicherung speichern"
+btn-save-settings => "Save Settings" => "Einstellungen speichern"
+btn-save-spend-path => "Save Path" => "Pfad speichern"
+btn-save-to-file => "Save to File…" => "In Datei speichern…"
+btn-save-unsigned-psbt => "Save Unsigned PSBT…" => "Unsignierten PSBT speichern…"
+btn-scan-address => "Scan an Address QR Code" => "Adress-QR-Code scannen"
+btn-scan-again => "Scan Again" => "Erneut scannen"
+btn-seal-key => "Seal Key" => "Schlüssel versiegeln"
+btn-show-attempts => "Show signing attempts" => "Signierversuche anzeigen"
+btn-show-mnemonic => "Show Mnemonic" => "Mnemonic anzeigen"
+btn-show-words => "Show Words" => "Wörter anzeigen"
+btn-sign => "Sign" => "Signieren"
+btn-test-ok => "✓ Test" => "✓ Testen"
+btn-try-again => "Try Again" => "Erneut versuchen"
+btn-unlock => "Unlock" => "Entsperren"
 btn-unregister-from-device => "Unregister from Device" => "Vom Gerät abmelden"
 coins-date => "Date" => "Datum"
 coins-height => "Height" => "Blockhöhe"
@@ -192,36 +204,50 @@ common-testing => "Testing…" => "Wird getestet…"
 common-yes => "Yes" => "Ja"
 confirm-send-broadcasting => "Broadcasting…" => "Wird übertragen…"
 confirm-send-failed => "Broadcast Failed\n\n%1" => "Übertragung fehlgeschlagen\n\n%1"
-create-account-backend-network => "The server runs on %1, not %2." => "NONE"
-create-account-backends-section => "Backends" => "NONE"
+create-account-backend-network
+=> "The server runs on %1, not %2."
+=> "Der Server läuft auf %1, nicht auf %2.";;
+create-account-backends-section => "Backends" => "Server"
 create-account-electrum => "Electrum:" => "Electrum:"
 create-account-key-no-route
 => "Only a Hot Key route can return a descriptor."
-=> "NONE";;
-create-account-key-route => "Gets the descriptor with %1." => "NONE"
-create-account-key-section => "Key" => "NONE"
+=> "Nur eine Hot-Key-Route kann einen Deskriptor liefern.";;
+create-account-key-route
+=> "Gets the descriptor with %1."
+=> "Ruft den Deskriptor mit %1 ab.";;
+create-account-key-section => "Key" => "Schlüssel"
 create-account-name => "Account Name:" => "Kontoname:"
-create-account-name-placeholder => "e.g. savings" => "NONE"
-create-account-no-key-on-title => "No Key on %1" => "NONE"
+create-account-name-placeholder => "e.g. savings" => "z. B. Ersparnisse"
+create-account-no-key-on-title => "No Key on %1" => "Kein Schlüssel für %1"
 create-account-no-key-sub
 => "An account is created from a key. Register one in the Keys tab first."
-=> "NONE";;
-create-account-no-key-title => "No Key Registered" => "NONE"
-create-account-pick-key => "Pick a key first." => "NONE"
-create-account-reason-backends => "Test both backends first." => "NONE"
+=> "Ein Konto wird aus einem Schlüssel erstellt. Registrieren Sie zuerst einen im Tab Schlüssel.";;
+create-account-no-key-title => "No Key Registered" => "Kein Schlüssel registriert"
+create-account-pick-key
+=> "Pick a key first."
+=> "Wählen Sie zuerst einen Schlüssel.";;
+create-account-reason-backends
+=> "Test both backends first."
+=> "Testen Sie zuerst beide Server.";;
 create-account-reason-descriptor
 => "Get the silent payment descriptor of a key first."
-=> "NONE";;
+=> "Rufen Sie zuerst den Silent-Payment-Deskriptor eines Schlüssels ab.";;
 create-account-reason-descriptor-network
 => "The descriptor is for %1, not %2. Get it again."
-=> "NONE";;
-create-account-reason-exists => "An account named “%1” already exists." => "NONE"
-create-account-reason-name => "Enter an account name." => "NONE"
-create-account-reason-spaces => "The account name cannot contain spaces." => "NONE"
+=> "Der Deskriptor ist für %1, nicht für %2. Rufen Sie ihn erneut ab.";;
+create-account-reason-exists
+=> "An account named “%1” already exists."
+=> "Ein Konto mit dem Namen „%1“ existiert bereits.";;
+create-account-reason-name
+=> "Enter an account name."
+=> "Geben Sie einen Kontonamen ein.";;
+create-account-reason-spaces
+=> "The account name cannot contain spaces."
+=> "Der Kontoname darf keine Leerzeichen enthalten.";;
 create-account-title => "Create Account" => "Konto erstellen"
 create-account-xpub-invalid
 => "The key answered with an xpub no descriptor can be built from."
-=> "The key answered with an xpub no descriptor can be built from.";;
+=> "Der Schlüssel hat mit einem Xpub geantwortet, aus dem kein Deskriptor erstellt werden kann.";;
 datadir-migration-failed
 => "Could not move Silent's data"
 => "Silent-Daten konnten nicht verschoben werden";;
@@ -234,27 +260,33 @@ delete-wallet-confirmation
 delete-wallet-title => "Delete Wallet" => "Wallet löschen"
 electrum-gave-up-message
 => "The connection to %1 dropped %2 times in the last minute, so Reckless stopped reconnecting. Check the server, then connect again from the status bar or the Settings."
-=> "The connection to %1 dropped %2 times in the last minute, so Reckless stopped reconnecting. Check the server, then connect again from the status bar or the Settings.";;
-electrum-gave-up-title => "Electrum Disconnected" => "Electrum Disconnected"
-electrum-the-server => "the server" => "the server"
+=> "Die Verbindung zu %1 ist in der letzten Minute %2-mal abgebrochen, daher verbindet sich Reckless nicht mehr neu. Prüfen Sie den Server und verbinden Sie sich dann über die Statusleiste oder die Einstellungen erneut.";;
+electrum-gave-up-title => "Electrum Disconnected" => "Electrum getrennt"
+electrum-the-server => "the server" => "der Server"
 fee-default => "Default" => "Standard"
 fee-fast => "Fast" => "Schnell"
 fee-low => "Low" => "Niedrig"
 fee-manual => "Manual" => "Manuell"
 fee-medium => "Medium" => "Mittel"
 fee-smart => "Smart" => "Intelligent"
-flow-camera-contrast => "Contrast:" => "NONE"
+flow-camera-contrast => "Contrast:" => "Kontrast:"
 flow-camera-denied-body
 => "Reckless has no permission to use the camera, or another app is using it. Allow access in the system settings."
-=> "NONE";;
-flow-camera-denied-title => "Camera unavailable" => "NONE"
-flow-camera-failed-body => "Pick another source in Camera Source." => "NONE"
-flow-camera-failed-title => "The camera failed to open" => "NONE"
-flow-camera-none-body => "Connect a camera, then pick it in Camera Source." => "NONE"
-flow-camera-none-title => "No camera found" => "NONE"
-flow-camera-settings-title => "Camera Settings" => "NONE"
-flow-camera-source => "Camera Source:" => "NONE"
-flow-camera-starting => "Starting the camera…" => "NONE"
+=> "Reckless darf die Kamera nicht verwenden, oder eine andere App nutzt sie. Erlauben Sie den Zugriff in den Systemeinstellungen.";;
+flow-camera-denied-title => "Camera unavailable" => "Kamera nicht verfügbar"
+flow-camera-failed-body
+=> "Pick another source in Camera Source."
+=> "Wählen Sie unter Kameraquelle eine andere Quelle.";;
+flow-camera-failed-title
+=> "The camera failed to open"
+=> "Die Kamera konnte nicht geöffnet werden";;
+flow-camera-none-body
+=> "Connect a camera, then pick it in Camera Source."
+=> "Schließen Sie eine Kamera an und wählen Sie sie unter Kameraquelle aus.";;
+flow-camera-none-title => "No camera found" => "Keine Kamera gefunden"
+flow-camera-settings-title => "Camera Settings" => "Kameraeinstellungen"
+flow-camera-source => "Camera Source:" => "Kameraquelle:"
+flow-camera-starting => "Starting the camera…" => "Kamera wird gestartet…"
 flow-check-registration-qr-hint
 => "Scan this code with the device to check whether it holds the wallet."
 => "Scannen Sie diesen Code mit dem Gerät, um zu prüfen, ob es die Wallet kennt.";;
@@ -271,85 +303,97 @@ flow-check-registration-title => "Check Registration" => "Registrierung prüfen"
 flow-check-registration-usb-wait
 => "Checking the wallet on %1."
 => "Die Wallet wird auf %1 geprüft.";;
-flow-fetch-hot-busy => "Getting the descriptor…" => "NONE"
+flow-fetch-hot-busy => "Getting the descriptor…" => "Deskriptor wird abgerufen…"
 flow-fetch-hot-prompt
 => "Enter the password of “%1” to get its silent payment descriptor."
-=> "NONE";;
-flow-fetch-sd-title => "Descriptor from SD Card" => "NONE"
-flow-fetch-title => "Get Descriptor" => "NONE"
+=> "Geben Sie das Passwort von „%1“ ein, um den Silent-Payment-Deskriptor abzurufen.";;
+flow-fetch-sd-title => "Descriptor from SD Card" => "Deskriptor von SD-Karte"
+flow-fetch-title => "Get Descriptor" => "Deskriptor abrufen"
 flow-fetch-usb-wait
 => "Approve the silent payment descriptor export on %1."
-=> "NONE";;
-flow-fetch-xpub-hot-busy => "Getting the xpub…" => "Getting the xpub…"
+=> "Bestätigen Sie den Export des Silent-Payment-Deskriptors auf %1.";;
+flow-fetch-xpub-hot-busy => "Getting the xpub…" => "Xpub wird abgerufen…"
 flow-fetch-xpub-hot-prompt
 => "Enter the password of “%1” to get its xpub."
-=> "Enter the password of “%1” to get its xpub.";;
+=> "Geben Sie das Passwort von „%1“ ein, um den Xpub abzurufen.";;
 flow-fetch-xpub-qr-hint
 => "Scan this code with the device to request its xpub."
-=> "Scan this code with the device to request its xpub.";;
-flow-fetch-xpub-qr-title => "Show Xpub Request" => "Show Xpub Request"
+=> "Scannen Sie diesen Code mit dem Gerät, um dessen Xpub anzufordern.";;
+flow-fetch-xpub-qr-title => "Show Xpub Request" => "Xpub-Anfrage anzeigen"
 flow-fetch-xpub-scan-hint
 => "Hold the xpub code from the device in front of the camera."
-=> "Hold the xpub code from the device in front of the camera.";;
-flow-fetch-xpub-scan-title => "Scan Xpub" => "Scan Xpub"
-flow-fetch-xpub-title => "Get Xpub" => "Get Xpub"
+=> "Halten Sie den Xpub-Code des Geräts vor die Kamera.";;
+flow-fetch-xpub-scan-title => "Scan Xpub" => "Xpub scannen"
+flow-fetch-xpub-title => "Get Xpub" => "Xpub abrufen"
 flow-fetch-xpub-usb-wait
 => "Approve the xpub export on %1."
-=> "Approve the xpub export on %1.";;
-flow-hot-busy-with => "With “%1”." => "NONE"
+=> "Bestätigen Sie den Xpub-Export auf %1.";;
+flow-hot-busy-with => "With “%1”." => "Mit „%1“."
 flow-no-signer-sign
 => "No key of this account is registered on this computer. Add one in the Keys tab."
-=> "NONE";;
-flow-no-signer-title => "No Signer Available" => "NONE"
+=> "Kein Schlüssel dieses Kontos ist auf diesem Computer registriert. Fügen Sie im Tab Schlüssel einen hinzu.";;
+flow-no-signer-title => "No Signer Available" => "Kein Unterzeichner verfügbar"
 flow-no-signer-verify
 => "No key of this account can show addresses. Add a USB or QR route in the Keys tab."
-=> "NONE";;
+=> "Kein Schlüssel dieses Kontos kann Adressen anzeigen. Fügen Sie im Tab Schlüssel eine USB- oder QR-Route hinzu.";;
 flow-nonces-hot-busy
 => "Preparing the nonce session"
-=> "Preparing the nonce session";;
+=> "Nonce-Sitzung wird vorbereitet";;
 flow-nonces-hot-prompt
 => "Enter the password of “%1” to prepare a nonce session."
-=> "Enter the password of “%1” to prepare a nonce session.";;
+=> "Geben Sie das Passwort von „%1“ ein, um eine Nonce-Sitzung vorzubereiten.";;
 flow-nonces-picker-lead
 => "One session is prepared for the key, bound to no transaction."
-=> "One session is prepared for the key, bound to no transaction.";;
+=> "Für den Schlüssel wird eine Sitzung vorbereitet, die an keine Transaktion gebunden ist.";;
 flow-nonces-qr-hint
 => "Scan this code with the signing device to prepare its nonce cache session."
-=> "Scan this code with the signing device to prepare its nonce cache session.";;
-flow-nonces-qr-title => "Prepare the Nonce Cache" => "Prepare the Nonce Cache"
+=> "Scannen Sie diesen Code mit dem Signiergerät, um seine Nonce-Cache-Sitzung vorzubereiten.";;
+flow-nonces-qr-title => "Prepare the Nonce Cache" => "Nonce-Cache vorbereiten"
 flow-nonces-scan-hint
 => "The device shows its prepared answer as a code: scan it to fill the cache."
-=> "The device shows its prepared answer as a code: scan it to fill the cache.";;
-flow-nonces-scan-title => "Scan the Prepared Answer" => "Scan the Prepared Answer"
-flow-nonces-title => "Prepare Nonce Cache" => "Prepare Nonce Cache"
+=> "Das Gerät zeigt seine vorbereitete Antwort als Code: Scannen Sie ihn, um den Cache zu füllen.";;
+flow-nonces-scan-title
+=> "Scan the Prepared Answer"
+=> "Vorbereitete Antwort scannen";;
+flow-nonces-title => "Prepare Nonce Cache" => "Nonce-Cache vorbereiten"
 flow-nonces-unsupported
 => "This device does not support nonce cache preparation."
-=> "This device does not support nonce cache preparation.";;
+=> "Dieses Gerät unterstützt die Vorbereitung des Nonce-Caches nicht.";;
 flow-nonces-usb-wait
 => "Approve the nonce session on %1."
-=> "Approve the nonce session on %1.";;
-flow-other-device-other => "Not a key of this account." => "NONE"
-flow-other-device-sign => "Not needed for this transaction." => "NONE"
-flow-other-devices => "Other Connected Devices" => "NONE"
-flow-password => "Password:" => "NONE"
-flow-password-reason => "Enter the password." => "NONE"
-flow-password-wrong => "Wrong password. Try again." => "NONE"
-flow-plan-failed => "Reckless could not read this transaction." => "NONE"
+=> "Bestätigen Sie die Nonce-Sitzung auf %1.";;
+flow-other-device-other
+=> "Not a key of this account."
+=> "Kein Schlüssel dieses Kontos.";;
+flow-other-device-sign
+=> "Not needed for this transaction."
+=> "Für diese Transaktion nicht benötigt.";;
+flow-other-devices => "Other Connected Devices" => "Andere verbundene Geräte"
+flow-password => "Password:" => "Passwort:"
+flow-password-reason => "Enter the password." => "Geben Sie das Passwort ein."
+flow-password-wrong
+=> "Wrong password. Try again."
+=> "Falsches Passwort. Versuchen Sie es erneut.";;
+flow-plan-failed
+=> "Reckless could not read this transaction."
+=> "Reckless konnte diese Transaktion nicht lesen.";;
 flow-qr-contrast-hint
 => "Background brightness. Raise it if the device misreads the code."
-=> "NONE";;
+=> "Helligkeit des Hintergrunds. Erhöhen Sie sie, wenn das Gerät den Code falsch liest.";;
 flow-qr-density-hint
 => "Data per frame. Lower it for older cameras; it adds parts."
-=> "NONE";;
-flow-qr-part-pending => "Part – / –" => "NONE"
-flow-qr-rebuild-reason => "Wait for the code to rebuild." => "NONE"
-flow-qr-rebuilding => "Rebuilding the code…" => "NONE"
+=> "Daten pro Bild. Verringern Sie sie für ältere Kameras; dadurch entstehen mehr Teile.";;
+flow-qr-part-pending => "Part – / –" => "Teil – / –"
+flow-qr-rebuild-reason
+=> "Wait for the code to rebuild."
+=> "Warten Sie, bis der Code neu erstellt ist.";;
+flow-qr-rebuilding => "Rebuilding the code…" => "Code wird neu erstellt…"
 flow-qr-refused-title => "The Device Refused" => "Das Gerät hat abgelehnt"
-flow-qr-settings-title => "QR Settings" => "QR Settings"
-flow-qr-speed => "Speed" => "NONE"
+flow-qr-settings-title => "QR Settings" => "QR-Einstellungen"
+flow-qr-speed => "Speed" => "Geschwindigkeit"
 flow-qr-speed-hint
 => "Frames per second. Lower it if the device misses parts."
-=> "NONE";;
+=> "Bilder pro Sekunde. Verringern Sie sie, wenn das Gerät Teile verpasst.";;
 flow-register-qr-hint
 => "Scan this code with the device to register the wallet on it."
 => "Scannen Sie diesen Code mit dem Gerät, um die Wallet darauf zu registrieren.";;
@@ -366,68 +410,94 @@ flow-register-usb-wait
 => "Bestätigen Sie die Wallet-Registrierung auf %1.";;
 flow-scan-bare-sigs-body
 => "Reckless needs the whole signed transaction (PSBT). On the device, choose to export the signed PSBT, then scan again."
-=> "NONE";;
-flow-scan-bare-sigs-title => "The device returned signatures only" => "NONE"
-flow-scan-other-title => "Could not use this code" => "NONE"
+=> "Reckless benötigt die ganze signierte Transaktion (PSBT). Wählen Sie auf dem Gerät den Export des signierten PSBT und scannen Sie dann erneut.";;
+flow-scan-bare-sigs-title
+=> "The device returned signatures only"
+=> "Das Gerät hat nur Signaturen geliefert";;
+flow-scan-other-title
+=> "Could not use this code"
+=> "Dieser Code konnte nicht verwendet werden";;
 flow-scan-wrong-request-body
 => "Scan the code the device showed for this request. If the device still shows an older one, start again on the device."
-=> "NONE";;
-flow-scan-wrong-request-title => "This code answers a different request" => "NONE"
+=> "Scannen Sie den Code, den das Gerät für diese Anfrage gezeigt hat. Zeigt das Gerät noch einen älteren, beginnen Sie auf dem Gerät von vorn.";;
+flow-scan-wrong-request-title
+=> "This code answers a different request"
+=> "Dieser Code beantwortet eine andere Anfrage";;
 flow-sd-load-body
 => "Insert the card in the device, sign, then load the file the device wrote."
 => "Karte in das Gerät einlegen, signieren, dann die vom Gerät geschriebene Datei laden.";;
-flow-sd-load-title => "2. Sign on the device, then load the signed file" => "NONE"
+flow-sd-load-title
+=> "2. Sign on the device, then load the signed file"
+=> "2. Auf dem Gerät signieren, dann die signierte Datei laden";;
 flow-sd-read-error-body
 => "The file is not a signed transaction for this wallet. Pick the file the device wrote."
-=> "NONE";;
-flow-sd-read-error-title => "Could not read the signed file" => "NONE"
+=> "Die Datei ist keine signierte Transaktion für diese Wallet. Wählen Sie die Datei, die das Gerät geschrieben hat.";;
+flow-sd-read-error-title
+=> "Could not read the signed file"
+=> "Die signierte Datei konnte nicht gelesen werden";;
 flow-sd-round-nonces
 => "MuSig2 round 1 of 2: the device adds its nonces. It signs on a second trip, once every signer has added theirs."
 => "MuSig2-Runde 1 von 2: Das Gerät fügt seine Nonces hinzu. Es signiert in einem zweiten Durchgang, sobald alle Unterzeichner ihre hinzugefügt haben.";;
 flow-sd-round-sign
 => "MuSig2 round 2 of 2: the device signs."
 => "MuSig2-Runde 2 von 2: Das Gerät signiert.";;
-flow-sd-save-body => "Reckless saves %1. Copy it to the SD card." => "NONE"
-flow-sd-save-title => "1. Save the unsigned transaction" => "NONE"
+flow-sd-save-body
+=> "Reckless saves %1. Copy it to the SD card."
+=> "Reckless speichert %1. Kopieren Sie die Datei auf die SD-Karte.";;
+flow-sd-save-title
+=> "1. Save the unsigned transaction"
+=> "1. Unsignierte Transaktion speichern";;
 flow-sd-write-error-body
 => "The SD card is full or read-only. Check the card, then try again."
-=> "NONE";;
-flow-sd-write-error-title => "Could not save the file" => "NONE"
-flow-sign-hot-busy => "Signing the transaction…" => "NONE"
+=> "Die SD-Karte ist voll oder schreibgeschützt. Prüfen Sie die Karte und versuchen Sie es erneut.";;
+flow-sd-write-error-title
+=> "Could not save the file"
+=> "Die Datei konnte nicht gespeichert werden";;
+flow-sign-hot-busy => "Signing the transaction…" => "Transaktion wird signiert…"
 flow-sign-hot-prompt
 => "Enter the password of “%1” to sign the transaction."
-=> "NONE";;
-flow-sign-picker-lead => "Each key below must sign this transaction." => "NONE"
-flow-sign-qr-hint => "Scan this code with the signing device." => "NONE"
-flow-sign-qr-title => "Show Transaction" => "NONE"
+=> "Geben Sie das Passwort von „%1“ ein, um die Transaktion zu signieren.";;
+flow-sign-picker-lead
+=> "Each key below must sign this transaction."
+=> "Jeder der folgenden Schlüssel muss diese Transaktion signieren.";;
+flow-sign-qr-hint
+=> "Scan this code with the signing device."
+=> "Scannen Sie diesen Code mit dem Signiergerät.";;
+flow-sign-qr-title => "Show Transaction" => "Transaktion anzeigen"
 flow-sign-scan-hint
 => "Hold the signed transaction code from the device in front of the camera."
-=> "NONE";;
-flow-sign-scan-title => "Scan Signed Transaction" => "NONE"
-flow-sign-sd-title => "Sign with SD Card" => "NONE"
-flow-sign-title => "Sign Transaction" => "NONE"
-flow-sign-usb-wait => "Review the transaction on %1 and approve it." => "NONE"
-flow-signer-disconnected-sub => "Connect and unlock %1." => "NONE"
+=> "Halten Sie den Code der signierten Transaktion auf dem Gerät vor die Kamera.";;
+flow-sign-scan-title => "Scan Signed Transaction" => "Signierte Transaktion scannen"
+flow-sign-sd-title => "Sign with SD Card" => "Mit SD-Karte signieren"
+flow-sign-title => "Sign Transaction" => "Transaktion signieren"
+flow-sign-usb-wait
+=> "Review the transaction on %1 and approve it."
+=> "Prüfen Sie die Transaktion auf %1 und bestätigen Sie sie.";;
+flow-signer-disconnected-sub
+=> "Connect and unlock %1."
+=> "Verbinden und entsperren Sie %1.";;
 flow-signer-first-sub
 => "Silent payment key. It signs before the other keys."
-=> "NONE";;
+=> "Silent-Payment-Schlüssel. Er signiert vor den anderen Schlüsseln.";;
 flow-signer-no-hot-sub
 => "The mnemonic of this key is not stored on this computer."
-=> "NONE";;
+=> "Die Mnemonic dieses Schlüssels ist nicht auf diesem Computer gespeichert.";;
 flow-signer-no-route-sub
 => "None of this key’s routes can sign. Add one in the Keys tab."
-=> "NONE";;
+=> "Keine der Routen dieses Schlüssels kann signieren. Fügen Sie im Tab Schlüssel eine hinzu.";;
 flow-signer-not-needed
 => "This key does not sign this transaction."
-=> "This key does not sign this transaction.";;
-flow-signer-ready-sub => "Signs with %1." => "NONE"
-flow-signer-signed-sub => "Signature added." => "NONE"
+=> "Dieser Schlüssel signiert diese Transaktion nicht.";;
+flow-signer-ready-sub => "Signs with %1." => "Signiert mit %1."
+flow-signer-signed-sub => "Signature added." => "Signatur hinzugefügt."
 flow-signer-unregistered-sub
 => "This fingerprint is not a key on this computer. Add it in the Keys tab."
-=> "NONE";;
-flow-signer-waiting-sub => "Signs after the silent payment key." => "NONE"
-flow-the-device => "the device" => "NONE"
-flow-unknown-key => "Unknown Key" => "NONE"
+=> "Dieser Fingerabdruck gehört zu keinem Schlüssel auf diesem Computer. Fügen Sie ihn im Tab Schlüssel hinzu.";;
+flow-signer-waiting-sub
+=> "Signs after the silent payment key."
+=> "Signiert nach dem Silent-Payment-Schlüssel.";;
+flow-the-device => "the device" => "das Gerät"
+flow-unknown-key => "Unknown Key" => "Unbekannter Schlüssel"
 flow-unregister-none-kept
 => "This device keeps no wallet registrations, so there is nothing to forget on it."
 => "Dieses Gerät speichert keine Wallet-Registrierungen, es gibt also nichts zu vergessen.";;
@@ -450,58 +520,66 @@ flow-unregister-title => "Unregister from Device" => "Vom Gerät abmelden"
 flow-unregister-usb-wait
 => "Unregistering the wallet on %1."
 => "Wallet wird auf %1 abgemeldet.";;
-flow-usb-confirm-title => "Confirm on the Device" => "NONE"
+flow-usb-confirm-title => "Confirm on the Device" => "Auf dem Gerät bestätigen"
 flow-usb-disconnected-body
 => "%1 was disconnected. Reconnect and unlock it, then try again."
-=> "NONE";;
-flow-usb-disconnected-title => "Device Disconnected" => "NONE"
+=> "%1 wurde getrennt. Verbinden und entsperren Sie es erneut und versuchen Sie es dann noch einmal.";;
+flow-usb-disconnected-title => "Device Disconnected" => "Gerät getrennt"
 flow-usb-failed-body
 => "%1 stopped responding. Unplug it, plug it back in, then try again."
-=> "NONE";;
-flow-usb-failed-title => "The Device Did Not Answer" => "NONE"
-flow-usb-rejected-body => "%1 declined the request. Nothing was signed." => "NONE"
-flow-usb-rejected-title => "Rejected on the Device" => "NONE"
+=> "%1 antwortet nicht mehr. Ziehen Sie es ab, schließen Sie es wieder an und versuchen Sie es erneut.";;
+flow-usb-failed-title
+=> "The Device Did Not Answer"
+=> "Das Gerät hat nicht geantwortet";;
+flow-usb-rejected-body
+=> "%1 declined the request. Nothing was signed."
+=> "%1 hat die Anfrage abgelehnt. Es wurde nichts signiert.";;
+flow-usb-rejected-title => "Rejected on the Device" => "Auf dem Gerät abgelehnt"
 flow-verify-error-body
 => "%1 did not return an answer. The address was not checked."
-=> "NONE";;
-flow-verify-error-title => "Could Not Verify" => "NONE"
-flow-verify-hot-busy => "Checking the address…" => "NONE"
+=> "%1 hat keine Antwort geliefert. Die Adresse wurde nicht geprüft.";;
+flow-verify-error-title => "Could Not Verify" => "Prüfung nicht möglich"
+flow-verify-hot-busy => "Checking the address…" => "Adresse wird geprüft…"
 flow-verify-hot-prompt
 => "Enter the password of “%1” to check this address."
-=> "NONE";;
+=> "Geben Sie das Passwort von „%1“ ein, um diese Adresse zu prüfen.";;
 flow-verify-hot-sub
 => "A hot key has no screen to show the address on."
-=> "A hot key has no screen to show the address on.";;
+=> "Ein Hot Key hat keinen Bildschirm, um die Adresse anzuzeigen.";;
 flow-verify-key-not-needed
 => "This key is not a key of this wallet."
-=> "This key is not a key of this wallet.";;
+=> "Dieser Schlüssel ist kein Schlüssel dieser Wallet.";;
 flow-verify-matched-body
 => "%1 derived the same address. It belongs to this wallet."
-=> "NONE";;
-flow-verify-matched-title => "Address Confirmed" => "NONE"
+=> "%1 hat dieselbe Adresse abgeleitet. Sie gehört zu dieser Wallet.";;
+flow-verify-matched-title => "Address Confirmed" => "Adresse bestätigt"
 flow-verify-mismatch-body
 => "%1 did not confirm this address. Do not use it to receive coins."
-=> "NONE";;
-flow-verify-mismatch-title => "Address Does Not Match" => "NONE"
+=> "%1 hat diese Adresse nicht bestätigt. Verwenden Sie sie nicht, um Coins zu empfangen.";;
+flow-verify-mismatch-title
+=> "Address Does Not Match"
+=> "Adresse stimmt nicht überein";;
 flow-verify-no-route-sub
 => "No device of this key can show the address. Add a USB or QR route in the Keys tab."
-=> "No device of this key can show the address. Add a USB or QR route in the Keys tab.";;
-flow-verify-picker-lead => "Pick the device to check this address on." => "NONE"
+=> "Kein Gerät dieses Schlüssels kann die Adresse anzeigen. Fügen Sie im Tab Schlüssel eine USB- oder QR-Route hinzu.";;
+flow-verify-picker-lead
+=> "Pick the device to check this address on."
+=> "Wählen Sie das Gerät, auf dem diese Adresse geprüft werden soll.";;
 flow-verify-qr-hint
 => "Scan this code with the device. It derives the address and shows it."
-=> "NONE";;
-flow-verify-qr-title => "Show Address Request" => "NONE"
-flow-verify-ready-sub => "Shows the address on %1." => "Shows the address on %1."
+=> "Scannen Sie diesen Code mit dem Gerät. Es leitet die Adresse ab und zeigt sie an.";;
+flow-verify-qr-title => "Show Address Request" => "Adressanfrage anzeigen"
+flow-verify-ready-sub => "Shows the address on %1." => "Zeigt die Adresse auf %1."
 flow-verify-scan-hint
 => "Hold the answer code from the device in front of the camera."
-=> "NONE";;
-flow-verify-scan-title => "Scan the Device Answer" => "NONE"
-flow-verify-sd-title => "Verify with SD Card" => "NONE"
-flow-verify-title => "Verify Address" => "NONE"
-flow-verify-usb-title => "Check on the Device" => "NONE"
+=> "Halten Sie den Antwortcode des Geräts vor die Kamera.";;
+flow-verify-scan-title => "Scan the Device Answer" => "Antwort des Geräts scannen"
+flow-verify-sd-title => "Verify with SD Card" => "Mit SD-Karte prüfen"
+flow-verify-title => "Verify Address" => "Adresse prüfen"
+flow-verify-usb-title => "Check on the Device" => "Auf dem Gerät prüfen"
 flow-verify-usb-wait
 => "Check that %1 shows the same address as below, then confirm on the device."
-=> "NONE";;
+=> "Prüfen Sie, ob %1 dieselbe Adresse wie unten zeigt, und bestätigen Sie dann auf dem Gerät.";;
 history-amount => "Amount" => "Betrag"
 history-date => "Date" => "Datum"
 history-direction => "Direction" => "Richtung"
@@ -515,241 +593,361 @@ history-outgoing => "Outgoing" => "Ausgehend"
 history-title => "History" => "Verlauf"
 history-txid => "TxID" => "TxID"
 history-unconfirmed-no-colon => "Unconfirmed" => "Unbestätigt"
-keys-account-index-tip => "Account index (0–99)" => "NONE"
-keys-account-registration-not-needed => "Not needed" => "NONE"
-keys-accounts => "Registered Accounts" => "NONE"
-keys-accounts-empty => "No account uses this key." => "NONE"
-keys-accounts-module-musig => "MuSig2 Accounts" => "NONE"
-keys-accounts-module-sp => "SP Accounts" => "NONE"
-keys-add-backup-title => "Add a Key · Back Up the Words" => "NONE"
-keys-add-failed => "Could not register the key: %1" => "NONE"
-keys-add-file-title => "Add a Key · Import a File" => "NONE"
-keys-add-hot-title => "Add a Key · Hot Key" => "NONE"
-keys-add-mode-file => "Import a File" => "NONE"
+keys-account-index-tip => "Account index (0–99)" => "Kontoindex (0–99)"
+keys-account-registration-not-needed => "Not needed" => "Nicht benötigt"
+keys-accounts => "Registered Accounts" => "Registrierte Konten"
+keys-accounts-empty
+=> "No account uses this key."
+=> "Kein Konto verwendet diesen Schlüssel.";;
+keys-accounts-module-musig => "MuSig2 Accounts" => "MuSig2-Konten"
+keys-accounts-module-sp => "SP Accounts" => "SP-Konten"
+keys-add-backup-title
+=> "Add a Key · Back Up the Words"
+=> "Schlüssel hinzufügen · Wörter sichern";;
+keys-add-failed
+=> "Could not register the key: %1"
+=> "Der Schlüssel konnte nicht registriert werden: %1";;
+keys-add-file-title
+=> "Add a Key · Import a File"
+=> "Schlüssel hinzufügen · Datei importieren";;
+keys-add-hot-title => "Add a Key · Hot Key" => "Schlüssel hinzufügen · Hot Key"
+keys-add-mode-file => "Import a File" => "Datei importieren"
 keys-add-mode-file-sub
 => "Open a key export from a device (e.g. on an SD card) or a .json key file from Reckless."
-=> "NONE";;
-keys-add-mode-hot => "Hot Key" => "NONE"
+=> "Öffnen Sie einen Schlüsselexport eines Geräts (z. B. auf einer SD-Karte) oder eine .json-Schlüsseldatei von Reckless.";;
+keys-add-mode-hot => "Hot Key" => "Hot Key"
 keys-add-mode-hot-sub
 => "Generate or import a mnemonic, stored on this computer and sealed with a password."
-=> "NONE";;
-keys-add-mode-paste => "Paste Xpub" => "NONE"
+=> "Generieren oder importieren Sie eine Mnemonic, die auf diesem Computer gespeichert und mit einem Passwort versiegelt wird.";;
+keys-add-mode-paste => "Paste Xpub" => "Xpub einfügen"
 keys-add-mode-paste-sub
 => "Paste the key with its origin, e.g. [73c5da0a/84'/1'/0']tpubD…"
-=> "NONE";;
-keys-add-mode-qr => "Airgap over QR Code" => "NONE"
+=> "Fügen Sie den Schlüssel mit seinem Ursprung ein, z. B. [73c5da0a/84'/1'/0']tpubD…";;
+keys-add-mode-qr => "Airgap over QR Code" => "Airgap über QR-Code"
 keys-add-mode-qr-sub
 => "Show a request code to the device, then scan its answer with the camera."
-=> "NONE";;
-keys-add-password-title => "Add a Key · Choose a Password" => "NONE"
-keys-add-paste-title => "Add a Key · Paste Xpub" => "NONE"
-keys-add-qr-title => "Add a Key · QR Code" => "NONE"
-keys-add-review-title => "Add a Key · Review" => "NONE"
+=> "Zeigen Sie dem Gerät einen Anfragecode und scannen Sie dann seine Antwort mit der Kamera.";;
+keys-add-password-title
+=> "Add a Key · Choose a Password"
+=> "Schlüssel hinzufügen · Passwort wählen";;
+keys-add-paste-title
+=> "Add a Key · Paste Xpub"
+=> "Schlüssel hinzufügen · Xpub einfügen";;
+keys-add-qr-title => "Add a Key · QR Code" => "Schlüssel hinzufügen · QR-Code"
+keys-add-review-title => "Add a Key · Review" => "Schlüssel hinzufügen · Überprüfen"
 keys-add-scan-hint
 => "Hold the answer code from the device in front of the camera."
-=> "NONE";;
-keys-add-scan-title => "Add a Key · Scan the Answer" => "NONE"
-keys-add-sealing-title => "Add a Key · Sealing" => "NONE"
-keys-add-title => "Add a Key" => "NONE"
-keys-added-sub => "“%1” (%2) is stored on this computer and ready to sign." => "NONE"
-keys-added-title => "Key Added" => "NONE"
-keys-alias => "Alias:" => "NONE"
-keys-alias-empty => "Enter an alias." => "NONE"
-keys-alias-failed => "Could not rename the key: %1" => "NONE"
-keys-alias-name => "Name the key" => "NONE"
-keys-alias-taken => "Another key is already named “%1”." => "NONE"
-keys-alias-taken-reason => "Another key already has this alias." => "NONE"
+=> "Halten Sie den Antwortcode des Geräts vor die Kamera.";;
+keys-add-scan-title
+=> "Add a Key · Scan the Answer"
+=> "Schlüssel hinzufügen · Antwort scannen";;
+keys-add-sealing-title
+=> "Add a Key · Sealing"
+=> "Schlüssel hinzufügen · Versiegeln";;
+keys-add-title => "Add a Key" => "Schlüssel hinzufügen"
+keys-added-sub
+=> "“%1” (%2) is stored on this computer and ready to sign."
+=> "„%1“ (%2) ist auf diesem Computer gespeichert und bereit zum Signieren.";;
+keys-added-title => "Key Added" => "Schlüssel hinzugefügt"
+keys-alias => "Alias:" => "Alias:"
+keys-alias-empty => "Enter an alias." => "Geben Sie einen Alias ein."
+keys-alias-failed
+=> "Could not rename the key: %1"
+=> "Der Schlüssel konnte nicht umbenannt werden: %1";;
+keys-alias-name => "Name the key" => "Benennen Sie den Schlüssel"
+keys-alias-taken
+=> "Another key is already named “%1”."
+=> "Ein anderer Schlüssel heißt bereits „%1“.";;
+keys-alias-taken-reason
+=> "Another key already has this alias."
+=> "Ein anderer Schlüssel hat bereits diesen Alias.";;
 keys-backup-body
 => "Write them down in order and keep them offline. Anyone holding them holds the coins."
-=> "NONE";;
-keys-backup-reason => "Confirm that you wrote the words down." => "NONE"
-keys-backup-title => "These words are shown once" => "NONE"
-keys-backup-wrote => "I wrote the words down, in order." => "NONE"
-keys-cached-xpubs => "Cached Xpubs" => "NONE"
+=> "Schreiben Sie sie der Reihe nach auf und bewahren Sie sie offline auf. Wer sie hat, besitzt die Coins.";;
+keys-backup-reason
+=> "Confirm that you wrote the words down."
+=> "Bestätigen Sie, dass Sie die Wörter aufgeschrieben haben.";;
+keys-backup-title
+=> "These words are shown once"
+=> "Diese Wörter werden nur einmal angezeigt";;
+keys-backup-wrote
+=> "I wrote the words down, in order."
+=> "Ich habe die Wörter der Reihe nach aufgeschrieben.";;
+keys-cached-xpubs => "Cached Xpubs" => "Xpubs im Cache"
 keys-check-account-failed
 => "Could not check this account on the device: %1"
-=> "NONE";;
-keys-device-column => "Device" => "NONE"
-keys-device-not-registered => "Not registered as a key" => "NONE"
-keys-device-registered-as => "Registered as “%1”" => "NONE"
-keys-device-registering => "Registering…" => "NONE"
-keys-devices => "Devices" => "NONE"
-keys-devices-empty-title => "No Device Connected" => "NONE"
-keys-devices-seen => "Devices Seen" => "NONE"
+=> "Dieses Konto konnte nicht auf dem Gerät geprüft werden: %1";;
+keys-device-column => "Device" => "Gerät"
+keys-device-not-registered
+=> "Not registered as a key"
+=> "Nicht als Schlüssel registriert";;
+keys-device-registered-as => "Registered as “%1”" => "Registriert als „%1“"
+keys-device-registering => "Registering…" => "Wird registriert…"
+keys-devices => "Devices" => "Geräte"
+keys-devices-empty-title => "No Device Connected" => "Kein Gerät verbunden"
+keys-devices-seen => "Devices Seen" => "Gesehene Geräte"
 keys-devices-seen-empty
 => "No device with this fingerprint has been connected yet."
-=> "NONE";;
-keys-duplicate-body => "Key %1 is already registered as “%2”." => "NONE"
-keys-duplicate-reason => "This key is already registered." => "NONE"
-keys-duplicate-title => "Fingerprint already registered" => "NONE"
-keys-fetch-failed-title => "Could not fetch the xpub" => "NONE"
-keys-fetch-nonces => "Fetch nonces" => "Fetch nonces"
-keys-fetch-reason-account => "Enter an account index (0–99)." => "NONE"
-keys-fetch-reason-cached => "This xpub is already cached." => "NONE"
-keys-fetch-reason-format => "Write the path like m/84'/%1'/0'." => "NONE"
-keys-fetch-reason-path => "Enter a derivation path." => "NONE"
-keys-fetch-title => "Fetch Xpub" => "NONE"
-keys-fetch-xpub-connect => "Connect the device to fetch xpubs" => "NONE"
-keys-fetch-xpub-from => "Fetch xpubs from %1" => "NONE"
+=> "Es wurde noch kein Gerät mit diesem Fingerabdruck verbunden.";;
+keys-duplicate-body
+=> "Key %1 is already registered as “%2”."
+=> "Der Schlüssel %1 ist bereits als „%2“ registriert.";;
+keys-duplicate-reason
+=> "This key is already registered."
+=> "Dieser Schlüssel ist bereits registriert.";;
+keys-duplicate-title
+=> "Fingerprint already registered"
+=> "Fingerabdruck bereits registriert";;
+keys-fetch-failed-title
+=> "Could not fetch the xpub"
+=> "Der Xpub konnte nicht abgerufen werden";;
+keys-fetch-nonces => "Fetch nonces" => "Nonces abrufen"
+keys-fetch-reason-account
+=> "Enter an account index (0–99)."
+=> "Geben Sie einen Kontoindex ein (0–99).";;
+keys-fetch-reason-cached
+=> "This xpub is already cached."
+=> "Dieser Xpub ist bereits im Cache.";;
+keys-fetch-reason-format
+=> "Write the path like m/84'/%1'/0'."
+=> "Schreiben Sie den Pfad in der Form m/84'/%1'/0'.";;
+keys-fetch-reason-path
+=> "Enter a derivation path."
+=> "Geben Sie einen Ableitungspfad ein.";;
+keys-fetch-title => "Fetch Xpub" => "Xpub abrufen"
+keys-fetch-xpub-connect
+=> "Connect the device to fetch xpubs"
+=> "Verbinden Sie das Gerät, um Xpubs abzurufen";;
+keys-fetch-xpub-from => "Fetch xpubs from %1" => "Xpubs von %1 abrufen"
 keys-fetch-xpub-hot
 => "Derive xpubs from the hot key, with its password"
-=> "Derive xpubs from the hot key, with its password";;
-keys-fetch-xpub-qr => "Fetch xpubs over QR codes" => "Fetch xpubs over QR codes"
-keys-fetching-sub => "Confirm on %1 if it asks." => "NONE"
-keys-fetching-title => "Fetching the xpub…" => "NONE"
-keys-file-drop => "Open or drop a file here" => "NONE"
-keys-file-error-title => "Cannot import this file" => "NONE"
-keys-file-filter => "Key file (*.json)" => "NONE"
-keys-file-invalid => "This is not a valid key file." => "NONE"
+=> "Xpubs vom Hot Key ableiten, mit seinem Passwort";;
+keys-fetch-xpub-qr => "Fetch xpubs over QR codes" => "Xpubs über QR-Codes abrufen"
+keys-fetching-sub
+=> "Confirm on %1 if it asks."
+=> "Bestätigen Sie auf %1, falls gefragt.";;
+keys-fetching-title => "Fetching the xpub…" => "Xpub wird abgerufen…"
+keys-file-drop => "Open or drop a file here" => "Datei hier öffnen oder ablegen"
+keys-file-error-title
+=> "Cannot import this file"
+=> "Diese Datei kann nicht importiert werden";;
+keys-file-filter => "Key file (*.json)" => "Schlüsseldatei (*.json)"
+keys-file-invalid
+=> "This is not a valid key file."
+=> "Dies ist keine gültige Schlüsseldatei.";;
 keys-file-newer
 => "This key file was written by a newer version of Reckless. Update Reckless to import it."
-=> "NONE";;
+=> "Diese Schlüsseldatei wurde von einer neueren Version von Reckless geschrieben. Aktualisieren Sie Reckless, um sie zu importieren.";;
 keys-file-no-fingerprint
 => "This key file has no fingerprint, so the key cannot be identified."
-=> "NONE";;
+=> "Diese Schlüsseldatei hat keinen Fingerabdruck, daher kann der Schlüssel nicht identifiziert werden.";;
 keys-file-other-network
 => "This key file is for %1, not %2. Switch the network in the Keys tab to import it."
-=> "NONE";;
+=> "Diese Schlüsseldatei ist für %1, nicht für %2. Wechseln Sie im Tab Schlüssel das Netzwerk, um sie zu importieren.";;
 keys-file-read-body
 => "The file is not a key export, or the SD card was removed. Pick the export file again."
-=> "NONE";;
-keys-file-read-title => "Could not read the file" => "NONE"
+=> "Die Datei ist kein Schlüsselexport, oder die SD-Karte wurde entfernt. Wählen Sie die Exportdatei erneut aus.";;
+keys-file-read-title
+=> "Could not read the file"
+=> "Die Datei konnte nicht gelesen werden";;
 keys-file-route
 => "This key file has a route type Reckless does not know (“%1”). Remove that route from the file, or update Reckless."
-=> "NONE";;
+=> "Diese Schlüsseldatei enthält einen Routentyp, den Reckless nicht kennt („%1“). Entfernen Sie diese Route aus der Datei oder aktualisieren Sie Reckless.";;
 keys-flow-busy
 => "Another keys request is open. Finish or close it, then try again."
 => "Eine andere Schlüsselanfrage ist offen. Beenden oder schließen Sie sie und versuchen Sie es dann erneut.";;
-keys-generate-failed-title => "Could Not Generate the Words" => "NONE"
-keys-hot-generate-12 => "Generate 12 Words" => "NONE"
-keys-hot-generate-12-sub => "A new mnemonic. Enough for most uses." => "NONE"
-keys-hot-generate-24 => "Generate 24 Words" => "NONE"
-keys-hot-generate-24-sub => "A new, longer mnemonic." => "NONE"
-keys-hot-import-sub => "Type an existing mnemonic." => "NONE"
-keys-hot-import-words => "Import Words" => "NONE"
-keys-keys => "Keys" => "NONE"
-keys-keys-empty-title => "No Key on %1" => "NONE"
-keys-module-column => "Module" => "NONE"
-keys-module-not-ready => "The keys module is not ready." => "NONE"
-keys-network => "Network:" => "NONE"
-keys-no-raw-requests => "This signer takes no raw requests." => "NONE"
-keys-no-usable-route => "This key has no usable signing route." => "NONE"
-keys-nonces => "Musig sessions cache" => "Musig sessions cache"
-keys-nonces-available => "%1 available" => "%1 available"
+keys-generate-failed-title
+=> "Could Not Generate the Words"
+=> "Die Wörter konnten nicht generiert werden";;
+keys-hot-generate-12 => "Generate 12 Words" => "12 Wörter generieren"
+keys-hot-generate-12-sub
+=> "A new mnemonic. Enough for most uses."
+=> "Eine neue Mnemonic. Für die meisten Zwecke ausreichend.";;
+keys-hot-generate-24 => "Generate 24 Words" => "24 Wörter generieren"
+keys-hot-generate-24-sub
+=> "A new, longer mnemonic."
+=> "Eine neue, längere Mnemonic.";;
+keys-hot-import-sub
+=> "Type an existing mnemonic."
+=> "Geben Sie eine vorhandene Mnemonic ein.";;
+keys-hot-import-words => "Import Words" => "Wörter importieren"
+keys-keys => "Keys" => "Schlüssel"
+keys-keys-empty-title => "No Key on %1" => "Kein Schlüssel für %1"
+keys-module-column => "Module" => "Modul"
+keys-module-not-ready
+=> "The keys module is not ready."
+=> "Das Schlüsselmodul ist nicht bereit.";;
+keys-network => "Network:" => "Netzwerk:"
+keys-no-raw-requests
+=> "This signer takes no raw requests."
+=> "Dieser Unterzeichner nimmt keine Rohanfragen an.";;
+keys-no-usable-route
+=> "This key has no usable signing route."
+=> "Dieser Schlüssel hat keine nutzbare Signierroute.";;
+keys-nonces => "Musig sessions cache" => "MuSig-Sitzungscache"
+keys-nonces-available => "%1 available" => "%1 verfügbar"
 keys-nonces-connect
 => "Connect Ledger to fetch nonce sessions."
-=> "Connect Ledger to fetch nonce sessions.";;
-keys-nonces-fetching => "Fetching nonce sessions" => "Fetching nonce sessions"
-keys-nonces-quantity => "Sessions to fetch" => "Sessions to fetch"
+=> "Verbinden Sie den Ledger, um Nonce-Sitzungen abzurufen.";;
+keys-nonces-fetching
+=> "Fetching nonce sessions"
+=> "Nonce-Sitzungen werden abgerufen";;
+keys-nonces-quantity => "Sessions to fetch" => "Abzurufende Sitzungen"
 keys-nonces-wait
 => "Keep Ledger connected until fetching finishes."
-=> "Keep Ledger connected until fetching finishes.";;
-keys-password-choose => "Choose a password." => "NONE"
-keys-password-confirm-field => "Confirm:" => "NONE"
-keys-password-field => "Password:" => "NONE"
+=> "Lassen Sie den Ledger verbunden, bis der Abruf beendet ist.";;
+keys-password-choose => "Choose a password." => "Wählen Sie ein Passwort."
+keys-password-confirm-field => "Confirm:" => "Bestätigen:"
+keys-password-field => "Password:" => "Passwort:"
 keys-password-lead
 => "The password seals the mnemonic on this computer. Reckless asks for it each time the key signs."
-=> "NONE";;
-keys-password-must-match => "The two passwords must match." => "NONE"
-keys-password-no-match => "The passwords do not match." => "NONE"
-keys-password-short => "Use at least 8 characters." => "NONE"
+=> "Das Passwort versiegelt die Mnemonic auf diesem Computer. Reckless fragt bei jeder Signatur mit diesem Schlüssel danach.";;
+keys-password-must-match
+=> "The two passwords must match."
+=> "Die beiden Passwörter müssen übereinstimmen.";;
+keys-password-no-match
+=> "The passwords do not match."
+=> "Die Passwörter stimmen nicht überein.";;
+keys-password-short
+=> "Use at least 8 characters."
+=> "Verwenden Sie mindestens 8 Zeichen.";;
 keys-paste-invalid
 => "Paste the key with its origin, e.g. [73c5da0a/84'/1'/0']tpubD…"
-=> "NONE";;
-keys-paste-placeholder => "[73c5da0a/84'/1'/0']%1…" => "NONE"
-keys-path => "Path:" => "NONE"
-keys-path-type => "Path Type:" => "NONE"
-keys-pick-file => "Pick a key file" => "NONE"
-keys-purpose-48 => "BIP48 · Multisig (48')" => "NONE"
-keys-purpose-49 => "BIP49 · Nested SegWit (49')" => "NONE"
-keys-purpose-84 => "BIP84 · Native SegWit (84')" => "NONE"
-keys-purpose-86 => "BIP86 · Taproot (86')" => "NONE"
-keys-purpose-87 => "BIP87 · Multisig (87')" => "NONE"
-keys-purpose-custom => "Custom Path" => "NONE"
-keys-qr-contrast => "Contrast" => "NONE"
-keys-qr-density => "Density" => "NONE"
-keys-qr-failed-title => "Could Not Build the Request" => "NONE"
-keys-qr-frame-failed => "Could not render this frame: %1" => "NONE"
-keys-qr-part => "Part %1 / %2" => "NONE"
-keys-qr-wrong-kind => "That response does not carry an xpub." => "NONE"
+=> "Fügen Sie den Schlüssel mit seinem Ursprung ein, z. B. [73c5da0a/84'/1'/0']tpubD…";;
+keys-paste-placeholder => "[73c5da0a/84'/1'/0']%1…" => "[73c5da0a/84'/1'/0']%1…"
+keys-path => "Path:" => "Pfad:"
+keys-path-type => "Path Type:" => "Pfadtyp:"
+keys-pick-file => "Pick a key file" => "Schlüsseldatei auswählen"
+keys-purpose-48 => "BIP48 · Multisig (48')" => "BIP48 · Multisig (48')"
+keys-purpose-49
+=> "BIP49 · Nested SegWit (49')"
+=> "BIP49 · Verschachteltes SegWit (49')";;
+keys-purpose-84 => "BIP84 · Native SegWit (84')" => "BIP84 · Natives SegWit (84')"
+keys-purpose-86 => "BIP86 · Taproot (86')" => "BIP86 · Taproot (86')"
+keys-purpose-87 => "BIP87 · Multisig (87')" => "BIP87 · Multisig (87')"
+keys-purpose-custom => "Custom Path" => "Eigener Pfad"
+keys-qr-contrast => "Contrast" => "Kontrast"
+keys-qr-density => "Density" => "Dichte"
+keys-qr-failed-title
+=> "Could Not Build the Request"
+=> "Die Anfrage konnte nicht erstellt werden";;
+keys-qr-frame-failed
+=> "Could not render this frame: %1"
+=> "Dieses Bild konnte nicht dargestellt werden: %1";;
+keys-qr-part => "Part %1 / %2" => "Teil %1 / %2"
+keys-qr-wrong-kind
+=> "That response does not carry an xpub."
+=> "Diese Antwort enthält keinen Xpub.";;
 keys-register-account-connect
 => "Connect the device to check or register this account."
-=> "NONE";;
+=> "Verbinden Sie das Gerät, um dieses Konto zu prüfen oder zu registrieren.";;
 keys-register-account-disconnected
 => "%1 was disconnected. Reconnect and unlock it, then try again."
-=> "%1 was disconnected. Reconnect and unlock it, then try again.";;
+=> "%1 wurde getrennt. Verbinden und entsperren Sie es erneut und versuchen Sie es dann noch einmal.";;
 keys-register-account-failed
 => "Could not register this account on the device: %1"
-=> "NONE";;
+=> "Dieses Konto konnte nicht auf dem Gerät registriert werden: %1";;
 keys-register-account-no-answer
 => "%1 could not register the account. Unplug it, plug it back in, then try again."
-=> "%1 could not register the account. Unplug it, plug it back in, then try again.";;
-keys-register-account-on => "Register on %1" => "NONE"
+=> "%1 konnte das Konto nicht registrieren. Ziehen Sie es ab, schließen Sie es wieder an und versuchen Sie es erneut.";;
+keys-register-account-on => "Register on %1" => "Auf %1 registrieren"
 keys-register-account-refused
 => "The device did not register this account."
-=> "NONE";;
+=> "Das Gerät hat dieses Konto nicht registriert.";;
 keys-register-account-rejected
 => "%1 declined the account. Nothing was registered."
-=> "%1 declined the account. Nothing was registered.";;
-keys-register-alias => "Alias" => "NONE"
-keys-register-alias-placeholder => "Optional. Leave empty to name it “%1”." => "NONE"
-keys-register-disconnected => "The device was disconnected." => "NONE"
-keys-register-failed-title => "Could not register %1" => "NONE"
+=> "%1 hat das Konto abgelehnt. Es wurde nichts registriert.";;
+keys-register-alias => "Alias" => "Alias"
+keys-register-alias-placeholder
+=> "Optional. Leave empty to name it “%1”."
+=> "Optional. Leer lassen für den Namen „%1“.";;
+keys-register-disconnected
+=> "The device was disconnected."
+=> "Das Gerät wurde getrennt.";;
+keys-register-failed-title
+=> "Could not register %1"
+=> "%1 konnte nicht registriert werden";;
 keys-register-proof-not-stored
 => "The device registered the wallet, but its proof of registration could not be saved."
 => "Das Gerät hat die Wallet registriert, aber sein Registrierungsnachweis konnte nicht gespeichert werden.";;
 keys-register-refused
 => "The device did not register the wallet."
 => "Das Gerät hat die Wallet nicht registriert.";;
-keys-register-title => "Register as Key" => "NONE"
-keys-remove-accounts-body => "%1 will no longer be able to sign." => "NONE"
-keys-remove-accounts-many => "%1 accounts use this key" => "NONE"
-keys-remove-accounts-one => "1 account uses this key" => "NONE"
-keys-remove-failed => "Could not remove the key: %1" => "NONE"
+keys-register-title => "Register as Key" => "Als Schlüssel registrieren"
+keys-remove-accounts-body
+=> "%1 will no longer be able to sign."
+=> "%1 kann dann nicht mehr signieren.";;
+keys-remove-accounts-many
+=> "%1 accounts use this key"
+=> "%1 Konten verwenden diesen Schlüssel";;
+keys-remove-accounts-one
+=> "1 account uses this key"
+=> "1 Konto verwendet diesen Schlüssel";;
+keys-remove-failed
+=> "Could not remove the key: %1"
+=> "Der Schlüssel konnte nicht entfernt werden: %1";;
 keys-remove-hot
 => "The sealed mnemonic is deleted with the key. Without a backup of the words, it cannot be recovered."
-=> "NONE";;
-keys-remove-question => "Remove “%1” (%2) from this computer?" => "NONE"
-keys-remove-route => "Remove Route" => "NONE"
-keys-remove-title => "Remove Key" => "NONE"
-keys-remove-xpub => "Remove Xpub" => "Remove Xpub"
-keys-reveal-busy => "Opening the key…" => "Opening the key…"
-keys-reveal-failed => "Could not open the key: %1" => "NONE"
-keys-reveal-title => "Reveal Mnemonic" => "NONE"
+=> "Die versiegelte Mnemonic wird mit dem Schlüssel gelöscht. Ohne Sicherung der Wörter kann sie nicht wiederhergestellt werden.";;
+keys-remove-question
+=> "Remove “%1” (%2) from this computer?"
+=> "„%1“ (%2) von diesem Computer entfernen?";;
+keys-remove-route => "Remove Route" => "Route entfernen"
+keys-remove-title => "Remove Key" => "Schlüssel entfernen"
+keys-remove-xpub => "Remove Xpub" => "Xpub entfernen"
+keys-reveal-busy => "Opening the key…" => "Schlüssel wird geöffnet…"
+keys-reveal-failed
+=> "Could not open the key: %1"
+=> "Der Schlüssel konnte nicht geöffnet werden: %1";;
+keys-reveal-title => "Reveal Mnemonic" => "Mnemonic aufdecken"
 keys-reveal-warning
 => "Make sure no one can see the screen. Reckless never asks for these words."
-=> "NONE";;
-keys-reveal-warning-title => "Anyone with these words holds the coins" => "NONE"
-keys-route-failed => "Could not change the routes: %1" => "NONE"
-keys-route-hot => "Hot Key" => "NONE"
-keys-route-last => "A key needs at least one route" => "NONE"
-keys-route-primary-suffix => "%1 (primary)" => "NONE"
-keys-route-qr => "QR Code" => "NONE"
-keys-route-sd => "SD Card" => "NONE"
-keys-route-unavailable => "This signing route is not available yet." => "NONE"
+=> "Achten Sie darauf, dass niemand den Bildschirm sieht. Reckless fragt nie nach diesen Wörtern.";;
+keys-reveal-warning-title
+=> "Anyone with these words holds the coins"
+=> "Wer diese Wörter hat, besitzt die Coins";;
+keys-route-failed
+=> "Could not change the routes: %1"
+=> "Die Routen konnten nicht geändert werden: %1";;
+keys-route-hot => "Hot Key" => "Hot Key"
+keys-route-last
+=> "A key needs at least one route"
+=> "Ein Schlüssel braucht mindestens eine Route";;
+keys-route-primary-suffix => "%1 (primary)" => "%1 (primär)"
+keys-route-qr => "QR Code" => "QR-Code"
+keys-route-sd => "SD Card" => "SD-Karte"
+keys-route-unavailable
+=> "This signing route is not available yet."
+=> "Diese Signierroute ist noch nicht verfügbar.";;
 keys-route-unsupported
 => "This signing route is not supported for this request."
-=> "NONE";;
-keys-route-usb => "USB" => "NONE"
-keys-routes => "Routes" => "NONE"
-keys-script-p2sh-p2wsh => "1' · P2SH-P2WSH" => "NONE"
-keys-script-p2tr => "3' · P2TR" => "NONE"
-keys-script-p2wsh => "2' · P2WSH" => "NONE"
-keys-sd-filter => "Partially signed transaction (*.psbt)" => "NONE"
-keys-sd-load-title => "Load the signed transaction" => "NONE"
-keys-sd-save-title => "Save the unsigned transaction" => "NONE"
-keys-seal-failed-title => "Could Not Seal the Key" => "NONE"
+=> "Diese Signierroute wird für diese Anfrage nicht unterstützt.";;
+keys-route-usb => "USB" => "USB"
+keys-routes => "Routes" => "Routen"
+keys-script-p2sh-p2wsh => "1' · P2SH-P2WSH" => "1' · P2SH-P2WSH"
+keys-script-p2tr => "3' · P2TR" => "3' · P2TR"
+keys-script-p2wsh => "2' · P2WSH" => "2' · P2WSH"
+keys-sd-filter
+=> "Partially signed transaction (*.psbt)"
+=> "Teilweise signierte Transaktion (*.psbt)";;
+keys-sd-load-title => "Load the signed transaction" => "Signierte Transaktion laden"
+keys-sd-save-title
+=> "Save the unsigned transaction"
+=> "Unsignierte Transaktion speichern";;
+keys-seal-failed-title
+=> "Could Not Seal the Key"
+=> "Der Schlüssel konnte nicht versiegelt werden";;
 keys-sealing-sub
 => "Encrypting the mnemonic with the password. This takes a few seconds."
-=> "NONE";;
-keys-sealing-title => "Sealing the key…" => "NONE"
-keys-set-nonces => "Set" => "Set"
+=> "Die Mnemonic wird mit dem Passwort verschlüsselt. Das dauert einige Sekunden.";;
+keys-sealing-title => "Sealing the key…" => "Schlüssel wird versiegelt…"
+keys-set-nonces => "Set" => "Festlegen"
 keys-sp-descriptor-no-origin
 => "That descriptor carries no key origin and cannot be used."
-=> "NONE";;
+=> "Dieser Deskriptor enthält keinen Schlüsselursprung und kann nicht verwendet werden.";;
 keys-sp-descriptor-unavailable
 => "This key cannot return a silent payment descriptor."
-=> "NONE";;
+=> "Dieser Schlüssel kann keinen Silent-Payment-Deskriptor liefern.";;
 keys-unregister-account-tip
 => "Ask the device to forget this wallet, in the QR window"
 => "Das Gerät bitten, diese Wallet zu vergessen, im QR-Fenster";;
@@ -761,455 +959,531 @@ keys-unregister-unknown-wallet
 => "Diese Wallet ist für diesen Schlüssel nicht erfasst.";;
 keys-words-checksum
 => "These words are not a valid mnemonic. Check each word and their order."
-=> "NONE";;
-keys-words-count => "%1 Words" => "NONE"
-keys-words-missing-many => "%1 words missing." => "NONE"
-keys-words-missing-one => "1 word missing." => "NONE"
-keys-words-unknown-many => "%1 words are not in the word list." => "NONE"
-keys-words-unknown-one => "1 word is not in the word list." => "NONE"
-keys-xpub => "Xpub:" => "NONE"
-keys-xpub-not-cached => "No cached xpub for this derivation path." => "NONE"
+=> "Diese Wörter sind keine gültige Mnemonic. Prüfen Sie jedes Wort und die Reihenfolge.";;
+keys-words-count => "%1 Words" => "%1 Wörter"
+keys-words-missing-many => "%1 words missing." => "%1 Wörter fehlen."
+keys-words-missing-one => "1 word missing." => "1 Wort fehlt."
+keys-words-unknown-many
+=> "%1 words are not in the word list."
+=> "%1 Wörter stehen nicht in der Wortliste.";;
+keys-words-unknown-one
+=> "1 word is not in the word list."
+=> "1 Wort steht nicht in der Wortliste.";;
+keys-xpub => "Xpub:" => "Xpub:"
+keys-xpub-not-cached
+=> "No cached xpub for this derivation path."
+=> "Kein Xpub für diesen Ableitungspfad im Cache.";;
 keys-xpub-other-key
 => "The device answered with the xpub of another key."
-=> "The device answered with the xpub of another key.";;
+=> "Das Gerät hat mit dem Xpub eines anderen Schlüssels geantwortet.";;
 keys-xpub-rejected
 => "%1 declined to share the xpub."
-=> "%1 declined to share the xpub.";;
+=> "%1 hat die Freigabe des Xpub abgelehnt.";;
 keys-xpub-unavailable
 => "This key has no connected device, QR code or hot key route to get an xpub from."
-=> "This key has no connected device, QR code or hot key route to get an xpub from.";;
-keys-xpub-used => "An account uses this xpub" => "An account uses this xpub"
-keys-xpubs-empty => "No xpub cached yet." => "NONE"
+=> "Dieser Schlüssel hat kein verbundenes Gerät, keine QR-Code- und keine Hot-Key-Route, um einen Xpub zu erhalten.";;
+keys-xpub-used => "An account uses this xpub" => "Ein Konto verwendet diesen Xpub"
+keys-xpubs-empty => "No xpub cached yet." => "Noch kein Xpub im Cache."
 keys-xpubs-empty-offline
 => "No xpub cached. Connect the device to fetch them."
-=> "NONE";;
+=> "Kein Xpub im Cache. Verbinden Sie das Gerät, um sie abzurufen.";;
 language-name => "English" => "Deutsch"
 launcher-account-closing-message
 => "%1 is still closing. Open it again once it has closed."
-=> "NONE";;
-launcher-account-closing-title => "Account Closing" => "NONE"
-main-keys-tab => "Keys" => "NONE"
+=> "%1 wird noch geschlossen. Öffnen Sie es erneut, sobald es geschlossen ist.";;
+launcher-account-closing-title => "Account Closing" => "Konto wird geschlossen"
+main-keys-tab => "Keys" => "Schlüssel"
 main-menu-tab => "+" => "+"
-main-settings-tab => "Settings" => "NONE"
+main-settings-tab => "Settings" => "Einstellungen"
 main-window-title => "Reckless" => "Reckless"
-musig-account-restore => "Restore Multikey Wallet" => "Restore Multikey Wallet"
-musig-account-type => "Multikey Wallet" => "NONE"
+musig-account-restore
+=> "Restore Multikey Wallet"
+=> "Multikey-Wallet wiederherstellen";;
+musig-account-type => "Multikey Wallet" => "Multikey-Wallet"
 musig-backend-busy
 => "The blockchain backend cannot change while the account signs, broadcasts or changes its server."
-=> "The blockchain backend cannot change while the account signs, broadcasts or changes its server.";;
-musig-backend-electrum => "Electrum (built-in)" => "Electrum (built-in)"
+=> "Das Blockchain-Backend kann nicht gewechselt werden, während das Konto signiert, überträgt oder seinen Server wechselt.";;
+musig-backend-electrum => "Electrum (built-in)" => "Electrum (integriert)"
 musig-backend-missing
 => "The blockchain backend %1 is not installed. Install it, or choose another backend."
-=> "The blockchain backend %1 is not installed. Install it, or choose another backend.";;
+=> "Das Blockchain-Backend %1 ist nicht installiert. Installieren Sie es oder wählen Sie ein anderes.";;
 musig-backend-no-electrum
 => "The account syncs from its blockchain backend plugin: it opens no Electrum connection."
-=> "The account syncs from its blockchain backend plugin: it opens no Electrum connection.";;
+=> "Das Konto synchronisiert über sein Blockchain-Backend-Plugin: Es öffnet keine Electrum-Verbindung.";;
 musig-backend-save-failed
 => "Could not save the blockchain backend"
-=> "Could not save the blockchain backend";;
-musig-count-block => "1 block" => "1 block"
-musig-count-blocks => "%1 blocks" => "%1 blocks"
-musig-count-day => "1 day" => "1 day"
-musig-count-days => "%1 days" => "%1 days"
-musig-count-month => "1 month" => "1 month"
-musig-count-months => "%1 months" => "%1 months"
-musig-count-week => "1 week" => "1 week"
-musig-count-weeks => "%1 weeks" => "%1 weeks"
-musig-create-add-path => "Add a Spend Path" => "NONE"
-musig-create-blocks-placeholder => "blocks" => "NONE"
-musig-create-fetch-key => "%1 (%2)" => "NONE"
+=> "Das Blockchain-Backend konnte nicht gespeichert werden";;
+musig-count-block => "1 block" => "1 Block"
+musig-count-blocks => "%1 blocks" => "%1 Blöcke"
+musig-count-day => "1 day" => "1 Tag"
+musig-count-days => "%1 days" => "%1 Tage"
+musig-count-month => "1 month" => "1 Monat"
+musig-count-months => "%1 months" => "%1 Monate"
+musig-count-week => "1 week" => "1 Woche"
+musig-count-weeks => "%1 weeks" => "%1 Wochen"
+musig-create-add-path => "Add a Spend Path" => "Ausgabepfad hinzufügen"
+musig-create-blocks-placeholder => "blocks" => "Blöcke"
+musig-create-fetch-key => "%1 (%2)" => "%1 (%2)"
 musig-create-fetch-lead
 => "These keys still have to give their account xpub, one window per key."
-=> "NONE";;
-musig-create-fetch-status => "%1 of %2 account xpubs fetched" => "NONE"
-musig-create-height-placeholder => "block height" => "NONE"
-musig-create-key-path => "The first path spends as one key, with no script" => "NONE"
-musig-create-keys => "Keys" => "NONE"
-musig-create-leaves => "%1 of %2 tap leaves" => "NONE"
-musig-create-path-error => "Spend Path %1: %2" => "NONE"
-musig-create-path-title => "Spend Path %1" => "NONE"
-musig-create-path-words => "Spend Path %1: %2" => "NONE"
+=> "Diese Schlüssel müssen noch ihren Konto-Xpub liefern, ein Fenster pro Schlüssel.";;
+musig-create-fetch-status
+=> "%1 of %2 account xpubs fetched"
+=> "%1 von %2 Konto-Xpubs abgerufen";;
+musig-create-height-placeholder => "block height" => "Blockhöhe"
+musig-create-key-path
+=> "The first path spends as one key, with no script"
+=> "Der erste Pfad gibt wie ein einzelner Schlüssel aus, ohne Skript";;
+musig-create-keys => "Keys" => "Schlüssel"
+musig-create-leaves => "%1 of %2 tap leaves" => "%1 von %2 Tap-Blättern"
+musig-create-path-error => "Spend Path %1: %2" => "Ausgabepfad %1: %2"
+musig-create-path-title => "Spend Path %1" => "Ausgabepfad %1"
+musig-create-path-words => "Spend Path %1: %2" => "Ausgabepfad %1: %2"
 musig-create-pick-keys
 => "Pick the keys of each path."
-=> "Pick the keys of each path.";;
-musig-create-preview => "Policy" => "NONE"
-musig-create-reason-electrum => "Test the Electrum server first." => "NONE"
-musig-create-reason-keys => "Register a key in the Keys tab first." => "NONE"
-musig-create-reason-policy => "Fix the policy first." => "NONE"
-musig-create-reason-verify => "Check the address on a device first." => "NONE"
-musig-create-registering => "Registering with %1" => "NONE"
-musig-create-shape => "Signers:" => "NONE"
-musig-create-signs-every-spend => "Signs every spend" => "NONE"
+=> "Wählen Sie die Schlüssel jedes Pfads.";;
+musig-create-preview => "Policy" => "Richtlinie"
+musig-create-reason-electrum
+=> "Test the Electrum server first."
+=> "Testen Sie zuerst den Electrum-Server.";;
+musig-create-reason-keys
+=> "Register a key in the Keys tab first."
+=> "Registrieren Sie zuerst einen Schlüssel im Tab Schlüssel.";;
+musig-create-reason-policy
+=> "Fix the policy first."
+=> "Korrigieren Sie zuerst die Richtlinie.";;
+musig-create-reason-verify
+=> "Check the address on a device first."
+=> "Prüfen Sie die Adresse zuerst auf einem Gerät.";;
+musig-create-registering => "Registering with %1" => "Registrierung mit %1"
+musig-create-shape => "Signers:" => "Unterzeichner:"
+musig-create-signs-every-spend => "Signs every spend" => "Signiert jede Ausgabe"
 musig-create-skip-verify
 => "No key of this wallet is on a device with a screen (USB or QR): none can show this address. Create the wallet only if you trust this computer."
-=> "NONE";;
-musig-create-skip-verify-title => "The address is not checked" => "NONE"
-musig-create-threshold => "%1 of %2" => "NONE"
-musig-create-timelock => "Timelock:" => "NONE"
-musig-create-title => "Create Multikey Account" => "NONE"
+=> "Kein Schlüssel dieser Wallet befindet sich auf einem Gerät mit Bildschirm (USB oder QR): Keiner kann diese Adresse anzeigen. Erstellen Sie die Wallet nur, wenn Sie diesem Computer vertrauen.";;
+musig-create-skip-verify-title
+=> "The address is not checked"
+=> "Die Adresse ist nicht geprüft";;
+musig-create-threshold => "%1 of %2" => "%1 von %2"
+musig-create-timelock => "Timelock:" => "Zeitsperre:"
+musig-create-title => "Create Multikey Account" => "Multikey-Konto erstellen"
 musig-create-too-many-leaves
 => "This policy needs %1 tap leaves, at most %2 are allowed: lower a threshold or split the keys over more paths"
-=> "NONE";;
+=> "Diese Richtlinie braucht %1 Tap-Blätter, höchstens %2 sind erlaubt: Senken Sie einen Schwellenwert oder verteilen Sie die Schlüssel auf mehr Pfade";;
 musig-create-verify-lead
 => "Optionally, check this address on your signing devices: click a signer."
-=> "NONE";;
+=> "Prüfen Sie diese Adresse bei Bedarf auf Ihren Signiergeräten: Klicken Sie auf einen Unterzeichner.";;
 musig-create-verify-lead-unchecked
 => "This is the first receive address of the wallet."
-=> "NONE";;
-musig-create-verify-match => "The device shows the same address." => "NONE"
-musig-creator-unknown-instance => "Unknown MuSig2 creator entry: %1" => "NONE"
+=> "Dies ist die erste Empfangsadresse der Wallet.";;
+musig-create-verify-match
+=> "The device shows the same address."
+=> "Das Gerät zeigt dieselbe Adresse.";;
+musig-creator-unknown-instance
+=> "Unknown MuSig2 creator entry: %1"
+=> "Unbekannter MuSig2-Erstellungseintrag: %1";;
 musig-electrum-lead
 => "An Electrum server is needed to fetch the on-chain history."
-=> "An Electrum server is needed to fetch the on-chain history.";;
+=> "Ein Electrum-Server wird benötigt, um den On-Chain-Verlauf abzurufen.";;
 musig-electrum-own
 => "A server run by someone else sees every address and transaction of this account."
-=> "A server run by someone else sees every address and transaction of this account.";;
+=> "Ein von jemand anderem betriebener Server sieht jede Adresse und jede Transaktion dieses Kontos.";;
 musig-electrum-own-title
 => "Use your own Electrum server"
-=> "Use your own Electrum server";;
+=> "Verwenden Sie Ihren eigenen Electrum-Server";;
 musig-electrum-ssl => "SSL:" => "SSL:"
-musig-electrum-verify-certificate => "Verify Certificate:" => "Verify Certificate:"
+musig-electrum-verify-certificate => "Verify Certificate:" => "Zertifikat prüfen:"
 musig-electrum-verify-tip
 => "Turn off for a server with a self-signed certificate."
-=> "Turn off for a server with a self-signed certificate.";;
-musig-instance-not-found => "MuSig2 instance not found: %1" => "NONE"
-musig-key-type-cosigner => "Cosigner" => "NONE"
-musig-key-type-external => "External" => "NONE"
-musig-key-type-internal => "Internal" => "NONE"
-musig-key-type-safety-net => "Safety Net" => "NONE"
-musig-key-type-unknown => "Unknown" => "NONE"
-musig-lock-hint-height => "block %1" => "block %1"
+=> "Ausschalten für einen Server mit selbstsigniertem Zertifikat.";;
+musig-instance-not-found
+=> "MuSig2 instance not found: %1"
+=> "MuSig2-Instanz nicht gefunden: %1";;
+musig-key-type-cosigner => "Cosigner" => "Mitunterzeichner"
+musig-key-type-external => "External" => "Extern"
+musig-key-type-internal => "Internal" => "Intern"
+musig-key-type-safety-net => "Safety Net" => "Sicherheitsnetz"
+musig-key-type-unknown => "Unknown" => "Unbekannt"
+musig-lock-hint-height => "block %1" => "Block %1"
 musig-lock-line-absolute => "From block %1" => "Ab Block %1"
-musig-lock-line-date => "From %1" => "From %1"
+musig-lock-line-date => "From %1" => "Ab %1"
 musig-lock-line-relative
 => "%1 after a coin is received"
-=> "%1 after a coin is received";;
-musig-lock-line-renewable => "From block %1, renewable" => "From block %1, renewable"
-musig-lock-line-unset => "Once the timelock is set" => "Once the timelock is set"
-musig-lock-reason-count => "Enter the timelock." => "Enter the timelock."
-musig-lock-reason-date => "Pick the date." => "Pick the date."
+=> "%1 nach dem Empfang eines Coins";;
+musig-lock-line-renewable => "From block %1, renewable" => "Ab Block %1, erneuerbar"
+musig-lock-line-unset
+=> "Once the timelock is set"
+=> "Sobald die Zeitsperre festgelegt ist";;
+musig-lock-reason-count => "Enter the timelock." => "Geben Sie die Zeitsperre ein."
+musig-lock-reason-date => "Pick the date." => "Wählen Sie das Datum."
 musig-lock-reason-future
 => "Pick a date in the future."
-=> "Pick a date in the future.";;
+=> "Wählen Sie ein Datum in der Zukunft.";;
 musig-lock-reason-relative-max
 => "A relative timelock is at most 65535 blocks (about 15 months)."
-=> "A relative timelock is at most 65535 blocks (about 15 months).";;
+=> "Eine relative Zeitsperre beträgt höchstens 65535 Blöcke (etwa 15 Monate).";;
 musig-lock-reason-tip
 => "The chain tip is not known yet: this timelock is counted from it."
-=> "The chain tip is not known yet: this timelock is counted from it.";;
-musig-locktime-absolute => "From a block height" => "NONE"
-musig-locktime-date => "Date in the future" => "Date in the future"
-musig-locktime-none => "No timelock" => "NONE"
-musig-locktime-relative => "Relative" => "NONE"
-musig-locktime-renewable => "Absolute renewable" => "NONE"
-musig-menu-coins => "Coins" => "NONE"
-musig-menu-history => "History" => "NONE"
+=> "Die aktuelle Blockhöhe ist noch nicht bekannt: Diese Zeitsperre wird ab ihr gezählt.";;
+musig-locktime-absolute => "From a block height" => "Ab einer Blockhöhe"
+musig-locktime-date => "Date in the future" => "Datum in der Zukunft"
+musig-locktime-none => "No timelock" => "Keine Zeitsperre"
+musig-locktime-relative => "Relative" => "Relativ"
+musig-locktime-renewable => "Absolute renewable" => "Absolut, erneuerbar"
+musig-menu-coins => "Coins" => "Coins"
+musig-menu-history => "History" => "Verlauf"
 musig-menu-psbt => "PSBT" => "PSBT"
-musig-menu-receive => "Receive" => "NONE"
-musig-menu-send => "Send" => "NONE"
-musig-menu-settings => "Settings" => "NONE"
-musig-path-all => "All %1" => "All %1"
-musig-path-fingerprint => "Fingerprint" => "Fingerprint"
-musig-path-key => "Key" => "Key"
+musig-menu-receive => "Receive" => "Empfangen"
+musig-menu-send => "Send" => "Senden"
+musig-menu-settings => "Settings" => "Einstellungen"
+musig-path-all => "All %1" => "Alle %1"
+musig-path-fingerprint => "Fingerprint" => "Fingerabdruck"
+musig-path-key => "Key" => "Schlüssel"
 musig-path-key-no-musig
 => "This key's device does not support MuSig2"
-=> "This key's device does not support MuSig2";;
-musig-path-mandatory => "Mandatory" => "Mandatory"
+=> "Das Gerät dieses Schlüssels unterstützt MuSig2 nicht";;
+musig-path-mandatory => "Mandatory" => "Pflicht"
 musig-path-name => "Name:" => "Name:"
 musig-path-name-placeholder => "Optional" => "Optional"
-musig-path-no-key => "No key picked yet" => "No key picked yet"
-musig-path-reason-keys => "Pick at least one key." => "Pick at least one key."
-musig-path-signatures => "Signatures:" => "Signatures:"
+musig-path-no-key => "No key picked yet" => "Noch kein Schlüssel gewählt"
+musig-path-reason-keys
+=> "Pick at least one key."
+=> "Wählen Sie mindestens einen Schlüssel.";;
+musig-path-signatures => "Signatures:" => "Signaturen:"
 musig-receive-verify-mismatch
 => "The device showed another address: do not use this one"
-=> "NONE";;
-musig-register-descriptor-title => "Register Descriptor" => "Register Descriptor"
+=> "Das Gerät hat eine andere Adresse gezeigt: Verwenden Sie diese nicht";;
+musig-register-descriptor-title => "Register Descriptor" => "Deskriptor registrieren"
 musig-register-lead
 => "Click a device to register the account on it."
-=> "Click a device to register the account on it.";;
+=> "Klicken Sie auf ein Gerät, um das Konto darauf zu registrieren.";;
 musig-register-reason
 => "%1 devices still to register."
-=> "%1 devices still to register.";;
-musig-register-reason-busy => "Registering…" => "Registering…"
+=> "Noch %1 Geräte zu registrieren.";;
+musig-register-reason-busy => "Registering…" => "Wird registriert…"
 musig-register-reason-one
 => "1 device still to register."
-=> "1 device still to register.";;
+=> "Noch 1 Gerät zu registrieren.";;
 musig-register-skip
 => "Skip: continue without registering every device (register them later from the Keys tab)"
-=> "Skip: continue without registering every device (register them later from the Keys tab)";;
+=> "Überspringen: fortfahren, ohne jedes Gerät zu registrieren (später im Tab Schlüssel nachholen)";;
 musig-register-why-disconnected
 => "Plug it in and unlock it."
-=> "Plug it in and unlock it.";;
-musig-rescan-label => "Rescan from height" => "Rescan from height"
-musig-rescan-placeholder => "Block height" => "Block height"
+=> "Schließen Sie es an und entsperren Sie es.";;
+musig-rescan-label => "Rescan from height" => "Neu scannen ab Höhe"
+musig-rescan-placeholder => "Block height" => "Blockhöhe"
 musig-rescan-started
 => "The blockchain backend scans again from block %1."
-=> "The blockchain backend scans again from block %1.";;
-musig-review-backed-up => "Descriptor backed up." => "Descriptor backed up."
+=> "Das Blockchain-Backend scannt erneut ab Block %1.";;
+musig-review-backed-up => "Descriptor backed up." => "Deskriptor gesichert."
 musig-review-backup-excluded
 => "Left out of the backup, so their holders cannot decrypt it with them: %1"
-=> "Left out of the backup, so their holders cannot decrypt it with them: %1";;
-musig-review-backup-failed => "Could not back the descriptor up to %1: %2" => "NONE"
-musig-review-backup-file => "%1.bip138" => "NONE"
-musig-review-backup-filter => "BIP138 backups (*.bip138)" => "NONE"
-musig-review-checksum => "Checksum" => "NONE"
-musig-review-key-path => "Key path: spends as one key" => "NONE"
-musig-review-leaves => "%1 tap leaves" => "NONE"
-musig-review-mandatory => "signs every spend" => "NONE"
+=> "Nicht in der Sicherung berücksichtigt, ihre Inhaber können sie damit also nicht entschlüsseln: %1";;
+musig-review-backup-failed
+=> "Could not back the descriptor up to %1: %2"
+=> "Der Deskriptor konnte nicht unter %1 gesichert werden: %2";;
+musig-review-backup-file => "%1.bip138" => "%1.bip138"
+musig-review-backup-filter
+=> "BIP138 backups (*.bip138)"
+=> "BIP138-Sicherungen (*.bip138)";;
+musig-review-checksum => "Checksum" => "Prüfsumme"
+musig-review-key-path
+=> "Key path: spends as one key"
+=> "Schlüsselpfad: gibt wie ein einzelner Schlüssel aus";;
+musig-review-leaves => "%1 tap leaves" => "%1 Tap-Blätter"
+musig-review-mandatory => "signs every spend" => "signiert jede Ausgabe"
 musig-review-path => "%1: %2" => "%1: %2"
-musig-review-privacy-mode => "Privacy mode" => "NONE"
+musig-review-privacy-mode => "Privacy mode" => "Privatsphäre-Modus"
 musig-review-privacy-tip
 => "Leaves the common derivation paths out of the backup's clear part: whoever finds the file learns less, a restore then looks for the paths itself."
-=> "Leaves the common derivation paths out of the backup's clear part: whoever finds the file learns less, a restore then looks for the paths itself.";;
+=> "Lässt die üblichen Ableitungspfade aus dem Klartextteil der Sicherung weg: Wer die Datei findet, erfährt weniger; eine Wiederherstellung sucht die Pfade dann selbst.";;
 musig-review-reason-backup
 => "Back up the descriptor first."
-=> "Back up the descriptor first.";;
-musig-review-total-leaves => "%1 tap leaves in total" => "NONE"
-musig-send-after-blocks => "after %1 blocks" => "NONE"
+=> "Sichern Sie zuerst den Deskriptor.";;
+musig-review-total-leaves => "%1 tap leaves in total" => "%1 Tap-Blätter insgesamt"
+musig-send-after-blocks => "after %1 blocks" => "nach %1 Blöcken"
 musig-send-finalize-failed
 => "Could not finalize the transaction: cancel to restart the signing"
-=> "Could not finalize the transaction: cancel to restart the signing";;
-musig-send-from-height => "from block %1" => "NONE"
-musig-send-key-path => "Key path:" => "NONE"
-musig-send-locked => "(locked)" => "NONE"
-musig-send-no-coins => "No coin to spend yet" => "NONE"
-musig-send-no-keys => "The keys module is not loaded" => "NONE"
-musig-send-no-path => "No spend path for these coins" => "NONE"
+=> "Die Transaktion konnte nicht finalisiert werden: Brechen Sie ab, um die Signierung neu zu beginnen";;
+musig-send-from-height => "from block %1" => "ab Block %1"
+musig-send-key-path => "Key path:" => "Schlüsselpfad:"
+musig-send-locked => "(locked)" => "(gesperrt)"
+musig-send-no-coins => "No coin to spend yet" => "Noch keine Coins zum Ausgeben"
+musig-send-no-keys
+=> "The keys module is not loaded"
+=> "Das Schlüsselmodul ist nicht geladen";;
+musig-send-no-path
+=> "No spend path for these coins"
+=> "Kein Ausgabepfad für diese Coins";;
 musig-send-no-payment
 => "Enter an address and an amount for each payment."
 => "Geben Sie für jede Zahlung eine Adresse und einen Betrag ein.";;
 musig-send-no-silent-payment
 => "A multikey account cannot pay a silent payment address. Ask for a regular Bitcoin address."
 => "Ein Multikey-Konto kann nicht an eine Silent-Payment-Adresse zahlen. Bitten Sie um eine gewöhnliche Bitcoin-Adresse.";;
-musig-send-path-locked => "This spend path is still locked by its timelock" => "NONE"
+musig-send-path-locked
+=> "This spend path is still locked by its timelock"
+=> "Dieser Ausgabepfad ist noch durch seine Zeitsperre gesperrt";;
 musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
-=> "NONE";;
-musig-send-spend-path => "Spend path" => "NONE"
-musig-settings-account => "Account" => "NONE"
-musig-settings-backend => "Blockchain backend" => "Blockchain backend"
+=> "Ein Unterzeichner hat seine Nonce aus Runde 1 nicht mehr: Er wurde neu gestartet, oder die Transaktion hat sich geändert. Alle Nonces und Teilsignaturen wurden verworfen, signieren Sie Runde 1 erneut mit jedem Mitunterzeichner.";;
+musig-send-spend-path => "Spend path" => "Ausgabepfad"
+musig-settings-account => "Account" => "Konto"
+musig-settings-backend => "Blockchain backend" => "Blockchain-Backend"
 musig-settings-backend-text
 => "Where this account reads the blockchain: the built-in Electrum server, or a plugin watching its descriptors."
-=> "Where this account reads the blockchain: the built-in Electrum server, or a plugin watching its descriptors.";;
-musig-settings-cosigners => "Cosigners" => "NONE"
-musig-settings-descriptor => "Descriptor" => "NONE"
-musig-settings-devices => "Signing Devices" => "Signing Devices"
-musig-settings-invalid-url => "Invalid Electrum server address" => "NONE"
-musig-settings-save-failed => "Could not save the Electrum server" => "NONE"
-musig-shape-mandatory => "Mandatory keys and others" => "NONE"
-musig-shape-multi => "Several keys" => "NONE"
-musig-shape-single => "One key" => "NONE"
+=> "Woher dieses Konto die Blockchain liest: vom integrierten Electrum-Server oder von einem Plugin, das seine Deskriptoren überwacht.";;
+musig-settings-cosigners => "Cosigners" => "Mitunterzeichner"
+musig-settings-descriptor => "Descriptor" => "Deskriptor"
+musig-settings-devices => "Signing Devices" => "Signiergeräte"
+musig-settings-invalid-url
+=> "Invalid Electrum server address"
+=> "Ungültige Adresse des Electrum-Servers";;
+musig-settings-save-failed
+=> "Could not save the Electrum server"
+=> "Der Electrum-Server konnte nicht gespeichert werden";;
+musig-shape-mandatory
+=> "Mandatory keys and others"
+=> "Pflichtschlüssel und weitere";;
+musig-shape-multi => "Several keys" => "Mehrere Schlüssel"
+musig-shape-single => "One key" => "Ein Schlüssel"
 musig-sign-lead-nonce
 => "Click each cosigner to prepare its nonce session."
 => "Klicken Sie auf jeden Mitunterzeichner, um seine Nonce-Sitzung vorzubereiten.";;
 musig-sign-lead-partial
 => "Click each cosigner to add its partial signature."
-=> "Click each cosigner to add its partial signature.";;
+=> "Klicken Sie auf jeden Mitunterzeichner, um seine Teilsignatur hinzuzufügen.";;
 musig-sign-lead-single
 => "Click the cosigner to add its signature."
-=> "Click the cosigner to add its signature.";;
-musig-sign-reason => "%1 cosigners still to go." => "%1 cosigners still to go."
-musig-sign-reason-on-device => "On the device…" => "On the device…"
-musig-sign-reason-one => "1 cosigner still to go." => "1 cosigner still to go."
-musig-sign-reason-signing => "Signing…" => "Signing…"
+=> "Klicken Sie auf den Mitunterzeichner, um seine Signatur hinzuzufügen.";;
+musig-sign-reason
+=> "%1 cosigners still to go."
+=> "Noch %1 Mitunterzeichner ausstehend.";;
+musig-sign-reason-on-device => "On the device…" => "Auf dem Gerät…"
+musig-sign-reason-one
+=> "1 cosigner still to go."
+=> "Noch 1 Mitunterzeichner ausstehend.";;
+musig-sign-reason-signing => "Signing…" => "Wird signiert…"
 musig-sign-session-lost-title
 => "MuSig2 session missing or mismatch"
-=> "MuSig2 session missing or mismatch";;
+=> "MuSig2-Sitzung fehlt oder weicht ab";;
 musig-sign-step-nonces => "Nonces" => "Nonces"
-musig-sign-step-partial => "Partial Signatures" => "Partial Signatures"
-musig-sign-title => "Sign" => "Sign"
+musig-sign-step-partial => "Partial Signatures" => "Teilsignaturen"
+musig-sign-title => "Sign" => "Signieren"
 musig-sign-why-disconnected
 => "Its device is not connected: plug it in and unlock it."
-=> "Its device is not connected: plug it in and unlock it.";;
+=> "Sein Gerät ist nicht verbunden: Schließen Sie es an und entsperren Sie es.";;
 musig-sign-why-no-route
 => "No route to this key: no device, QR code or hot key."
-=> "No route to this key: no device, QR code or hot key.";;
+=> "Keine Route zu diesem Schlüssel: kein Gerät, kein QR-Code, kein Hot Key.";;
 musig-sign-why-not-in-path
 => "Not a signer of this spend path."
-=> "Not a signer of this spend path.";;
+=> "Kein Unterzeichner dieses Ausgabepfads.";;
 musig-sign-why-not-in-wallet
 => "Not a key of this wallet."
-=> "Not a key of this wallet.";;
+=> "Kein Schlüssel dieser Wallet.";;
 musig-sign-why-unsupported
 => "Its device cannot sign MuSig2."
-=> "Its device cannot sign MuSig2.";;
-musig-span-days => "about %1 days" => "about %1 days"
+=> "Sein Gerät kann nicht mit MuSig2 signieren.";;
+musig-span-days => "about %1 days" => "etwa %1 Tage"
 musig-span-hour => "about 1 hour" => "etwa 1 Stunde"
-musig-span-hours => "about %1 hours" => "about %1 hours"
-musig-span-months => "about %1 months" => "about %1 months"
+musig-span-hours => "about %1 hours" => "etwa %1 Stunden"
+musig-span-months => "about %1 months" => "etwa %1 Monate"
 musig-span-under-hour => "less than 1 hour" => "weniger als 1 Stunde"
 musig-step-electrum => "Electrum" => "Electrum"
-musig-step-paths => "Spend Paths" => "Spend Paths"
-musig-step-register => "Register" => "Register"
-musig-step-review => "Review" => "Review"
-musig-step-verify => "Verify" => "Verify"
+musig-step-paths => "Spend Paths" => "Ausgabepfade"
+musig-step-register => "Register" => "Registrieren"
+musig-step-review => "Review" => "Übersicht"
+musig-step-verify => "Verify" => "Prüfen"
 musig-step-xpubs => "Xpubs" => "Xpubs"
-musig-unit-blocks => "Blocks" => "Blocks"
-musig-unit-days => "Days" => "Days"
-musig-unit-months => "Months" => "Months"
-musig-unit-weeks => "Weeks" => "Weeks"
-musig-words-after-blocks => "once the coins are %1 blocks old" => "NONE"
-musig-words-after-blocks-one => "once the coins are 1 block old" => "NONE"
-musig-words-all => "%1 sign together" => "NONE"
-musig-words-from-height => "from block %1" => "NONE"
-musig-words-from-height-renewable => "from block %1, renewable" => "NONE"
-musig-words-mandatory => "%1 sign, plus any %2 of %3" => "NONE"
-musig-words-mandatory-one => "%1 signs, plus any %2 of %3" => "NONE"
-musig-words-multi => "Any %1 of %2 sign" => "NONE"
-musig-words-multi-one => "Any 1 of %1 signs" => "NONE"
-musig-words-other => "A custom set of signers" => "NONE"
-musig-words-single => "%1 signs alone" => "NONE"
-musig-words-timelocked => "%1, %2" => "NONE"
+musig-unit-blocks => "Blocks" => "Blöcke"
+musig-unit-days => "Days" => "Tage"
+musig-unit-months => "Months" => "Monate"
+musig-unit-weeks => "Weeks" => "Wochen"
+musig-words-after-blocks
+=> "once the coins are %1 blocks old"
+=> "sobald die Coins %1 Blöcke alt sind";;
+musig-words-after-blocks-one
+=> "once the coins are 1 block old"
+=> "sobald die Coins 1 Block alt sind";;
+musig-words-all => "%1 sign together" => "%1 signieren gemeinsam"
+musig-words-from-height => "from block %1" => "ab Block %1"
+musig-words-from-height-renewable
+=> "from block %1, renewable"
+=> "ab Block %1, erneuerbar";;
+musig-words-mandatory
+=> "%1 sign, plus any %2 of %3"
+=> "%1 signieren, plus beliebige %2 von %3";;
+musig-words-mandatory-one
+=> "%1 signs, plus any %2 of %3"
+=> "%1 signiert, plus beliebige %2 von %3";;
+musig-words-multi => "Any %1 of %2 sign" => "Beliebige %1 von %2 signieren"
+musig-words-multi-one => "Any 1 of %1 signs" => "Einer von %1 signiert"
+musig-words-other
+=> "A custom set of signers"
+=> "Eine eigene Auswahl von Unterzeichnern";;
+musig-words-single => "%1 signs alone" => "%1 signiert allein"
+musig-words-timelocked => "%1, %2" => "%1, %2"
 musig-xpubs-lead
 => "Click a missing key to fetch its xpub."
-=> "Click a missing key to fetch its xpub.";;
+=> "Klicken Sie auf einen fehlenden Schlüssel, um seinen Xpub abzurufen.";;
 musig-xpubs-reason
 => "%1 account xpubs still missing."
-=> "%1 account xpubs still missing.";;
+=> "%1 Konto-Xpubs fehlen noch.";;
 musig-xpubs-reason-one
 => "1 account xpub still missing."
-=> "1 account xpub still missing.";;
+=> "1 Konto-Xpub fehlt noch.";;
 network-bitcoin => "Bitcoin" => "Bitcoin"
 network-regtest => "Regtest" => "Regtest"
 network-signet => "Signet" => "Signet"
 network-testnet => "Testnet" => "Testnet"
-pill-cached => "Cached" => "Cached"
-pill-checking => "Checking…" => "Checking…"
+pill-cached => "Cached" => "Im Cache"
+pill-checking => "Checking…" => "Wird geprüft…"
 pill-confirmed => "Confirmed" => "Bestätigt"
-pill-connected => "Connected" => "NONE"
+pill-connected => "Connected" => "Verbunden"
 pill-deprecated => "Deprecated" => "Veraltet"
-pill-done => "Done" => "NONE"
-pill-failed => "Failed" => "Failed"
-pill-fetched => "Fetched" => "Fetched"
-pill-hot-key => "Hot Key" => "NONE"
-pill-locked => "Locked" => "NONE"
-pill-mismatch => "Mismatch" => "Mismatch"
-pill-missing => "Missing" => "Missing"
-pill-needed => "Needed" => "Needed"
-pill-no-hot-secret => "No Hot Secret" => "NONE"
-pill-no-screen => "No Screen" => "No Screen"
-pill-no-usable-route => "No Usable Route" => "NONE"
+pill-done => "Done" => "Fertig"
+pill-failed => "Failed" => "Fehlgeschlagen"
+pill-fetched => "Fetched" => "Abgerufen"
+pill-hot-key => "Hot Key" => "Hot Key"
+pill-locked => "Locked" => "Gesperrt"
+pill-mismatch => "Mismatch" => "Abweichung"
+pill-missing => "Missing" => "Fehlt"
+pill-needed => "Needed" => "Benötigt"
+pill-no-hot-secret => "No Hot Secret" => "Kein Hot-Geheimnis"
+pill-no-screen => "No Screen" => "Kein Bildschirm"
+pill-no-usable-route => "No Usable Route" => "Keine nutzbare Route"
 pill-nonce => "Nonce" => "Nonce"
-pill-not-checked => "Not Checked" => "Not Checked"
-pill-not-connected => "Not Connected" => "NONE"
-pill-not-in-path => "Not in Path" => "Not in Path"
-pill-not-in-wallet => "Not in Wallet" => "Not in Wallet"
-pill-not-needed => "Not Needed" => "Not Needed"
-pill-not-registered => "Not Registered" => "NONE"
-pill-not-used => "Not Used" => "NONE"
-pill-offline => "Offline" => "NONE"
-pill-on-device => "On Device…" => "On Device…"
+pill-not-checked => "Not Checked" => "Nicht geprüft"
+pill-not-connected => "Not Connected" => "Nicht verbunden"
+pill-not-in-path => "Not in Path" => "Nicht im Pfad"
+pill-not-in-wallet => "Not in Wallet" => "Nicht in der Wallet"
+pill-not-needed => "Not Needed" => "Nicht benötigt"
+pill-not-registered => "Not Registered" => "Nicht registriert"
+pill-not-used => "Not Used" => "Nicht verwendet"
+pill-offline => "Offline" => "Offline"
+pill-on-device => "On Device…" => "Auf dem Gerät…"
 pill-psbt-confirmed => "Confirmed" => "Bestätigt"
 pill-psbt-deprecated => "Deprecated" => "Veraltet"
 pill-psbt-signing => "Signing" => "Wird signiert"
-pill-ready => "Ready" => "NONE"
-pill-registered => "Registered" => "NONE"
-pill-registering => "Registering…" => "Registering…"
-pill-signed => "Signed" => "NONE"
-pill-signing => "Signing…" => "Signing…"
-pill-signs-first => "Signs First" => "NONE"
+pill-ready => "Ready" => "Bereit"
+pill-registered => "Registered" => "Registriert"
+pill-registering => "Registering…" => "Wird registriert…"
+pill-signed => "Signed" => "Signiert"
+pill-signing => "Signing…" => "Wird signiert…"
+pill-signs-first => "Signs First" => "Signiert zuerst"
 pill-unconfirmed => "Unconfirmed" => "Unbestätigt"
-pill-unloading => "Unloading…" => "NONE"
-pill-unsupported => "Unsupported" => "NONE"
-pill-used => "Used" => "NONE"
-pill-verified => "Verified" => "Verified"
-pill-waiting => "Waiting" => "NONE"
-plugin-access-accounts => "Accounts" => "NONE"
+pill-unloading => "Unloading…" => "Wird entladen…"
+pill-unsupported => "Unsupported" => "Nicht unterstützt"
+pill-used => "Used" => "Verwendet"
+pill-verified => "Verified" => "Verifiziert"
+pill-waiting => "Waiting" => "Wartet"
+plugin-access-accounts => "Accounts" => "Konten"
 plugin-access-accounts-sub
 => "The name, coins, balance, addresses and descriptor of every account."
-=> "NONE";;
-plugin-access-current => "The version loaded now." => "NONE"
-plugin-access-earlier => "An earlier version." => "NONE"
+=> "Name, Coins, Saldo, Adressen und Deskriptor jedes Kontos.";;
+plugin-access-current => "The version loaded now." => "Die jetzt geladene Version."
+plugin-access-earlier => "An earlier version." => "Eine frühere Version."
 plugin-access-flow-failed
 => "Access answers unavailable"
-=> "Access answers unavailable";;
+=> "Zugriffsantworten nicht verfügbar";;
 plugin-access-flow-retry
 => "%1. Access controls are unavailable until the saved answers can be checked. Try Again reloads them."
-=> "%1. Access controls are unavailable until the saved answers can be checked. Try Again reloads them.";;
+=> "%1. Die Zugriffssteuerung ist nicht verfügbar, bis die gespeicherten Antworten geprüft werden können. Erneut versuchen lädt sie neu.";;
 plugin-access-flow-text
 => "What %1 may use, for each version of its library you answered. A change applies at once. Forget an answer and Reckless asks again on the plugin's next use."
-=> "NONE";;
-plugin-access-flow-title => "%1 Access" => "NONE"
+=> "Was %1 verwenden darf, für jede Version seiner Bibliothek, zu der Sie geantwortet haben. Eine Änderung gilt sofort. Vergessen Sie eine Antwort, fragt Reckless bei der nächsten Verwendung des Plugins erneut.";;
+plugin-access-flow-title => "%1 Access" => "Zugriff von %1"
 plugin-access-forget-text
 => "%1 loses its Accounts, Keys and Saved Data answers for library %2. Reckless asks again on the plugin's next use."
 => "%1 verliert seine Antworten zu Konten, Schlüsseln und gespeicherten Daten für die Bibliothek %2. Reckless fragt bei der nächsten Verwendung des Plugins erneut.";;
 plugin-access-forget-title => "Forget Access?" => "Zugriff vergessen?"
-plugin-access-keys => "Keys" => "NONE"
+plugin-access-keys => "Keys" => "Schlüssel"
 plugin-access-keys-sub
 => "Your registered keys: signing requests, xpubs and address checks."
-=> "NONE";;
-plugin-access-library => "Library %1…" => "NONE"
-plugin-access-no-account => "The account is gone." => "NONE"
-plugin-access-no-keys => "The keys module is not running." => "NONE"
+=> "Ihre registrierten Schlüssel: Signieranfragen, Xpubs und Adressprüfungen.";;
+plugin-access-library => "Library %1…" => "Bibliothek %1…"
+plugin-access-no-account
+=> "The account is gone."
+=> "Das Konto existiert nicht mehr.";;
+plugin-access-no-keys
+=> "The keys module is not running."
+=> "Das Schlüsselmodul läuft nicht.";;
 plugin-access-none
 => "No answer kept: Reckless asks on the plugin's next use."
-=> "NONE";;
-plugin-access-prompt-intro => "%1 (%2  v%3) asks to use:" => "NONE"
+=> "Keine Antwort gespeichert: Reckless fragt bei der nächsten Verwendung des Plugins.";;
+plugin-access-prompt-intro
+=> "%1 (%2  v%3) asks to use:"
+=> "%1 (%2  v%3) möchte Folgendes verwenden:";;
 plugin-access-prompt-note
 => "Plugins run inside Reckless: allow only one you trust. The answer is kept for this version of the plugin, an update asks again. Change it in Settings, Plugin Manager, Access."
-=> "NONE";;
-plugin-access-prompt-title => "Allow Plugin Access?" => "NONE"
+=> "Plugins laufen innerhalb von Reckless: Erlauben Sie nur solche, denen Sie vertrauen. Die Antwort gilt für diese Version des Plugins, ein Update fragt erneut. Ändern Sie sie unter Einstellungen, Plugin-Verwaltung, Zugriff.";;
+plugin-access-prompt-title => "Allow Plugin Access?" => "Plugin-Zugriff erlauben?"
 plugin-access-read-failed
 => "Could not read plugin access"
-=> "Could not read plugin access";;
+=> "Plugin-Zugriff konnte nicht gelesen werden";;
 plugin-access-read-failed-text
 => "Access for %1 could not be checked: %2. This request was refused. Unlock or restore access, then request it again."
-=> "Access for %1 could not be checked: %2. This request was refused. Unlock or restore access, then request it again.";;
+=> "Der Zugriff für %1 konnte nicht geprüft werden: %2. Diese Anfrage wurde abgelehnt. Entsperren Sie den Zugriff oder stellen Sie ihn wieder her und stellen Sie die Anfrage erneut.";;
 plugin-access-refused-account
 => "This plugin may not use your accounts. Allow it in Settings, Plugin Manager, Access."
-=> "NONE";;
+=> "Dieses Plugin darf Ihre Konten nicht verwenden. Erlauben Sie es unter Einstellungen, Plugin-Verwaltung, Zugriff.";;
 plugin-access-refused-keys
 => "This plugin may not use your keys. Allow it in Settings, Plugin Manager, Access."
-=> "NONE";;
+=> "Dieses Plugin darf Ihre Schlüssel nicht verwenden. Erlauben Sie es unter Einstellungen, Plugin-Verwaltung, Zugriff.";;
 plugin-access-save-failed
 => "Could not confirm access answers"
-=> "Could not confirm access answers";;
+=> "Zugriffsantworten konnten nicht bestätigt werden";;
 plugin-access-save-failed-text
 => "Could not confirm saving access for %1: %2. This request was refused. Retry the request to read the saved answers."
-=> "Could not confirm saving access for %1: %2. This request was refused. Retry the request to read the saved answers.";;
-plugin-access-state => "Saved Data" => "NONE"
+=> "Das Speichern des Zugriffs für %1 konnte nicht bestätigt werden: %2. Diese Anfrage wurde abgelehnt. Wiederholen Sie die Anfrage, um die gespeicherten Antworten zu lesen.";;
+plugin-access-state => "Saved Data" => "Gespeicherte Daten"
 plugin-access-state-sub
 => "Its own data, kept encrypted with Reckless's. A new version of the plugin asks again."
-=> "NONE";;
-plugin-access-unasked => "Not asked yet: %1." => "NONE"
-psbt-attempt-active => "Attempt %1, active" => "Attempt %1, active"
-psbt-attempt-archived => "Attempt %1, archived" => "Attempt %1, archived"
-psbt-broadcast => "Broadcast, unconfirmed" => "Broadcast, unconfirmed"
-psbt-confirmed => "Confirmed at height %1" => "Confirmed at height %1"
-psbt-conflict => "Conflicting transaction: %1" => "Conflicting transaction: %1"
+=> "Eigene Daten, verschlüsselt mit denen von Reckless aufbewahrt. Eine neue Version des Plugins fragt erneut.";;
+plugin-access-unasked => "Not asked yet: %1." => "Noch nicht gefragt: %1."
+psbt-attempt-active => "Attempt %1, active" => "Versuch %1, aktiv"
+psbt-attempt-archived => "Attempt %1, archived" => "Versuch %1, archiviert"
+psbt-broadcast => "Broadcast, unconfirmed" => "Übertragen, unbestätigt"
+psbt-confirmed => "Confirmed at height %1" => "Bestätigt in Blockhöhe %1"
+psbt-conflict => "Conflicting transaction: %1" => "Konkurrierende Transaktion: %1"
 psbt-delete-message
 => "This transaction is not confirmed. Delete its saved signing progress? This does not cancel a broadcast transaction."
-=> "This transaction is not confirmed. Delete its saved signing progress? This does not cancel a broadcast transaction.";;
-psbt-delete-title => "Delete saved PSBT?" => "Delete saved PSBT?"
+=> "Diese Transaktion ist nicht bestätigt. Ihren gespeicherten Signierfortschritt löschen? Eine bereits übertragene Transaktion wird dadurch nicht abgebrochen.";;
+psbt-delete-title => "Delete saved PSBT?" => "Gespeicherten PSBT löschen?"
 psbt-empty
 => "No saved PSBTs. Transactions are saved when prepared for signing."
-=> "No saved PSBTs. Transactions are saved when prepared for signing.";;
-psbt-export-copied => "Copied to the clipboard" => "Copied to the clipboard"
+=> "Keine gespeicherten PSBTs. Transaktionen werden gespeichert, sobald sie zum Signieren vorbereitet sind.";;
+psbt-export-copied => "Copied to the clipboard" => "In die Zwischenablage kopiert"
 psbt-export-message
 => "Save the PSBT as a base64 .psbt file, or copy its base64 text to the clipboard, to sign it in another wallet or hand it to a cosigner."
-=> "Save the PSBT as a base64 .psbt file, or copy its base64 text to the clipboard, to sign it in another wallet or hand it to a cosigner.";;
-psbt-export-save-failed => "The PSBT is not saved: %1" => "The PSBT is not saved: %1"
-psbt-export-save-title => "Save PSBT" => "Save PSBT"
-psbt-export-saved => "Saved to %1" => "Saved to %1"
-psbt-export-title => "Export PSBT" => "Export PSBT"
-psbt-finalized => "Finalized, ready to broadcast" => "Finalized, ready to broadcast"
+=> "Speichern Sie den PSBT als .psbt-Datei in Base64 oder kopieren Sie seinen Base64-Text in die Zwischenablage, um ihn in einer anderen Wallet zu signieren oder an einen Mitunterzeichner zu geben.";;
+psbt-export-save-failed
+=> "The PSBT is not saved: %1"
+=> "Der PSBT ist nicht gespeichert: %1";;
+psbt-export-save-title => "Save PSBT" => "PSBT speichern"
+psbt-export-saved => "Saved to %1" => "Gespeichert unter %1"
+psbt-export-title => "Export PSBT" => "PSBT exportieren"
+psbt-finalized
+=> "Finalized, ready to broadcast"
+=> "Finalisiert, bereit zum Übertragen";;
 psbt-import-clipboard-empty
 => "The clipboard holds no text"
-=> "The clipboard holds no text";;
+=> "Die Zwischenablage enthält keinen Text";;
 psbt-import-failed
 => "The PSBT is not imported: %1"
-=> "The PSBT is not imported: %1";;
+=> "Der PSBT ist nicht importiert: %1";;
 psbt-import-merged
 => "This transaction is already saved: the signatures and nonces of the PSBT are merged into it."
-=> "This transaction is already saved: the signatures and nonces of the PSBT are merged into it.";;
+=> "Diese Transaktion ist bereits gespeichert: Die Signaturen und Nonces des PSBT werden in sie übernommen.";;
 psbt-import-message
 => "Import a PSBT in base64 from a .psbt file or the clipboard. It must spend this account's coins."
-=> "Import a PSBT in base64 from a .psbt file or the clipboard. It must spend this account's coins.";;
-psbt-import-open-title => "Open PSBT" => "Open PSBT"
+=> "Importieren Sie einen PSBT in Base64 aus einer .psbt-Datei oder der Zwischenablage. Er muss Coins dieses Kontos ausgeben.";;
+psbt-import-open-title => "Open PSBT" => "PSBT öffnen"
 psbt-import-saved
 => "Imported: the PSBT is in the list, ready to sign."
-=> "Imported: the PSBT is in the list, ready to sign.";;
-psbt-import-title => "Import PSBT" => "Import PSBT"
+=> "Importiert: Der PSBT ist in der Liste, bereit zum Signieren.";;
+psbt-import-title => "Import PSBT" => "PSBT importieren"
 psbt-last-edited => "Last Edited" => "Zuletzt bearbeitet"
 psbt-reset => "Reset" => "Zurücksetzen"
 psbt-reset-confirm => "Yes, reset" => "Ja, zurücksetzen"
@@ -1217,18 +1491,20 @@ psbt-reset-message
 => "This starts a new signing session for the same transaction and resets active nonces and partial signatures. All participants must use the new attempt. The current PSBT and its baseline will be archived first, but consumed or retired nonce secrets cannot be restored. Reset signing?"
 => "Dies startet eine neue Signiersitzung für dieselbe Transaktion und setzt aktive Nonces und Teilsignaturen zurück. Alle Teilnehmer müssen den neuen Versuch verwenden. Der aktuelle PSBT und seine Ausgangsversion werden zuerst archiviert, aber verbrauchte oder ausgemusterte Nonce-Geheimnisse können nicht wiederhergestellt werden. Signierung zurücksetzen?";;
 psbt-reset-title => "Reset signing?" => "Signierung zurücksetzen?"
-psbt-retry-save => "Retry saving" => "Retry saving"
+psbt-retry-save => "Retry saving" => "Erneut speichern"
 psbt-save-warning
 => "The latest transaction progress is not persisted. You can continue signing or broadcasting. %1"
-=> "The latest transaction progress is not persisted. You can continue signing or broadcasting. %1";;
+=> "Der letzte Fortschritt der Transaktion ist nicht gespeichert. Sie können weiter signieren oder übertragen. %1";;
 psbt-session-restart-needed
 => "A signer cannot safely resume its saved nonce session. Choose Reset to archive the current attempt and retire its nonce session before starting again for the same transaction. Consumed or retired nonces cannot be reused."
 => "Ein Unterzeichner kann seine gespeicherte Nonce-Sitzung nicht sicher fortsetzen. Wählen Sie Zurücksetzen, um den aktuellen Versuch zu archivieren und seine Nonce-Sitzung auszumustern, bevor Sie für dieselbe Transaktion neu beginnen. Verbrauchte oder ausgemusterte Nonces können nicht wiederverwendet werden.";;
-psbt-show-confirmed => "Show confirmed transactions" => "Show confirmed transactions"
+psbt-show-confirmed
+=> "Show confirmed transactions"
+=> "Bestätigte Transaktionen anzeigen";;
 psbt-signed => "Signed" => "Signiert"
-psbt-signing => "Signing in progress" => "Signing in progress"
+psbt-signing => "Signing in progress" => "Signierung läuft"
 psbt-status => "Status" => "Status"
-psbt-transaction => "Transaction" => "Transaction"
+psbt-transaction => "Transaction" => "Transaktion"
 receive-addresses => "Addresses" => "Adressen"
 receive-awaiting-segwit
 => "Segwit Addresses Awaiting Payment"
@@ -1236,27 +1512,27 @@ receive-awaiting-segwit
 receive-awaiting-taproot
 => "Taproot Addresses Awaiting Payment"
 => "Taproot-Adressen warten auf Zahlung";;
-receive-index => "Index" => "NONE"
+receive-index => "Index" => "Index"
 receive-label-placeholder => "Address label" => "Adressbezeichnung"
 receive-no-previous-addresses
 => "No previous addresses."
 => "Keine vorherigen Adressen.";;
 receive-segwit-address => "Segwit Address:" => "Segwit-Adresse:"
-receive-show-qr => "Show QR code" => "NONE"
+receive-show-qr => "Show QR code" => "QR-Code anzeigen"
 receive-silent-payment-address
 => "Silent Payment Address:"
 => "Silent-Payment-Adresse:";;
 receive-taproot-address => "Taproot Address:" => "Taproot-Adresse:"
 receive-title => "Receive" => "Empfangen"
-receive-verify-tooltip => "Verify on signing device" => "NONE"
+receive-verify-tooltip => "Verify on signing device" => "Auf Signiergerät prüfen"
 receive-verify-unavailable
 => "No signing device is available for address verification in this build."
 => "In dieser Version ist kein Signiergerät für die Adressprüfung verfügbar.";;
 restore-airgap-help
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:"
-=> "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:";;
-restore-busy-sub => "This takes a few seconds." => "This takes a few seconds."
-restore-choose-file => "Choose the backup file." => "Choose the backup file."
+=> "Sie verwenden ein Airgap-Gerät? Exportieren Sie den Xpub von Ihrem Gerät und fügen Sie ihn ein oder importieren Sie seine Datei. Wenn Sie den Ableitungspfad nicht kennen, versuchen Sie die folgenden:";;
+restore-busy-sub => "This takes a few seconds." => "Das dauert einige Sekunden."
+restore-choose-file => "Choose the backup file." => "Wählen Sie die Sicherungsdatei."
 restore-choose-network => "Choose the network." => "Wählen Sie das Netzwerk."
 restore-device-ask
 => "Click to try this device"
@@ -1266,102 +1542,106 @@ restore-device-description
 => "Klicken Sie auf ein angeschlossenes und entsperrtes Signiergerät dieses Kontos, um das Backup zu entschlüsseln.";;
 restore-device-failed
 => "Failed to decrypt the file with this device"
-=> "Failed to decrypt the file with this device";;
+=> "Die Datei konnte mit diesem Gerät nicht entschlüsselt werden";;
 restore-device-no-scan-key
 => "Gives no silent payment scan key"
 => "Gibt keinen Silent-Payment-Scan-Schlüssel heraus";;
 restore-device-trying
 => "Trying to decrypt with this device…"
-=> "Trying to decrypt with this device…";;
+=> "Entschlüsselung mit diesem Gerät wird versucht…";;
 restore-device-unlock
 => "Please unlock or open the app on the device"
-=> "Please unlock or open the app on the device";;
+=> "Bitte entsperren Sie das Gerät oder öffnen Sie die App darauf";;
 restore-done
 => "%1 is restored. Open it from the account list."
-=> "%1 is restored. Open it from the account list.";;
-restore-enter-name => "Name the account." => "Name the account."
+=> "%1 ist wiederhergestellt. Öffnen Sie es aus der Kontoliste.";;
+restore-enter-name => "Name the account." => "Benennen Sie das Konto."
 restore-failed
 => "The account is not restored: %1"
-=> "The account is not restored: %1";;
-restore-file-field => "Backup:" => "Backup:"
+=> "Das Konto ist nicht wiederhergestellt: %1";;
+restore-file-field => "Backup:" => "Sicherung:"
 restore-file-filter
 => "Backups (*.bip138 *.json *.txt);;All files (*)"
-=> "Backups (*.bip138 *.json *.txt);;All files (*)";;
+=> "Sicherungen (*.bip138 *.json *.txt);;Alle Dateien (*)";;
 restore-file-text
 => "Choose the account's backup file: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not."
-=> "Choose the account's backup file: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not.";;
-restore-import-xpub-title => "Open an Xpub File" => "Open an Xpub File"
-restore-includes => "In the Backup" => "In the Backup"
+=> "Wählen Sie die Sicherungsdatei des Kontos: eine BIP139-Wallet-Sicherung oder einen Deskriptor, mit oder ohne BIP138-Verschlüsselung.";;
+restore-import-xpub-title => "Open an Xpub File" => "Xpub-Datei öffnen"
+restore-includes => "In the Backup" => "In der Sicherung"
 restore-invalid-descriptor
 => "The file has been read but its descriptor is not one a Reckless account takes."
-=> "The file has been read but its descriptor is not one a Reckless account takes.";;
-restore-invalid-mnemonic => "Invalid mnemonic" => "Invalid mnemonic"
+=> "Die Datei wurde gelesen, aber ihr Deskriptor eignet sich nicht für ein Reckless-Konto.";;
+restore-invalid-mnemonic => "Invalid mnemonic" => "Ungültige Mnemonic"
 restore-invalid-type
 => "The file has been decrypted but the content type is not supported."
-=> "The file has been decrypted but the content type is not supported.";;
-restore-invalid-xpub => "Invalid xpub" => "Invalid xpub"
+=> "Die Datei wurde entschlüsselt, aber der Inhaltstyp wird nicht unterstützt.";;
+restore-invalid-xpub => "Invalid xpub" => "Ungültiger Xpub"
 restore-key-ask => "Ask for its scan key" => "Scan-Schlüssel anfragen"
 restore-key-ask-xpub
 => "Click to try this key"
 => "Klicken, um diesen Schlüssel zu versuchen";;
 restore-key-failed
 => "Its scan key cannot decrypt this file"
-=> "Its scan key cannot decrypt this file";;
+=> "Sein Scan-Schlüssel kann diese Datei nicht entschlüsseln";;
 restore-key-xpub-failed
 => "This key cannot decrypt this file"
 => "Dieser Schlüssel kann diese Datei nicht entschlüsseln";;
 restore-keys-text
 => "This backup opens only with the account's silent payment scan key, which no signing device gives: ask its key in Keys for it, or enter the key's mnemonic under Other options."
-=> "This backup opens only with the account's silent payment scan key, which no signing device gives: ask its key in Keys for it, or enter the key's mnemonic under Other options.";;
+=> "Diese Sicherung lässt sich nur mit dem Silent-Payment-Scan-Schlüssel des Kontos öffnen, den kein Signiergerät herausgibt: Fragen Sie seinen Schlüssel unter Schlüssel danach oder geben Sie unter Weitere Optionen die Mnemonic des Schlüssels ein.";;
 restore-locked
 => "None of the keys given opens this backup."
-=> "None of the keys given opens this backup.";;
-restore-mnemonic-ack => "I understand the risk" => "I understand the risk"
+=> "Keiner der angegebenen Schlüssel öffnet diese Sicherung.";;
+restore-mnemonic-ack => "I understand the risk" => "Ich verstehe das Risiko"
 restore-mnemonic-cannot-decrypt
 => "Mnemonic is valid but cannot decrypt the file"
-=> "Mnemonic is valid but cannot decrypt the file";;
+=> "Die Mnemonic ist gültig, kann die Datei aber nicht entschlüsseln";;
 restore-mnemonic-field => "Mnemonic:" => "Mnemonic:"
 restore-mnemonic-warning
 => "UNSAFE: this option is not secure. Entering a mnemonic on a computer may result in theft of the funds."
 => "UNSICHER: Diese Option ist nicht sicher. Die Eingabe einer Mnemonic auf einem Computer kann zum Diebstahl der Guthaben führen.";;
 restore-name-field => "Name:" => "Name:"
-restore-network-field => "Network:" => "Network:"
-restore-no-file => "No file chosen" => "No file chosen"
-restore-open-failed => "The file is not read: %1" => "The file is not read: %1"
-restore-open-title => "Open Account Backup" => "Open Account Backup"
-restore-opened-device => "Decrypted with %1 %2" => "Decrypted with %1 %2"
+restore-network-field => "Network:" => "Netzwerk:"
+restore-no-file => "No file chosen" => "Keine Datei ausgewählt"
+restore-open-failed
+=> "The file is not read: %1"
+=> "Die Datei wurde nicht gelesen: %1";;
+restore-open-title => "Open Account Backup" => "Kontosicherung öffnen"
+restore-opened-device => "Decrypted with %1 %2" => "Entschlüsselt mit %1 %2"
 restore-opened-keys
 => "Decrypted with an xpub of the Keys tab"
 => "Mit einem Xpub aus dem Tab „Schlüssel“ entschlüsselt";;
 restore-opened-mnemonic
 => "Decrypted with the mnemonic given"
-=> "Decrypted with the mnemonic given";;
+=> "Mit der angegebenen Mnemonic entschlüsselt";;
 restore-opened-xpub
 => "Decrypted with the xpub given"
-=> "Decrypted with the xpub given";;
-restore-other-options => "Other options" => "Other options"
-restore-reading => "Reading the backup" => "Reading the backup"
-restore-requirements => "Restoring Needs" => "Restoring Needs"
-restore-restoring => "Restoring the account" => "Restoring the account"
+=> "Mit dem angegebenen Xpub entschlüsselt";;
+restore-other-options => "Other options" => "Weitere Optionen"
+restore-reading => "Reading the backup" => "Sicherung wird gelesen"
+restore-requirements => "Restoring Needs" => "Für die Wiederherstellung nötig"
+restore-restoring => "Restoring the account" => "Konto wird wiederhergestellt"
 restore-scan-key-help
 => "This backup opens only with the account's silent payment scan key, which no xpub gives: ask its key in Keys for it above, or enter the key's mnemonic below. Its scan path:"
-=> "This backup opens only with the account's silent payment scan key, which no xpub gives: ask its key in Keys for it above, or enter the key's mnemonic below. Its scan path:";;
-restore-title => "Restore Account" => "Restore Account"
+=> "Diese Sicherung lässt sich nur mit dem Silent-Payment-Scan-Schlüssel des Kontos öffnen, den kein Xpub liefert: Fragen Sie oben seinen Schlüssel unter Schlüssel danach oder geben Sie unten die Mnemonic des Schlüssels ein. Sein Scan-Pfad:";;
+restore-title => "Restore Account" => "Konto wiederherstellen"
 restore-unknown-format
 => "This file is not a backup Reckless reads: expected a BIP138 encrypted backup of a BIP139 wallet backup or of a descriptor, a BIP139 wallet backup or a descriptor."
-=> "This file is not a backup Reckless reads: expected a BIP138 encrypted backup of a BIP139 wallet backup or of a descriptor, a BIP139 wallet backup or a descriptor.";;
+=> "Diese Datei ist keine Sicherung, die Reckless lesen kann: Erwartet wird eine BIP138-verschlüsselte Sicherung einer BIP139-Wallet-Sicherung oder eines Deskriptors, eine BIP139-Wallet-Sicherung oder ein Deskriptor.";;
 restore-xpub-cannot-decrypt
 => "Xpub is valid but cannot decrypt this file"
-=> "Xpub is valid but cannot decrypt this file";;
+=> "Der Xpub ist gültig, kann diese Datei aber nicht entschlüsseln";;
 restore-xpub-field => "Xpub:" => "Xpub:"
-restore-xpub-file-field => "Xpub file:" => "Xpub file:"
+restore-xpub-file-field => "Xpub file:" => "Xpub-Datei:"
 restore-xpub-keys-text
 => "Or click a key of the Keys tab that belongs to this account:"
 => "Oder klicken Sie auf einen Schlüssel aus dem Tab „Schlüssel“, der zu diesem Konto gehört:";;
-route-primary-tooltip => "%1 · Primary" => "NONE"
-scan-progress-done => "All %1 parts received" => "NONE"
-scan-progress-parts => "%1 of %2 parts" => "NONE"
-scan-progress-waiting => "Waiting for the first part…" => "NONE"
+route-primary-tooltip => "%1 · Primary" => "%1 · Primär"
+scan-progress-done => "All %1 parts received" => "Alle %1 Teile empfangen"
+scan-progress-parts => "%1 of %2 parts" => "%1 von %2 Teilen"
+scan-progress-waiting
+=> "Waiting for the first part…"
+=> "Warten auf den ersten Teil…";;
 send-action-send => "Send" => "Senden"
 send-address => "Address:" => "Adresse:"
 send-address-reuse-warning
@@ -1393,12 +1673,12 @@ send-proceed-anyway => "Proceed anyway?" => "Trotzdem fortfahren?"
 send-recipients => "Payments" => "Zahlungen"
 send-scan-address-hint
 => "Show the address QR code to the camera."
-=> "Show the address QR code to the camera.";;
-send-scan-address-title => "Scan Address" => "Scan Address"
+=> "Zeigen Sie der Kamera den QR-Code der Adresse.";;
+send-scan-address-title => "Scan Address" => "Adresse scannen"
 send-sent-message
 => "The transaction was broadcast."
-=> "The transaction was broadcast.";;
-send-sent-title => "Transaction Sent" => "Transaction Sent"
+=> "Die Transaktion wurde übertragen.";;
+send-sent-title => "Transaction Sent" => "Transaktion gesendet"
 send-signing-failed => "Signing failed." => "Signierung fehlgeschlagen."
 send-summary-change => "Change" => "Wechselgeld"
 send-summary-fee => "Network fee" => "Netzwerkgebühr"
@@ -1419,13 +1699,13 @@ server-refuted-title
 => "Server Gave False Data"
 => "Server hat falsche Daten geliefert";;
 settings-backend-info => "Backend Info:" => "Backend-Info:"
-settings-backup => "Backup" => "Backup"
+settings-backup => "Backup" => "Sicherung"
 settings-backup-text-multikey
 => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys."
-=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It opens with any one of the policy's keys and holds no signing secret. The spending keys are never in it: they stay in Keys.";;
+=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes und Bezeichnungen. Sie lässt sich mit jedem der Schlüssel der Richtlinie öffnen und enthält kein Signiergeheimnis. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
 settings-backup-text-sp
 => "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys."
-=> "Saves this account to a file encrypted with BIP138: its descriptors, servers, address indexes and labels. It holds the account's scan key and opens only with it, from its key in Keys or its mnemonic. The spending keys are never in it: they stay in Keys.";;
+=> "Speichert dieses Konto in einer mit BIP138 verschlüsselten Datei: Deskriptoren, Server, Adressindizes und Bezeichnungen. Sie enthält den Scan-Schlüssel des Kontos und lässt sich nur mit ihm öffnen, über den Schlüssel unter Schlüssel oder dessen Mnemonic. Die Ausgabeschlüssel sind nie darin: Sie bleiben unter Schlüssel.";;
 settings-blindbit-address => "BlindBit URL" => "BlindBit-URL"
 settings-blindbit-url => "BlindBit URL:" => "BlindBit-URL:"
 settings-block-height => "Block Height:" => "Blockhöhe:"
@@ -1434,28 +1714,36 @@ settings-capabilities-template
 => "Tweaks Only: %1\nFull Basic: %2\nFull + Dust Filter: %3\nCut-Through + Dust Filter: %4"
 => "Nur Tweaks: %1\nVollständig einfach: %2\nVollständig + Dust-Filter: %3\nCut-Through + Dust-Filter: %4";;
 settings-connection => "Connection" => "Verbindung"
-settings-disable-account-one => "1 open account closes" => "NONE"
+settings-disable-account-one
+=> "1 open account closes"
+=> "1 offenes Konto wird geschlossen";;
 settings-disable-account-one-text
 => "%1 comes from this plugin and will close. Enable the plugin again to reopen it."
-=> "NONE";;
-settings-disable-accounts => "%1 open accounts close" => "NONE"
+=> "%1 stammt aus diesem Plugin und wird geschlossen. Aktivieren Sie das Plugin wieder, um es erneut zu öffnen.";;
+settings-disable-accounts
+=> "%1 open accounts close"
+=> "%1 offene Konten werden geschlossen";;
 settings-disable-accounts-text
 => "%1 come from this plugin and will close. Enable the plugin again to reopen them."
-=> "NONE";;
-settings-disable-no-account => "No open account uses this plugin." => "NONE"
+=> "%1 stammen aus diesem Plugin und werden geschlossen. Aktivieren Sie das Plugin wieder, um sie erneut zu öffnen.";;
+settings-disable-no-account
+=> "No open account uses this plugin."
+=> "Kein offenes Konto verwendet dieses Plugin.";;
 settings-disable-question
 => "Disable “%1” (%2)? Reckless stops the plugin and all of its modules."
 => "„%1“ (%2) deaktivieren? Reckless beendet das Plugin und alle seine Module.";;
-settings-disable-refused => "Could not disable %1" => "NONE"
+settings-disable-refused
+=> "Could not disable %1"
+=> "%1 konnte nicht deaktiviert werden";;
 settings-disable-refused-text
 => "The plugin refused to stop. It stays enabled. Close its accounts, then try again."
 => "Das Plugin ließ sich nicht beenden. Es bleibt aktiviert. Schließen Sie seine Konten und versuchen Sie es erneut.";;
 settings-disable-themes
 => "Its themes (%1) are removed. If one is in use, Reckless switches to Light."
-=> "NONE";;
-settings-disable-title => "Disable Plugin" => "NONE"
+=> "Seine Themen (%1) werden entfernt. Ist eines davon in Gebrauch, wechselt Reckless zu Hell.";;
+settings-disable-title => "Disable Plugin" => "Plugin deaktivieren"
 settings-electrum-address => "Electrum Address" => "Electrum-Adresse"
-settings-electrum-height => "Electrum Block Height:" => "Electrum Block Height:"
+settings-electrum-height => "Electrum Block Height:" => "Electrum-Blockhöhe:"
 settings-electrum-server => "Electrum Server:" => "Electrum-Server:"
 settings-extension-settings => "Extension Settings" => "Erweiterungseinstellungen"
 settings-failed-start-electrum
@@ -1472,7 +1760,7 @@ settings-height => "Height %1" => "Höhe %1"
 settings-language => "Language:" => "Sprache:"
 settings-language-saved
 => "Language saved. Restart Reckless to apply it everywhere."
-=> "NONE";;
+=> "Sprache gespeichert. Starten Sie Reckless neu, um sie überall anzuwenden.";;
 settings-network => "Network:" => "Netzwerk:"
 settings-no-account-loaded => "No account loaded" => "Kein Konto geladen"
 settings-placeholder-blindbit
@@ -1481,76 +1769,82 @@ settings-placeholder-blindbit
 settings-placeholder-electrum
 => "host:port (e.g. 127.0.0.1:50001)"
 => "Host:Port (z. B. 127.0.0.1:50001)";;
-settings-plugin-add-failed => "Could not add the plugin" => "NONE"
-settings-plugin-added => "%1 added, off: turn it on to load it." => "NONE"
+settings-plugin-add-failed
+=> "Could not add the plugin"
+=> "Das Plugin konnte nicht hinzugefügt werden";;
+settings-plugin-added
+=> "%1 added, off: turn it on to load it."
+=> "%1 hinzugefügt, ausgeschaltet: Schalten Sie es ein, um es zu laden.";;
 settings-plugin-bookkeeping-pending
 => "Bundle and private data were removed. Grant and settings cleanup is pending. Use Remove to finish."
-=> "Bundle and private data were removed. Grant and settings cleanup is pending. Use Remove to finish.";;
+=> "Paket und private Daten wurden entfernt. Das Aufräumen von Freigaben und Einstellungen steht noch aus. Verwenden Sie Entfernen, um es abzuschließen.";;
 settings-plugin-bundle-pending
 => "Private data was removed. Installed bundle cleanup is pending. Use Remove to retry."
-=> "Private data was removed. Installed bundle cleanup is pending. Use Remove to retry.";;
+=> "Die privaten Daten wurden entfernt. Das Löschen des installierten Pakets steht noch aus. Verwenden Sie Entfernen, um es erneut zu versuchen.";;
 settings-plugin-disabled
 => "%1 was disabled. Its saved data was kept."
-=> "%1 was disabled. Its saved data was kept.";;
+=> "%1 wurde deaktiviert. Die gespeicherten Daten wurden behalten.";;
 settings-plugin-drop
 => "Drop a plugin ZIP bundle on this window to add it. Any filename or extension is accepted; loose libraries, JSON files and folders are not. Built-in modules are not listed here."
-=> "NONE";;
+=> "Ziehen Sie ein Plugin-ZIP-Paket auf dieses Fenster, um es hinzuzufügen. Jeder Dateiname und jede Endung wird akzeptiert; lose Bibliotheken, JSON-Dateien und Ordner nicht. Integrierte Module sind hier nicht aufgeführt.";;
 settings-plugin-manager => "Plugin Manager" => "Plugin-Verwaltung"
-settings-plugin-not-reckless => "This library is not a Reckless plugin." => "NONE"
+settings-plugin-not-reckless
+=> "This library is not a Reckless plugin."
+=> "Diese Bibliothek ist kein Reckless-Plugin.";;
 settings-plugin-removal-interrupted
 => "Removal was interrupted. Private data may already be cleared. Use Remove to finish cleanup."
-=> "Removal was interrupted. Private data may already be cleared. Use Remove to finish cleanup.";;
+=> "Das Entfernen wurde unterbrochen. Private Daten sind möglicherweise bereits gelöscht. Verwenden Sie Entfernen, um das Aufräumen abzuschließen.";;
 settings-plugin-removed
 => "%1 was removed with its saved state and accounts."
-=> "%1 was removed with its saved state and accounts.";;
+=> "%1 wurde samt gespeicherten Daten und Konten entfernt.";;
 settings-plugin-removing
 => "Removing %1. Waiting for shutdown and private-data cleanup."
-=> "Removing %1. Waiting for shutdown and private-data cleanup.";;
+=> "%1 wird entfernt. Warten auf das Beenden und das Löschen der privaten Daten.";;
 settings-plugin-state-read-failed
 => "Could not read pending plugin removals"
-=> "Could not read pending plugin removals";;
+=> "Ausstehende Plugin-Entfernungen konnten nicht gelesen werden";;
 settings-plugin-state-read-failed-text
 => "Plugin controls are unavailable until application state can be read. Unlock or restore access, then try again. Known removal records have been kept. %1"
-=> "Plugin controls are unavailable until application state can be read. Unlock or restore access, then try again. Known removal records have been kept. %1";;
+=> "Die Plugin-Steuerung ist nicht verfügbar, bis der Anwendungszustand gelesen werden kann. Entsperren Sie den Zugriff oder stellen Sie ihn wieder her und versuchen Sie es erneut. Bekannte Einträge zu Entfernungen wurden behalten. %1";;
 settings-plugin-stop-failed
 => "Plugin shutdown or removal failed"
-=> "Plugin shutdown or removal failed";;
+=> "Beenden oder Entfernen des Plugins fehlgeschlagen";;
 settings-plugin-stop-interrupted
 => "Removal stopped before private cleanup. Use Remove to finish shutdown and deletion."
-=> "Removal stopped before private cleanup. Use Remove to finish shutdown and deletion.";;
+=> "Das Entfernen wurde vor dem Löschen der privaten Daten angehalten. Verwenden Sie Entfernen, um das Beenden und Löschen abzuschließen.";;
 settings-plugin-stopping
 => "Unavailable during shutdown or removal. After an error, use Remove to retry cleanup."
-=> "Unavailable during shutdown or removal. After an error, use Remove to retry cleanup.";;
+=> "Während des Beendens oder Entfernens nicht verfügbar. Verwenden Sie nach einem Fehler Entfernen, um das Aufräumen zu wiederholen.";;
 settings-plugin-threw
 => "The plugin failed: %1"
 => "Das Plugin ist fehlgeschlagen: %1";;
 settings-plugin-updated
 => "%1 updated: it loads the new version once turned off and on again."
-=> "NONE";;
-settings-price-currency => "Currency" => "Currency"
-settings-price-none => "None" => "None"
-settings-price-source => "Source" => "Source"
-settings-price-unavailable => "%1 (unavailable)" => "%1 (unavailable)"
-settings-prices => "Price feed" => "Price feed"
-settings-remove-plugin => "Remove" => "Remove"
-settings-remove-question => "Remove %1?" => "Remove %1?"
+=> "%1 aktualisiert: Die neue Version wird geladen, sobald es aus- und wieder eingeschaltet wurde.";;
+settings-price-currency => "Currency" => "Währung"
+settings-price-none => "None" => "Keine"
+settings-price-source => "Source" => "Quelle"
+settings-price-unavailable => "%1 (unavailable)" => "%1 (nicht verfügbar)"
+settings-prices => "Price feed" => "Kursquelle"
+settings-remove-plugin => "Remove" => "Entfernen"
+settings-remove-question => "Remove %1?" => "%1 entfernen?"
 settings-remove-warning
 => "This permanently deletes the installed plugin and all of its saved state and accounts. There is no keep-data option. Reinstalling starts with empty data. Shared signer keys and other plugins' accounts are not deleted."
-=> "This permanently deletes the installed plugin and all of its saved state and accounts. There is no keep-data option. Reinstalling starts with empty data. Shared signer keys and other plugins' accounts are not deleted.";;
+=> "Dies löscht das installierte Plugin sowie alle seine gespeicherten Daten und Konten endgültig. Die Daten können nicht behalten werden. Eine Neuinstallation beginnt ohne Daten. Gemeinsam genutzte Signierschlüssel und Konten anderer Plugins werden nicht gelöscht.";;
 settings-section-belongs
 => "These settings belong to %1. Changes apply when you leave this page."
-=> "NONE";;
+=> "Diese Einstellungen gehören zu %1. Änderungen werden übernommen, wenn Sie diese Seite verlassen.";;
 settings-section-fallback => "Section %1" => "Abschnitt %1"
-settings-section-from => "From %1." => "NONE"
+settings-section-from => "From %1." => "Von %1."
 settings-theme => "Theme:" => "Thema:"
 settings-theme-dark => "Dark" => "Dunkel"
 settings-theme-light => "Light" => "Hell"
-settings-theme-provided-by => "Provided by %1." => "NONE"
+settings-theme-provided-by => "Provided by %1." => "Bereitgestellt von %1."
 settings-title => "Settings" => "Einstellungen"
 sp-account-restore
 => "Restore Silent Payment Wallet"
-=> "Restore Silent Payment Wallet";;
-sp-account-type => "Silent Payment Wallet" => "Silent Payment Wallet"
+=> "Silent-Payment-Wallet wiederherstellen";;
+sp-account-type => "Silent Payment Wallet" => "Silent-Payment-Wallet"
 sp-instance-not-found
 => "SP instance not found: %1"
 => "SP-Instanz nicht gefunden: %1";;
@@ -1560,60 +1854,72 @@ spend-refuted-message
 spend-refuted-title
 => "Reported Spend Not Found"
 => "Gemeldete Ausgabe nicht gefunden";;
-state-choice-device => "Signing Device" => "NONE"
+state-choice-device => "Signing Device" => "Signiergerät"
 state-choice-device-sub
 => "Plug it in and unlock it at every start. The key is derived on the device and never stored."
-=> "NONE";;
-state-choice-password => "Password" => "NONE"
+=> "Schließen Sie es bei jedem Start an und entsperren Sie es. Der Schlüssel wird auf dem Gerät abgeleitet und nie gespeichert.";;
+state-choice-password => "Password" => "Passwort"
 state-choice-password-sub
 => "Type it at every start. Forget it and the accounts and keys kept here are lost."
-=> "NONE";;
+=> "Geben Sie es bei jedem Start ein. Wenn Sie es vergessen, sind die hier aufbewahrten Konten und Schlüssel verloren.";;
 state-clear-text
 => "Reckless found data it did not encrypt: %1. Reckless now encrypts everything it keeps and does not convert older data. Move ~/.reckless/ away or delete it, then start Reckless again."
-=> "NONE";;
-state-clear-title => "Unencrypted Data Found" => "NONE"
-state-device-confirm => "Confirm on Your Device" => "NONE"
-state-device-confirm-sub => "Reckless asks %1 for the key at %2." => "NONE"
-state-device-failed => "The device did not give the key: %1" => "NONE"
-state-device-pick => "Pick a ready device." => "NONE"
+=> "Reckless hat Daten gefunden, die es nicht verschlüsselt hat: %1. Reckless verschlüsselt jetzt alles, was es aufbewahrt, und konvertiert keine älteren Daten. Verschieben oder löschen Sie ~/.reckless/ und starten Sie Reckless dann erneut.";;
+state-clear-title => "Unencrypted Data Found" => "Unverschlüsselte Daten gefunden"
+state-device-confirm => "Confirm on Your Device" => "Auf Ihrem Gerät bestätigen"
+state-device-confirm-sub
+=> "Reckless asks %1 for the key at %2."
+=> "Reckless fragt %1 nach dem Schlüssel unter %2.";;
+state-device-failed
+=> "The device did not give the key: %1"
+=> "Das Gerät hat den Schlüssel nicht geliefert: %1";;
+state-device-pick => "Pick a ready device." => "Wählen Sie ein bereites Gerät."
 state-device-text
 => "Plug in the device, unlock it and open its Bitcoin app, then pick it."
-=> "NONE";;
-state-device-title => "Protect Reckless · Signing Device" => "NONE"
+=> "Schließen Sie das Gerät an, entsperren Sie es, öffnen Sie seine Bitcoin-App und wählen Sie es dann aus.";;
+state-device-title
+=> "Protect Reckless · Signing Device"
+=> "Reckless schützen · Signiergerät";;
 state-device-unreachable
 => "The device did not take the request. Unplug it and try again."
-=> "NONE";;
-state-no-device => "No Device Connected" => "NONE"
-state-no-device-sub => "Plug in your signing device and unlock it." => "NONE"
-state-password-sealing => "Sealing the Key" => "NONE"
+=> "Das Gerät hat die Anfrage nicht angenommen. Ziehen Sie es ab und versuchen Sie es erneut.";;
+state-no-device => "No Device Connected" => "Kein Gerät verbunden"
+state-no-device-sub
+=> "Plug in your signing device and unlock it."
+=> "Schließen Sie Ihr Signiergerät an und entsperren Sie es.";;
+state-password-sealing => "Sealing the Key" => "Schlüssel wird versiegelt"
 state-password-sealing-sub
 => "Encrypting the key with the password. This takes a few seconds."
-=> "NONE";;
+=> "Der Schlüssel wird mit dem Passwort verschlüsselt. Das dauert einige Sekunden.";;
 state-password-text
 => "The password opens Reckless at every start. If you forget it, Reckless cannot open what it keeps here: wipe ~/.reckless/ and start again."
-=> "NONE";;
-state-password-title => "Protect Reckless · Password" => "NONE"
+=> "Das Passwort öffnet Reckless bei jedem Start. Wenn Sie es vergessen, kann Reckless nicht öffnen, was es hier aufbewahrt: Löschen Sie ~/.reckless/ und beginnen Sie neu.";;
+state-password-title
+=> "Protect Reckless · Password"
+=> "Reckless schützen · Passwort";;
 state-setup-text
 => "Reckless encrypts everything it keeps on this computer: accounts, keys and settings. Pick what unlocks it at every start. It cannot be changed later."
-=> "NONE";;
-state-setup-title => "Protect Reckless" => "NONE"
+=> "Reckless verschlüsselt alles, was es auf diesem Computer aufbewahrt: Konten, Schlüssel und Einstellungen. Wählen Sie, womit es bei jedem Start entsperrt wird. Das kann später nicht geändert werden.";;
+state-setup-title => "Protect Reckless" => "Reckless schützen"
 state-unlock-device-text
 => "Plug in the signing device Reckless was protected with, unlock it and open its Bitcoin app: Reckless asks it for its key."
-=> "NONE";;
-state-unlock-password-text => "Enter the password that unlocks Reckless." => "NONE"
-state-unlock-title => "Unlock Reckless" => "NONE"
+=> "Schließen Sie das Signiergerät an, mit dem Reckless geschützt wurde, entsperren Sie es und öffnen Sie seine Bitcoin-App: Reckless fragt es nach seinem Schlüssel.";;
+state-unlock-password-text
+=> "Enter the password that unlocks Reckless."
+=> "Geben Sie das Passwort ein, das Reckless entsperrt.";;
+state-unlock-title => "Unlock Reckless" => "Reckless entsperren"
 state-unlock-wrong-key
 => "No connected device's key opens Reckless. Plug in the device Reckless was protected with."
-=> "NONE";;
-state-unlocking => "Unlocking" => "NONE"
+=> "Kein Schlüssel eines verbundenen Geräts öffnet Reckless. Schließen Sie das Gerät an, mit dem Reckless geschützt wurde.";;
+state-unlocking => "Unlocking" => "Wird entsperrt"
 state-unlocking-sub
 => "Opening the key with the password. This takes a few seconds."
-=> "NONE";;
-state-unreadable-title => "Reckless Cannot Start" => "NONE"
-status-backend => "Blockchain from %1" => "Blockchain from %1"
-status-backend-connected => "Connected to %1" => "Connected to %1"
-status-backend-disconnected => "%1 disconnected" => "%1 disconnected"
-status-backend-missing => "%1 not installed" => "%1 not installed"
+=> "Der Schlüssel wird mit dem Passwort geöffnet. Das dauert einige Sekunden.";;
+state-unreadable-title => "Reckless Cannot Start" => "Reckless kann nicht starten"
+status-backend => "Blockchain from %1" => "Blockchain von %1"
+status-backend-connected => "Connected to %1" => "Verbunden mit %1"
+status-backend-disconnected => "%1 disconnected" => "%1 getrennt"
+status-backend-missing => "%1 not installed" => "%1 nicht installiert"
 status-connected-blindbit
 => "Connected to blindbit-oracle at %1"
 => "Verbunden mit blindbit-oracle unter %1";;
@@ -1626,7 +1932,7 @@ status-disconnecting => "Disconnecting..." => "Wird getrennt..."
 status-electrum-disconnected => "Electrum disconnected" => "Electrum getrennt"
 status-electrum-unused
 => "Not used: no segwit or taproot address"
-=> "Not used: no segwit or taproot address";;
+=> "Nicht verwendet: keine Segwit- oder Taproot-Adresse";;
 status-not-configured => "Not configured" => "Nicht konfiguriert"
 status-scanning => "Scanning..." => "Wird gescannt..."
 status-scanning-progress => "Scanning... %1 / %2" => "Wird gescannt... %1 / %2"
