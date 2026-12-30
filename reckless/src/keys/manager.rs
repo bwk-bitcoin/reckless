@@ -496,8 +496,9 @@ impl KeyManager {
 
     /// Whether the route supports transaction-independent cache preparation: a QR
     /// key only when its recorded device advertises the cache capability, a connected
-    /// Ledger only when its app does. A disconnected Ledger counts as supporting it: it
-    /// holds sessions only when its app gave them.
+    /// USB device only when it does: a Coldcard binds its nonces to the transaction. A
+    /// disconnected Ledger counts as supporting it: it holds sessions only when its app
+    /// gave them.
     fn cache_support(&self, fingerprint: Fingerprint, route: Option<RouteKind>) -> bool {
         match route {
             Some(RouteKind::Qr) => self.records.get(&fingerprint).is_some_and(|record| {
@@ -506,9 +507,15 @@ impl KeyManager {
                     .iter()
                     .any(|device| device.capabilities & CAPABILITY_MUSIG_CACHE != 0)
             }),
-            Some(RouteKind::Usb) => self.live_device_for(fingerprint).is_none_or(|device| {
-                !ledger_nonces::is_ledger(&device.kind) || supports_nonce_cache(device.capabilities)
-            }),
+            Some(RouteKind::Usb) => match self.live_device_for(fingerprint) {
+                Some(device) => supports_nonce_cache(device.capabilities),
+                None => self.records.get(&fingerprint).is_some_and(|record| {
+                    record
+                        .devices
+                        .iter()
+                        .any(|device| ledger_nonces::is_ledger(&device.kind))
+                }),
+            },
             Some(RouteKind::SdCard) => false,
             _ => true,
         }
@@ -551,8 +558,9 @@ impl KeyManager {
                     musig_sessions::count_for(fingerprint, policy, RouteKind::Hot) > 0
                 }
                 Some(RouteKind::Usb) => {
-                    musig_sessions::count_for(fingerprint, policy, RouteKind::Usb) > 0
-                        || self.usb_allocation(fingerprint, policy, real)
+                    self.cache_support(fingerprint, route)
+                        && (musig_sessions::count_for(fingerprint, policy, RouteKind::Usb) > 0
+                            || self.usb_allocation(fingerprint, policy, real))
                 }
                 Some(RouteKind::Qr) => {
                     musig_sessions::qr_ready(fingerprint, policy, real).map_err(Error::State)?

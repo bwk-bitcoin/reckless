@@ -2046,6 +2046,35 @@ pub fn ledger_nonce_sign(
     response
 }
 
+/// See the bridge declaration.
+pub fn usb_bound_request(
+    fingerprint: &str,
+    policy: &str,
+    psbt_v2_hex: &str,
+    routes: Vec<ffi::MusigSignerRoute>,
+) -> ffi::SignResult {
+    let request = (|| -> Result<String, ledger_nonces::SigningError> {
+        let bytes = hex::decode(psbt_v2_hex).map_err(|e| e.to_string())?;
+        let parsed = psbt::parse_v2(&bytes).map_err(|e| e.to_string())?;
+        if psbt::musig_nonces_complete(&parsed).map_err(|e| e.to_string())? {
+            return Ok(psbt_v2_hex.to_string());
+        }
+        let fp = parse_fingerprint(fingerprint)?;
+        ledger_nonces::prepare_bound_request(fp, policy, &bytes, &plan_routes(&routes))
+            .map(hex::encode)
+    })();
+    match request {
+        Ok(psbt_v2_hex) => ffi::SignResult {
+            is_ok: true,
+            error: String::new(),
+            wrong_password: false,
+            musig_session: false,
+            psbt_v2_hex,
+        },
+        Err(error) => failed_ledger_sign(error),
+    }
+}
+
 pub fn ledger_nonce_merge(
     fingerprint: &str,
     policy: &str,

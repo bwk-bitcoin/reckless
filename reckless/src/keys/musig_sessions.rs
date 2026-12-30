@@ -1504,7 +1504,7 @@ mod tests {
 
     use crate::{
         keys::{
-            manager::{KeyManager, KeyManagerImpl, UnusableReason},
+            manager::{KeyManager, KeyManagerImpl, LiveDevice, UnusableReason},
             musig_sessions::{
                 binding, can_publish, check_round2, count, descriptor, expression_slots, finish_at,
                 owned_expressions, prepare_at, prepare_bound_request_at, prepare_request_at,
@@ -1514,7 +1514,7 @@ mod tests {
             },
             record::{DeviceRecord, KeyRecord, RouteKind},
             store::KeyStore,
-            CAPABILITY_MUSIG,
+            CAPABILITY_MUSIG, CAPABILITY_MUSIG_CACHE, CAPABILITY_ORDINARY, CAPABILITY_TAPROOT,
         },
         state_crypt,
     };
@@ -2916,6 +2916,44 @@ mod tests {
                 .unusable,
             Some(UnusableReason::DeviceNotConnected),
             "active cache allocation never enables offline round two"
+        );
+    }
+
+    /// A session made on a synthetic transaction, as Reckless once asked a Coldcard for,
+    /// is none of a device binding its nonces to the transaction.
+    #[test]
+    fn a_connected_device_without_the_cache_capability_has_no_session_ready() {
+        let tmp = TempDir::new().expect("temporary cache");
+        let policy = simple_policy(72, 73, 0);
+        let mut manager = ledger_manager(tmp.path(), &[&policy]);
+        fetch_sessions(tmp.path(), &policy, 1, 1);
+        refresh_at(tmp.path(), policy.fingerprint).expect("snapshot");
+        let transaction = v2(real(&policy, 1, 17, 1));
+        let mut cached = |kind: &str, capabilities| {
+            manager.set_live_devices(vec![LiveDevice {
+                id: "device".into(),
+                kind: kind.into(),
+                model: String::new(),
+                serial: String::new(),
+                module: "hwi".into(),
+                version: String::new(),
+                capabilities,
+                fingerprint: Some(policy.fingerprint),
+            }]);
+            let plan = manager.signing_plan(&transaction).expect("signing plan");
+            let candidate = plan
+                .candidates
+                .iter()
+                .find(|candidate| candidate.fingerprint == policy.fingerprint)
+                .expect("the device's key");
+            assert!(candidate.unusable.is_none(), "{kind} signs MuSig2");
+            (candidate.cache_supported, candidate.cache_ready)
+        };
+        let musig = CAPABILITY_ORDINARY | CAPABILITY_TAPROOT | CAPABILITY_MUSIG;
+        assert_eq!(cached("coldcard", musig), (false, false));
+        assert_eq!(
+            cached("ledger", musig | CAPABILITY_MUSIG_CACHE),
+            (true, true)
         );
     }
 

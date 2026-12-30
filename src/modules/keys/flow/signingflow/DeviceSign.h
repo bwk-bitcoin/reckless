@@ -41,7 +41,7 @@ public:
                QString fingerprint, QObject *parent = nullptr);
     ~DeviceSign() override;
     // Asks the device to sign for the wallet `descriptor`. `routes` name each pending
-    // MuSig2 signer's route, for a Ledger's first request to take every session.
+    // MuSig2 signer's route, for the first request to take every session.
     void start(const QString &descriptor, const QHash<QString, KeyRouteKind> &routes);
 
 signals:
@@ -51,6 +51,7 @@ signals:
 
 public slots:
     void onPrepared();
+    void onBound();
     void onMerged();
     void onInvalidated();
     void onNoncesFetched(const QString &error);
@@ -61,6 +62,8 @@ public slots:
 
 protected:
     void prepareLedger();
+    // Any other device binds its MuSig2 nonces to the transaction.
+    void prepareBound();
     void fetchNonces();
     void sendPayload(const QString &payload);
     // Stops listening to the device and deletes this once the answer is out.

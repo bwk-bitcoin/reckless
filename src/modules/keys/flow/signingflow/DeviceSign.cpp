@@ -84,12 +84,51 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
         prepareLedger();
         return;
     }
+    prepareBound();
+}
+
+void DeviceSign::prepareBound() {
+    m_result = std::make_shared<SignResult>();
+    auto result = m_result;
+    auto *thread = QThread::create([result, fingerprint = m_fingerprint.toStdString(),
+                                    descriptor = m_descriptor.toStdString(),
+                                    psbt = m_psbt_v2_hex.toStdString(),
+                                    routes = KeysModule::toBridgeRoutes(m_routes)]() mutable {
+        *result = ::usb_bound_request(fingerprint, descriptor, psbt, std::move(routes));
+    });
+    connect(thread, &QThread::finished, this, &DeviceSign::onBound, qontrol::UNIQUE);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater, qontrol::UNIQUE);
+    thread->start();
+}
+
+void DeviceSign::onBound() {
+    if (m_module.isNull()) {
+        fail(UsbError::Failed, TR("keys-module-not-ready"));
+        return;
+    }
+    if (!m_result->is_ok) {
+        emit m_module->nonceSessionsChanged();
+        fail(UsbError::Failed, KeysModule::toQt(m_result->error),
+             m_result->musig_session ? plugin::SignError::MusigSession : plugin::SignError::Other);
+        return;
+    }
+    auto request = KeysModule::toQt(m_result->psbt_v2_hex);
+    if (request != m_psbt_v2_hex) {
+        // The other signers' sessions were taken: the answer merges into the
+        // transaction carrying their nonces.
+        m_psbt_v2_hex = request;
+        emit m_module->nonceSessionsChanged();
+    }
+    if (m_device.isNull()) {
+        fail(UsbError::Disconnected, QString());
+        return;
+    }
     // A Coldcard needs a MuSig2 session open for a wallet with a musig() internal key,
     // even on a single-key leaf: the payload then lists that key's participants.
     bool coldcard = host::ask(m_device.data(), &ISigner::brand)
                         .startsWith(QStringLiteral("coldcard"), Qt::CaseInsensitive);
     auto psbt = m_psbt_v2_hex.toStdString();
-    auto wallet = descriptor.toStdString();
+    auto wallet = m_descriptor.toStdString();
     auto payload = ::usb_sign_payload(rust::Str(psbt), rust::Str(wallet), coldcard);
     if (!payload.is_ok) {
         fail(UsbError::Failed, KeysModule::toQt(payload.error));

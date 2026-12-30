@@ -3064,6 +3064,18 @@ mod ffi {
             open_musig_session: bool,
         ) -> PsbtPayloadResult;
 
+        /// The PSBT to ask of a USB device that binds its MuSig2 nonces to the
+        /// transaction (a Coldcard). Once its own nonces are in, it takes the session of
+        /// every other pending signer, as the device signs from the complete set.
+        /// Unchanged in the device's nonce round, past the nonce round, or with no
+        /// MuSig2 input. Reads and writes storage: call it off the GUI thread.
+        fn usb_bound_request(
+            fingerprint: &str,
+            policy: &str,
+            psbt_v2_hex: &str,
+            routes: Vec<MusigSignerRoute>,
+        ) -> SignResult;
+
         /// Merges a USB device's v0 signed answer back into the original v2 PSBT,
         /// keeping its silent-payment input tweaks and ECDH shares. Only signature
         /// fields are copied. Cheap; safe to call from the GUI thread.
@@ -4128,9 +4140,9 @@ pub use keys::{
         ledger_nonce_refresh, ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt,
         musig_session_count, musig_session_limit, musig_session_plan, musig_session_refresh,
         musig_session_restart, new_keys_module, qr_musig_accept, qr_musig_prepare_material,
-        qr_musig_sign_material, usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial,
-        KeyFileCommit, KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign,
-        QrResponse, SealedHotKey,
+        qr_musig_sign_material, usb_bound_request, usb_merge_signed, usb_sign_payload,
+        AccountXpubUsage, HotMaterial, KeyFileCommit, KeyFilePreview, KeysModule, LedgerNonceFetch,
+        QrMusigPrepare, QrMusigSign, QrResponse, SealedHotKey,
     },
     capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };
