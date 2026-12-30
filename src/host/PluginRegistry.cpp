@@ -1662,9 +1662,10 @@ void PluginRegistry::deactivateModule(IModule *module) {
     m_launcher_instances.remove(module);
     m_module_owner.remove(module);
 
-    // A module that goes away must not leave a request pinning polling on forever.
+    // A module that goes away must not leave a request pinning polling on, or off, forever.
     if (auto *host = Host::get(); host != nullptr) {
         host->requestSignerPolling(module, false);
+        host->pauseSignerPolling(module, false);
     }
     if (auto *hostImpl = dynamic_cast<HostImpl *>(Host::get()); hostImpl != nullptr) {
         hostImpl->dropCaller(module);

@@ -478,6 +478,10 @@ public:
     // ORed: polling runs while any module wants it. Asking twice is asking once.
     void requestSignerPolling(IModule *requester, bool enabled);
 
+    // has the devices left alone while a module talks to one by itself: no polling until
+    // every pause ends, whatever the requests. One flag per module.
+    void pauseSignerPolling(IModule *requester, bool paused);
+
     // asks every enabled module to list() again, so the launcher and account
     // discovery see an instance a module just persisted. Starts nothing.
     void refreshLauncher();
@@ -1277,6 +1281,12 @@ The keys module asks while the Keys tab is visible **or** while any key of the c
 has a USB route: signing, address checks, xpub fetches and registrations with such a key need
 its device already listed when their flow opens, from whatever tab they start. So polling stays
 on for as long as a USB key exists, by design.
+
+A module that talks to a device by itself, to update its firmware for example, first calls
+`Host::get()->pauseSignerPolling(this, true)`, and `false` once done. The polling stops until
+no module pauses it, and the requests stand meanwhile. The listing thread sees it after a sleep
+of up to 2 seconds, and an exchange it started then still has to end: wait before using the
+device. A module that is disabled has its pause dropped for it.
 
 When the global flag flips, **every** module is told through `IModule::setSignerPolling`,
 whether or not it asked for anything, and a module enabled later is told the current value as

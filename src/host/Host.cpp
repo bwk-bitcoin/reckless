@@ -150,6 +150,8 @@ HostImpl::HostImpl() : QObject(nullptr), m_i18n(new HostI18nImpl()) {
             qontrol::UNIQUE);
     connect(this, &HostImpl::signerPollingRequested, this, &HostImpl::onSignerPollingRequested,
             qontrol::UNIQUE);
+    connect(this, &HostImpl::signerPollingPauseRequested, this,
+            &HostImpl::onSignerPollingPauseRequested, qontrol::UNIQUE);
     connect(this, &HostImpl::refreshLauncherRequested, this, &HostImpl::onRefreshLauncherRequested,
             qontrol::UNIQUE);
 }
@@ -198,6 +200,10 @@ void HostImpl::setKeys(IKeys *keys, IModule *owner) {
 
 void HostImpl::requestSignerPolling(IModule *requester, bool enabled) {
     emit signerPollingRequested(requester, enabled);
+}
+
+void HostImpl::pauseSignerPolling(IModule *requester, bool paused) {
+    emit signerPollingPauseRequested(requester, paused);
 }
 
 void HostImpl::refreshLauncher() {
@@ -277,8 +283,29 @@ void HostImpl::onSignerPollingRequested(IModule *requester, bool enabled) {
     } else {
         m_signer_polling_requests.remove(requester);
     }
+    updateSignerPolling();
+}
 
-    bool polling = !m_signer_polling_requests.isEmpty();
+void HostImpl::onSignerPollingPauseRequested(IModule *requester, bool paused) {
+    assertGuiThread();
+    if (requester == nullptr) {
+        qWarning() << "Host: ignoring a signer polling pause from no module";
+        return;
+    }
+    if (paused && m_closing_callers.contains(requester)) {
+        return;
+    }
+
+    if (paused) {
+        m_signer_polling_pauses.insert(requester);
+    } else {
+        m_signer_polling_pauses.remove(requester);
+    }
+    updateSignerPolling();
+}
+
+void HostImpl::updateSignerPolling() {
+    bool polling = !m_signer_polling_requests.isEmpty() && m_signer_polling_pauses.isEmpty();
     if (polling == m_signer_polling) {
         return;
     }

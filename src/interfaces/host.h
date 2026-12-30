@@ -218,4 +218,11 @@ public:
     [[nodiscard]] virtual auto createConfirmModal(QWidget *over,
                                                   const plugin::Confirmation &request)
         -> QDialog * = 0;
+
+    // A module that talks to a signing device by itself (a firmware update) has the devices
+    // left alone while `paused`: nothing polls them, whatever requestSignerPolling() asks
+    // for, until every pause ends. One flag per module, dropped with it. Every module has
+    // been told through IModule::setSignerPolling() once a call on the GUI thread returns;
+    // an exchange started before may still take a few seconds to end.
+    virtual void pauseSignerPolling(IModule *requester, bool paused) = 0;
 };

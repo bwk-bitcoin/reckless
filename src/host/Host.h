@@ -66,6 +66,7 @@ public:
     auto requestAccess(IModule *caller, plugin::Access wanted) -> plugin::Access override;
     [[nodiscard]] auto storage(IModule *caller) -> IStorage * override;
     void requestSignerPolling(IModule *requester, bool enabled) override;
+    void pauseSignerPolling(IModule *requester, bool paused) override;
     void refreshLauncher() override;
 
     TabId openTab(QWidget *content, IInstance *owner,
@@ -134,6 +135,7 @@ signals:
     void retireInstanceRequested(IInstance *self);
     void setKeysRequested(IKeys *keys, IModule *owner);
     void signerPollingRequested(IModule *requester, bool enabled);
+    void signerPollingPauseRequested(IModule *requester, bool paused);
     void refreshLauncherRequested();
     void feePreferencesWritten(quint8 mode, const QString &source, const QString &error);
 
@@ -143,6 +145,7 @@ private slots:
     void onRetireInstanceRequested(IInstance *self);
     void onSetKeysRequested(IKeys *keys, IModule *owner);
     void onSignerPollingRequested(IModule *requester, bool enabled);
+    void onSignerPollingPauseRequested(IModule *requester, bool paused);
     void onRefreshLauncherRequested();
     void onHostedTabCloseRequested(QWidget *content);
     void onWizardModalFinished(int result);
@@ -190,6 +193,9 @@ protected:
     static void supplyUnsupported(host::ServiceAssembly &assembly, backend::ServiceKind kind);
 
 private:
+    // Tells the modules when the polling starts or stops.
+    void updateSignerPolling();
+
     struct TabEntry {
         TabId id = 0;
         QPointer<QWidget> content;
@@ -259,6 +265,7 @@ private:
     QHash<uint64_t, uint64_t> m_storage_sessions;
     bool m_grants_abandoned = false;
     QHash<IModule *, bool> m_signer_polling_requests;
+    QSet<IModule *> m_signer_polling_pauses;
     bool m_signer_polling = false;
     QHash<TabId, TabEntry> m_tabs;
     QHash<IInstance *, TabId> m_tab_by_owner;

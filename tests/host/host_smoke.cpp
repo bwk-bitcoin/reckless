@@ -788,6 +788,26 @@ auto main(int argc, char *argv[]) -> int {
     check(pollingSpy.count() == 2, "the last request going away should flip the flag off");
     check(!module->polling() && !other->polling(), "every module should be told to stop");
 
+    // ===== polling: a pause of any module wins over every request =====
+    module->pausePolling(true);
+    module->requestPolling(true);
+    check(pollingSpy.count() == 2 && !module->polling(), "a request should not end a pause");
+    module->pausePolling(false);
+    check(pollingSpy.count() == 3 && module->polling() && other->polling(),
+          "a request made during a pause should stand once it ends");
+
+    other->pausePolling(true);
+    check(pollingSpy.count() == 4 && !module->polling() && !other->polling(),
+          "a pause should stop the polling another module asked for");
+    module->pausePolling(true);
+    other->pausePolling(false);
+    check(pollingSpy.count() == 4 && !module->polling(),
+          "polling should stay off while another module still pauses it");
+    module->pausePolling(true);
+    module->pausePolling(false);
+    check(pollingSpy.count() == 5 && module->polling(), "pausing twice should end at once");
+    module->requestPolling(false);
+
     // ===== a module that answers before returning is still heard =====
     // The real built-in modules emit their list()/autoStart() results from inside the
     // call, so the answer lands before the registry has recorded the pending request.

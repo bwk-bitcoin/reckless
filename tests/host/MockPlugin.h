@@ -295,6 +295,10 @@ public:
         Host::get()->requestSignerPolling(this, enabled);
     }
 
+    void pausePolling(bool paused) {
+        Host::get()->pauseSignerPolling(this, paused);
+    }
+
     [[nodiscard]] auto polling() const -> bool {
         return m_polling;
     }
