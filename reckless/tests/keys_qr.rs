@@ -1012,6 +1012,48 @@ fn test_an_alias_registered_with_another_descriptor_is_its_own_refusal() {
     );
 }
 
+/// A device that kept the wallet from an earlier registration refuses to register it
+/// again: it holds it.
+#[test]
+fn a_wallet_the_device_already_holds_is_registered() {
+    let taken = || {
+        response::Body::Error(response::ErrorBody {
+            message_type: MessageType::RegisterDescriptor,
+            error: response::Error::AlreadyRegistered,
+            message: "Alias already registered".to_string(),
+        })
+    };
+    let mut session = QrSession::new();
+    session
+        .register_descriptor(&musig_policy())
+        .expect("registration request");
+    let encoded = respond(&session, taken());
+    let answer = session.decode_response(&encoded).expect("registered");
+    assert!(
+        matches!(
+            &answer,
+            QrResponse::Registration {
+                registered: true,
+                stored: Some(true),
+                proof: None,
+                ..
+            }
+        ),
+        "expected a kept registration, got {answer:?}"
+    );
+    assert!(session.outstanding_id().is_none(), "the request is over");
+
+    // A check registers nothing: the same answer to it is a refusal.
+    session
+        .check_registration(&musig_policy())
+        .expect("check request");
+    let encoded = respond(&session, taken());
+    assert!(matches!(
+        session.decode_response(&encoded),
+        Err(Error::AlreadyRegistered { .. })
+    ));
+}
+
 // ws-plaude/silent#106: 0x0E, 0x0F and the unreadable request reply are their own errors.
 #[test]
 fn test_an_unsupported_operation_is_its_own_refusal() {

@@ -83,6 +83,9 @@ struct Outstanding {
     /// The BIP-352 account a `GetSpDescriptor` request asked, which the descriptor
     /// answered must be of. `None` for every other request.
     sp_account: Option<ProtocolPath>,
+    /// The alias a registration asks the device to keep the wallet under. `None` for
+    /// every other request, a registration check included.
+    registering: Option<String>,
     /// The nonce cache exchange of a Nonce Preparation request or of a Signing
     /// request naming a cached session. `None` for every other request.
     musig: Option<MusigOutstanding>,
@@ -182,11 +185,16 @@ impl QrSession {
     }
 
     pub fn register_descriptor(&mut self, descriptor: &str) -> Result<QrRequest, Error> {
+        let alias = hwi::wallet_name(descriptor);
         let body = request::Body::RegisterDescriptor(request::RegisterDescriptor {
-            descriptor_alias: hwi::wallet_name(descriptor),
+            descriptor_alias: alias.clone(),
             descriptor: Some(self.account_body(descriptor)?),
         });
-        self.issue(body, None, None, None)
+        let request = self.issue(body, None, None, None)?;
+        if let Some(outstanding) = self.outstanding.as_mut() {
+            outstanding.registering = Some(alias);
+        }
+        Ok(request)
     }
 
     /// Asks the device to forget the wallet `descriptor` (bipqr Unregister Descriptor,
@@ -377,6 +385,7 @@ impl QrSession {
             original_psbt_v2: None,
             signatures_into: None,
             sp_account: None,
+            registering: None,
             musig: Some(musig),
         });
         QrRequest { id, message }
@@ -401,6 +410,7 @@ impl QrSession {
             original_psbt_v2,
             signatures_into: None,
             sp_account: None,
+            registering: None,
             musig: None,
         });
         Ok(QrRequest { id, message })
@@ -448,6 +458,20 @@ impl QrSession {
         let body = response.body;
         match &body {
             response::Body::Error(e) if musig && e.error == response::Error::MusigSession => {}
+            // The alias is a hash of the descriptor: a device holding it holds this wallet,
+            // kept from an earlier registration.
+            response::Body::Error(e) if e.error == response::Error::AlreadyRegistered => {
+                let Some(alias) = outstanding.registering.clone() else {
+                    return Err(refusal(e));
+                };
+                self.outstanding = None;
+                return Ok(QrResponse::Registration {
+                    alias,
+                    registered: true,
+                    stored: Some(true),
+                    proof: None,
+                });
+            }
             response::Body::Error(e) => return Err(refusal(e)),
             body if body.message_type() != expected_type => {
                 return Err(Error::ResponseKindMismatch {
