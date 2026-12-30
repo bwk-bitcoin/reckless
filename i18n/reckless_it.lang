@@ -374,13 +374,19 @@ flow-scan-wrong-request-body
 => "NONE";;
 flow-scan-wrong-request-title => "This code answers a different request" => "NONE"
 flow-sd-load-body
-=> "Insert the card in the device, sign, then load %1 back."
-=> "NONE";;
+=> "Insert the card in the device, sign, then load the file the device wrote."
+=> "Inserisci la scheda nel dispositivo, firma, poi carica il file scritto dal dispositivo.";;
 flow-sd-load-title => "2. Sign on the device, then load the signed file" => "NONE"
 flow-sd-read-error-body
 => "The file is not a signed transaction for this wallet. Pick the file the device wrote."
 => "NONE";;
 flow-sd-read-error-title => "Could not read the signed file" => "NONE"
+flow-sd-round-nonces
+=> "MuSig2 round 1 of 2: the device adds its nonces. It signs on a second trip, once every signer has added theirs."
+=> "Round MuSig2 1 di 2: il dispositivo aggiunge i suoi nonce. Firma in un secondo passaggio, quando ogni firmatario ha aggiunto i propri.";;
+flow-sd-round-sign
+=> "MuSig2 round 2 of 2: the device signs."
+=> "Round MuSig2 2 di 2: il dispositivo firma.";;
 flow-sd-save-body => "Reckless saves %1. Copy it to the SD card." => "NONE"
 flow-sd-save-title => "1. Save the unsigned transaction" => "NONE"
 flow-sd-write-error-body

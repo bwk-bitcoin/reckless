@@ -6,6 +6,7 @@
 #include "catalog/containers/ModalActions.h"
 #include "catalog/containers/ViewSlots.h"
 #include "catalog/display/Badge.h"
+#include "catalog/display/Label.h"
 #include "catalog/feedback/Notice.h"
 #include "i18n/Tr.h"
 #include "modules/keys/KeysModule.h"
@@ -27,7 +28,6 @@ namespace keys::flow {
 namespace {
 
 const QString UNSIGNED_SUFFIX = QStringLiteral("-unsigned.psbt");
-const QString SIGNED_SUFFIX = QStringLiteral("-signed.psbt");
 const QString PSBT_EXTENSION = QStringLiteral(".psbt");
 
 // A file name inside a sentence, set in the mono face.
@@ -67,6 +67,10 @@ void SdRouteFlow::view() {
 // ===== SD card view =====
 
 void SdRouteFlow::initSd() {
+    m_sd_round = new catalog::Label(roundText(), catalog::LabelRole::Body);
+    m_sd_round->setTone(catalog::LabelTone::Secondary);
+    m_sd_round->setWordWrap(true);
+    m_sd_round->setVisible(!m_sd_round->text().isEmpty());
     m_sd_save_row = new catalog::SelectRow;
     m_sd_save_row->setTitle(TR("flow-sd-save-title"));
     m_sd_save_row->setSub(
@@ -74,8 +78,7 @@ void SdRouteFlow::initSd() {
     m_sd_save_row->setClickable(false);
     m_sd_load_row = new catalog::SelectRow;
     m_sd_load_row->setTitle(TR("flow-sd-load-title"));
-    m_sd_load_row->setSub(
-        TR("flow-sd-load-body").arg(monoFileName(request().wallet_name + SIGNED_SUFFIX)));
+    m_sd_load_row->setSub(TR("flow-sd-load-body"));
     m_sd_load_row->setClickable(false);
     m_sd_write_error = new catalog::Notice(catalog::Notice::Tone::Error);
     m_sd_write_error->setTitle(TR("flow-sd-write-error-title"));
@@ -94,6 +97,19 @@ void SdRouteFlow::initSd() {
     m_sd_actions->addAction(m_sd_load_retry);
 }
 
+auto SdRouteFlow::roundText() const -> QString {
+    auto plan = module()->rust()->signing_plan(rust::String(psbt().toStdString()));
+    if (!plan.is_ok || !plan.musig_inputs) {
+        return {};
+    }
+    for (const auto &candidate : plan.candidates) {
+        if (QString::fromStdString(std::string(candidate.fingerprint)) == row().fingerprint) {
+            return candidate.nonces_done ? TR("flow-sd-round-sign") : TR("flow-sd-round-nonces");
+        }
+    }
+    return {};
+}
+
 void SdRouteFlow::connectSd() {
     connect(m_sd_save, &QPushButton::clicked, this, &SdRouteFlow::onNextClicked, qontrol::UNIQUE);
     connect(m_sd_save_retry, &QPushButton::clicked, this, &SdRouteFlow::onNextClicked,
@@ -108,6 +124,7 @@ void SdRouteFlow::connectSd() {
 auto SdRouteFlow::viewSd() -> QWidget * {
     return (new qontrol::Column)
         ->spacing(resolve(Spacing::M))
+        ->push(m_sd_round)
         ->push(m_sd_save_row)
         ->push(m_sd_load_row)
         ->push(m_sd_write_error)
@@ -159,9 +176,9 @@ void SdRouteFlow::saveSd() {
 
 void SdRouteFlow::loadSd() {
     QDir folder(m_sd_dir.isEmpty() ? QDir::homePath() : m_sd_dir);
-    QString path = QFileDialog::getOpenFileName(
-        this, TR("keys-sd-load-title"), folder.filePath(request().wallet_name + SIGNED_SUFFIX),
-        TR("keys-sd-filter"));
+    // No name preset: each device names the file it writes its own way.
+    QString path = QFileDialog::getOpenFileName(this, TR("keys-sd-load-title"), folder.path(),
+                                                TR("keys-sd-filter"));
     if (path.isEmpty()) {
         return;
     }

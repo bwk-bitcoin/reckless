@@ -539,8 +539,6 @@ flow-sd-save-body => "Reckless saves %1. Copy it to the SD card."
 
 flow-sd-load-title => "2. Sign on the device, then load the signed file"
 
-flow-sd-load-body => "Insert the card in the device, sign, then load %1 back."
-
 flow-sd-write-error-title => "Could not save the file"
 
 flow-sd-write-error-body
@@ -1970,3 +1968,12 @@ musig-span-hour
 
 musig-span-under-hour
 => "less than 1 hour";;
+
+flow-sd-load-body
+=> "Insert the card in the device, sign, then load the file the device wrote.";;
+
+flow-sd-round-nonces
+=> "MuSig2 round 1 of 2: the device adds its nonces. It signs on a second trip, once every signer has added theirs.";;
+
+flow-sd-round-sign
+=> "MuSig2 round 2 of 2: the device signs.";;

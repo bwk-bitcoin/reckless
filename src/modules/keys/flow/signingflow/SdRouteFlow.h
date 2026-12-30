@@ -10,6 +10,7 @@
 
 namespace catalog {
 class Button;
+class Label;
 class ModalActions;
 class Notice;
 class SelectRow;
@@ -42,6 +43,9 @@ protected:
 
     // SD card view
     void initSd();
+    // Which of its two MuSig2 rounds the key does on this trip, empty for a PSBT that
+    // needs a single one.
+    [[nodiscard]] auto roundText() const -> QString;
     void connectSd();
     [[nodiscard]] auto viewSd() -> QWidget *;
     void showSd();
@@ -56,6 +60,7 @@ private:
     SdPhase m_sd_phase = SdPhase::Save;
     SdFailure m_sd_failure = SdFailure::None;
     QWidget *m_sd_step = nullptr;
+    catalog::Label *m_sd_round = nullptr;
     catalog::SelectRow *m_sd_save_row = nullptr;
     catalog::SelectRow *m_sd_load_row = nullptr;
     catalog::Notice *m_sd_write_error = nullptr;
