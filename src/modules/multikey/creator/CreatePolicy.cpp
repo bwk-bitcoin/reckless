@@ -51,9 +51,6 @@ namespace {
 constexpr std::array<Network, 4> NETWORKS = {Network::Regtest, Network::Signet, Network::Testnet,
                                              Network::Bitcoin};
 
-// exec() result of a window closed to run a keys-module flow in its place.
-constexpr int FLOW_RESULT = QDialog::Accepted + 1;
-
 const char *const K_INDEX = "pathIndex";
 const char *const K_FINGERPRINT = "fingerprint";
 
@@ -219,15 +216,6 @@ void CreatePolicy::reject() {
     if (m_creation_worker == nullptr) {
         catalog::Modal::reject();
     }
-}
-
-auto CreatePolicy::exec() -> int {
-    int result = catalog::Modal::exec();
-    while (result == FLOW_RESULT) {
-        runFlow();
-        result = catalog::Modal::exec();
-    }
-    return result;
 }
 
 void CreatePolicy::init() {
@@ -1127,22 +1115,17 @@ void CreatePolicy::showStatus(const QString &text, catalog::LabelTone tone) {
     m_status_label->setVisible(!text.isEmpty());
 }
 
-void CreatePolicy::runFlow() {
+void CreatePolicy::runFlow(Flow flow) {
     if (!refreshNetworkKeys()) {
         return;
     }
-    auto flow = m_pending_flow;
-    m_pending_flow = Flow::None;
     auto *keys = Host::get()->keys(MusigCreatorModule::get());
     if (keys == nullptr) {
         return;
     }
     switch (flow) {
-    case Flow::None:
-        break;
     case Flow::Xpub: {
         auto req = beginAsk(Ask::Xpub, m_flow_fingerprint);
-        // Returns once the flow's window has closed, its answer delivered.
         keys->xpub(req, account::toPublic<plugin::Network>(network()), m_flow_fingerprint,
                    accountPath());
         showXpubs();
@@ -1150,7 +1133,6 @@ void CreatePolicy::runFlow() {
     }
     case Flow::Verify: {
         auto req = beginAsk(Ask::Verify, m_flow_fingerprint);
-        // Returns once the flow's window has closed, its answer delivered.
         keys->verifyAddress(req, account::toPublic<plugin::Network>(network()),
                             QString::fromStdString(std::string(m_address.descriptor)),
                             QString::fromStdString(std::string(m_address.path)),
@@ -1360,8 +1342,7 @@ void CreatePolicy::onXpubRowClicked() {
         return;
     }
     m_flow_fingerprint = fingerprint;
-    m_pending_flow = Flow::Xpub;
-    done(FLOW_RESULT);
+    runFlow(Flow::Xpub);
 }
 
 void CreatePolicy::onNameEdited([[maybe_unused]] const QString &text) {
@@ -1449,8 +1430,7 @@ void CreatePolicy::onVerifyRowClicked() {
     }
     // The key's own flow, no signer picker: the click picked it.
     m_flow_fingerprint = fingerprint;
-    m_pending_flow = Flow::Verify;
-    done(FLOW_RESULT);
+    runFlow(Flow::Verify);
 }
 
 void CreatePolicy::onElectrumEdited() {

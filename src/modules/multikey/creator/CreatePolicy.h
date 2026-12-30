@@ -68,9 +68,6 @@ public:
     CreatePolicy();
     ~CreatePolicy() override;
     void reject() override;
-    // A keys-module flow closes this window and runs in its place, then shows this
-    // window again with the answer.
-    auto exec() -> int override;
 
 signals:
     void creationReady(AccountCreationResult result);
@@ -106,8 +103,8 @@ public slots:
     void onKeysCancelled(ReqId req_id);
 
 protected:
-    // The keys-module flow this window closed to run.
-    enum class Flow : std::uint8_t { None, Xpub, Verify };
+    // A keys-module flow, in its own window over this one.
+    enum class Flow : std::uint8_t { Xpub, Verify };
     // The step a request to a key is for.
     enum class Ask : std::uint8_t { Xpub, Register, Verify };
 
@@ -211,8 +208,8 @@ protected:
     [[nodiscard]] auto needsRegister(const QString &fingerprint) const -> bool;
     // An error under the actions of the view on display, empty `text` hides it.
     void showStatus(const QString &text, catalog::LabelTone tone);
-    // Runs the flow the window closed for, once it has closed.
-    void runFlow();
+    // Opens `flow` for the key m_flow_fingerprint. Its answer may come during the call.
+    void runFlow(Flow flow);
     // Sends a request to the key `fingerprint` for `ask`: the id the answer comes with.
     // Recorded before the call, as the answer may come during it.
     auto beginAsk(Ask ask, const QString &fingerprint) -> ReqId;
@@ -314,8 +311,7 @@ private:
     bool m_backed_up = false;
     // Requests to keys in flight, by request id.
     QHash<ReqId, KeyAsk> m_asks;
-    Flow m_pending_flow = Flow::None;
-    // The key the flow this window closed for is for.
+    // The key the last flow asked is for.
     QString m_flow_fingerprint;
     // Distinct keys of the paths, in path order.
     QStringList m_fingerprints;

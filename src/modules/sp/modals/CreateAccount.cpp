@@ -46,9 +46,6 @@ constexpr auto MAINNET_ELECTRUM_URL = "electrum.pythcoiner.dev:50002";
 // Regtest BlindBit when the app found no local regtest setup.
 constexpr auto REGTEST_BLINDBIT_URL = "http://localhost:8080";
 
-// exec() result of a window closed to fetch a descriptor or an xpub in its place.
-constexpr int FETCH_RESULT = QDialog::Accepted + 1;
-
 // The BIP44-style purpose of each sub-account's xpub path.
 constexpr int TAPROOT_PURPOSE = 86;
 constexpr int SEGWIT_PURPOSE = 84;
@@ -208,15 +205,6 @@ void CreateAccount::view() {
     setWidth(ModalWidth::XL);
 }
 
-auto CreateAccount::exec() -> int {
-    int result = catalog::Modal::exec();
-    while (result == FETCH_RESULT) {
-        runFetch();
-        result = catalog::Modal::exec();
-    }
-    return result;
-}
-
 auto CreateAccount::network() const -> Network {
     return static_cast<Network>(m_network_combo->currentData().toInt());
 }
@@ -360,6 +348,9 @@ void CreateAccount::clearFetched() {
     m_descriptor_fingerprint.clear();
     m_taproot_descriptor.clear();
     m_segwit_descriptor.clear();
+    // An answer still to come is the previous key's.
+    m_descriptor_req_id = 0;
+    m_xpub_req_id = 0;
 }
 
 void CreateAccount::onKeyClicked() {
@@ -400,20 +391,17 @@ void CreateAccount::onFetchClicked() {
     }
     auto *button = sender();
     if (button == m_get_sp) {
-        m_pending_fetch = Fetch::SilentPayment;
-    } else if (button == m_get_taproot) {
-        m_pending_fetch = Fetch::Taproot;
-    } else if (button == m_get_segwit) {
-        m_pending_fetch = Fetch::Segwit;
-    } else {
+        runFetch(Fetch::SilentPayment);
         return;
     }
-    // A cached xpub needs no modal: this window stays open.
-    if (m_pending_fetch != Fetch::SilentPayment && takeCachedXpub(m_pending_fetch.value())) {
-        m_pending_fetch.reset();
+    if (button != m_get_taproot && button != m_get_segwit) {
         return;
     }
-    done(FETCH_RESULT);
+    auto fetch = button == m_get_taproot ? Fetch::Taproot : Fetch::Segwit;
+    // A cached xpub needs no window.
+    if (!takeCachedXpub(fetch)) {
+        runFetch(fetch);
+    }
 }
 
 auto CreateAccount::takeCachedXpub(Fetch fetch) -> bool {
@@ -435,15 +423,12 @@ auto CreateAccount::takeCachedXpub(Fetch fetch) -> bool {
     return true;
 }
 
-void CreateAccount::runFetch() {
+void CreateAccount::runFetch(Fetch fetch) {
     auto *bus = Host::get()->keys(SpModule::get());
-    if (!m_pending_fetch.has_value() || bus == nullptr) {
+    if (bus == nullptr) {
         return;
     }
-    Fetch fetch = m_pending_fetch.value();
-    m_pending_fetch.reset();
     m_fetch_error->setVisible(false);
-    // Each returns once the flow's window has closed, its answer delivered.
     switch (fetch) {
     case Fetch::SilentPayment:
         m_descriptor_req_id = bus->newRequest();
@@ -458,9 +443,7 @@ void CreateAccount::runFetch() {
                   subAccountPath(fetch == Fetch::Taproot ? TAPROOT_PURPOSE : SEGWIT_PURPOSE));
         break;
     }
-    refreshKeyRows();
-    updateActions();
-    adjustSize();
+    refreshFetched();
 }
 
 auto CreateAccount::subAccountPath(int purpose) const -> QString {
@@ -484,6 +467,7 @@ void CreateAccount::onSpDescriptorReady(ReqId req_id, const QString &descriptor,
     if (m_segwit_descriptor.isEmpty()) {
         takeCachedXpub(Fetch::Segwit);
     }
+    refreshFetched();
 }
 
 void CreateAccount::onXpubReady(ReqId req_id, const QString &xpub, const QString &fingerprint,
@@ -493,6 +477,13 @@ void CreateAccount::onXpubReady(ReqId req_id, const QString &xpub, const QString
     }
     m_xpub_req_id = 0;
     applyXpub(m_xpub_fetch, fingerprint, xpub);
+    refreshFetched();
+}
+
+void CreateAccount::refreshFetched() {
+    refreshKeyRows();
+    updateActions();
+    adjustSize();
 }
 
 void CreateAccount::applyXpub(Fetch fetch, const QString &fingerprint, const QString &xpub) {

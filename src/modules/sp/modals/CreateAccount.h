@@ -39,9 +39,6 @@ public:
     CreateAccount();
     ~CreateAccount() override;
     void reject() override;
-    // The descriptor fetch closes this window and runs the keys module's flow in its
-    // place, then shows this window again with the answer.
-    auto exec() -> int override;
 
 signals:
     void backendInfoReady(BackendInfo info);
@@ -85,8 +82,11 @@ protected:
     void clearFetched();
     void applyNetworkDefaults();
     void showFetchError(const QString &message);
-    // Runs the fetch the last click asked for, once this window has closed.
-    void runFetch();
+    // Asks the selected key for `fetch`, in the keys module's window over this one. The
+    // answer may come during the call.
+    void runFetch(Fetch fetch);
+    // Shows what the selected key has given so far.
+    void refreshFetched();
     // Takes a sub-account's xpub from the key's cache, in place: true when it was there.
     auto takeCachedXpub(Fetch fetch) -> bool;
     // Keeps the sub-account descriptor built on `xpub`, or shows why it could not be.
@@ -132,8 +132,6 @@ private:
     ReqId m_register_req_id = 0;
     // The descriptors still to register before the account is written.
     QStringList m_to_register;
-    // What the window closed to fetch, run by exec() in its place.
-    std::optional<Fetch> m_pending_fetch;
     // The sub-account the outstanding xpub request is for.
     Fetch m_xpub_fetch = Fetch::Taproot;
 };
