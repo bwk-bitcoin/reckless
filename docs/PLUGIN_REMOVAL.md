@@ -5,7 +5,7 @@ incompatible and failed-to-load plugins. Removal uses installed metadata and doe
 not construct a plugin that is not running. Built-in plugins cannot be removed.
 
 Confirmation names the plugin and warns that its installed bundle, saved state and
-accounts are deleted. Back leaves installation, grants, runtime and storage alone.
+accounts are deleted. Cancel leaves installation, grants, runtime and storage alone.
 There is no keep-data choice. Disable preserves private data.
 
 ## Native shutdown contract

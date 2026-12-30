@@ -26,11 +26,14 @@ void RemovePlugin::init() {
     m_question = new catalog::Label(QString(), catalog::LabelRole::Body);
     m_question->setWordWrap(true);
     m_warning = new catalog::Notice(catalog::Notice::Tone::Warning);
+    m_cancel_btn = catalog::btnCancel();
     m_remove_btn = catalog::btnRemovePlugin();
 }
 
 void RemovePlugin::doConnect() {
     connect(m_remove_btn, &QPushButton::clicked, this, &RemovePlugin::onRemoveClicked,
+            qontrol::UNIQUE);
+    connect(m_cancel_btn, &QPushButton::clicked, this, &RemovePlugin::onCancelClicked,
             qontrol::UNIQUE);
 }
 
@@ -39,8 +42,13 @@ void RemovePlugin::onRemoveClicked() {
     accept();
 }
 
+void RemovePlugin::onCancelClicked() {
+    reject();
+}
+
 void RemovePlugin::view() {
     auto *actions = new catalog::ModalActions;
+    actions->addAction(m_cancel_btn);
     actions->addAction(m_remove_btn);
     setBody((new qontrol::Column)->spacing(resolve(Spacing::M))->push(m_question)->push(m_warning));
     setFooter(actions);
@@ -58,6 +66,7 @@ void RemovePlugin::changeEvent(QEvent *event) {
 void RemovePlugin::retranslateUi() {
     m_question->setText(TR("settings-remove-question").arg(m_name));
     m_warning->setText(TR("settings-remove-warning"));
+    m_cancel_btn->setText(TR("common-cancel"));
     m_remove_btn->setText(TR("btn-remove-plugin"));
     setWindowTitle(TR("settings-remove-plugin"));
     adjustSize();

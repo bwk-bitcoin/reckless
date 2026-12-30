@@ -1008,7 +1008,7 @@ void pluginRemovalUiSmoke(const QString &shots) {
                                           QStringLiteral("issue108-confirmation-wip.png"))),
                     "save the whole window with the removal confirmation over it");
         }
-        modal->reject();
+        click(modal, QStringLiteral("Cancel"));
     });
     removeButton()->click();
     require(cancelled.ran(), "Remove opens the destructive confirmation");

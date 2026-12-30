@@ -15,6 +15,7 @@ namespace modal {
 
 // The destructive confirmation of a plugin's removal, over the Settings tab
 // (ws-plaude/silent#108): names the plugin and warns that all of its data goes.
+// Cancel, or closing it, leaves the plugin installed.
 class RemovePlugin : public catalog::Modal {
     Q_OBJECT
 
@@ -26,6 +27,7 @@ signals:
 
 public slots:
     void onRemoveClicked();
+    void onCancelClicked();
 
 protected:
     void init();
@@ -39,6 +41,7 @@ private:
     QString m_name;
     catalog::Label *m_question = nullptr;
     catalog::Notice *m_warning = nullptr;
+    catalog::Button *m_cancel_btn = nullptr;
     catalog::Button *m_remove_btn = nullptr;
 };
 
