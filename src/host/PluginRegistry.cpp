@@ -2,7 +2,6 @@
 #include "Host.h"
 #include "PluginGuard.h"
 #include "PluginLibrary.h"
-#include "i18n/I18nManager.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/provider.h"
 #include "interfaces/instance.h"
@@ -959,9 +958,11 @@ QString PluginRegistry::pluginI18nDir(IPlugin *plugin) const {
 }
 
 void PluginRegistry::syncPluginTranslations(const QString &plugin_id, bool enabled) {
-    auto *plugin = pluginById(plugin_id);
+    if (!enabled) {
+        i18n::I18nManager::get()->unregisterAppCatalogs(plugin_id);
+    }
     auto *host = Host::get();
-    if (plugin == nullptr || host == nullptr || host->i18n() == nullptr) {
+    if (host == nullptr || host->i18n() == nullptr) {
         return;
     }
 
@@ -978,6 +979,12 @@ void PluginRegistry::syncPluginTranslations(const QString &plugin_id, bool enabl
         } else {
             i18n::I18nManager::get()->registerPluginCatalogs(plugin_id, recordIt->catalogs);
         }
+        i18n::I18nManager::get()->registerAppCatalogs(plugin_id, recordIt->app_catalogs);
+        return;
+    }
+
+    auto *plugin = pluginById(plugin_id);
+    if (plugin == nullptr) {
         return;
     }
 
@@ -1047,6 +1054,17 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
     for (const auto &catalog : opened.catalogs) {
         record.catalogs.insert(QString::fromStdString(std::string(catalog.name)),
                                QString::fromStdString(std::string(catalog.text)));
+    }
+    record.app_catalogs.clear();
+    for (const auto &catalog : opened.app_catalogs) {
+        record.app_catalogs.append(i18n::appCatalog(catalog));
+    }
+    if (opened.library_name.empty()) {
+        // It only translates the app: there is no code to run.
+        record.plugin_hash.clear();
+        record.load_error.clear();
+        syncPluginTranslations(plugin_id, true);
+        return true;
     }
 
     record.library = new PluginLibrary();
@@ -1120,7 +1138,7 @@ bool PluginRegistry::disablePlugin(const QString &plugin_id) {
         return false;
     }
 
-    if (recordIt->plugin == nullptr && recordIt->library == nullptr) {
+    if (!recordIt->enabled && recordIt->plugin == nullptr && recordIt->library == nullptr) {
         return true;
     }
     beginPluginStop(plugin_id, false);

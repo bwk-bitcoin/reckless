@@ -1828,6 +1828,9 @@ settings-language => "Language:" => "Idioma:"
 settings-language-saved
 => "Language saved. Restart Reckless to apply it everywhere."
 => "Idioma guardado. Reinicie Reckless para aplicarlo en todas partes.";;
+settings-language-unavailable
+=> "Its plugin is off or removed: English is shown until it is back."
+=> "Su plugin está desactivado o eliminado: se muestra el inglés hasta que vuelva.";;
 settings-network => "Network:" => "Red:"
 settings-no-account-loaded => "No account loaded" => "No hay cuenta cargada"
 settings-placeholder-blindbit

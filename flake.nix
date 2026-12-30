@@ -114,6 +114,8 @@
         ./reckless/Cargo.lock
         ./reckless/build.rs
         ./reckless/src
+        # The source an app catalog of a plugin is checked against.
+        ./i18n/reckless_en.lang
       ];
       guiSource = sourceOf [ ./CMakeLists.txt ./src ./i18n ./scripts ];
 

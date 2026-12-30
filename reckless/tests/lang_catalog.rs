@@ -1,6 +1,10 @@
 //! The catalogs a plugin ships are parsed and checked before any widget shows them.
 
-use reckless::lang_catalog::{check_plain, parse};
+use std::{fs, path::Path};
+
+use reckless::lang_catalog::{
+    check_app_catalog, check_autonym, check_plain, load_app_catalog, parse, valid_locale,
+};
 
 #[test]
 fn a_catalog_gives_its_translations_by_id() {
@@ -78,4 +82,51 @@ fn only_plain_text_reaches_a_widget() {
         Err("is over 4096 bytes".into()),
         "an oversized text is refused"
     );
+}
+
+#[test]
+fn a_locale_is_named_as_qt_names_it() {
+    for locale in ["nl", "fil", "pt_BR", "zh_Hant", "zh_Hant_TW", "es_419"] {
+        assert!(valid_locale(locale), "{locale} is a locale");
+    }
+    for locale in [
+        "", "n", "NL", "nl_", "nl-BE", "nl_be", "nl_BE_x", "pt_BRA", "../x", "é", "a_é",
+    ] {
+        assert!(!valid_locale(locale), "{locale:?} is not a locale");
+    }
+}
+
+/// Every language the app ships obeys the rules a plugin's does, so a plugin can start
+/// from any of its catalogs.
+#[test]
+fn the_built_in_catalogs_pass_the_checks_of_a_plugin() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
+    for locale in ["en", "de", "es", "fr", "it", "pt"] {
+        let text = fs::read_to_string(dir.join(format!("reckless_{locale}.lang")))
+            .expect("read a built-in catalog");
+        assert_eq!(check_app_catalog(&text), Ok(()), "the {locale} catalog");
+        let autonym = parse(&text)
+            .expect("a well formed catalog")
+            .remove("language-name");
+        assert_eq!(
+            autonym.as_deref().map(check_autonym),
+            Some(Ok(())),
+            "the {locale} catalog names its language"
+        );
+    }
+}
+
+/// The app may have changed a text since the catalog was admitted.
+#[test]
+fn a_loaded_app_catalog_drops_only_the_entries_that_no_longer_fit() {
+    let entries = load_app_catalog(
+        "common-yes => \"Ja\"\n\
+         status-connected-electrum => \"Verbonden\"\n\
+         gone-entry => \"Weg\"\n",
+    );
+    assert_eq!(
+        entries.into_iter().collect::<Vec<_>>(),
+        [("common-yes".to_string(), "Ja".to_string())]
+    );
+    assert!(load_app_catalog("not a catalog =>").is_empty());
 }

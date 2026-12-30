@@ -204,6 +204,7 @@ void navigationSmoke();
 void deletionSmoke();
 void keysContractSmoke(const QString &screenshots);
 void pluginBundleSmoke(const QString &bundle);
+void translationPluginSmoke();
 void pluginRemovalSmoke();
 void pluginThrowSmoke();
 void pluginRemovalUiSmoke(const QString &shots);
@@ -471,6 +472,13 @@ auto main(int argc, char *argv[]) -> int {
         Theme::init();
         smoke::pluginBundleSmoke(arguments.at(2));
         std::fprintf(stdout, "Plugin bundle smoke: OK\n");
+        return gOk ? 0 : 1;
+    }
+    if (arguments.contains(QStringLiteral("--translation-plugin"))) {
+        Theme::init();
+        Theme::get()->apply();
+        smoke::translationPluginSmoke();
+        std::fprintf(stdout, "Translation plugin smoke: OK\n");
         return gOk ? 0 : 1;
     }
     if (arguments.contains(QStringLiteral("--account-navigation"))) {

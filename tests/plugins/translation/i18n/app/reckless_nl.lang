@@ -1,0 +1,12 @@
+# A few entries only: the others stay in English.
+common-cancel => "Cancel" => "Annuleren"
+common-copy => "Copy" => "Kopiëren"
+common-yes => "Yes" => "Ja"
+history-title => "History" => "Geschiedenis"
+receive-title => "Receive" => "Ontvangen"
+send-action-send => "Send" => "Versturen"
+settings-language => "Language:" => "Taal:"
+settings-title => "Settings" => "Instellingen"
+status-connected-electrum
+=> "Connected to electrum at %1"
+=> "Verbonden met Electrum op %1";;

@@ -13,13 +13,14 @@ use std::{
 
 use flate2::{write::DeflateEncoder, Compression};
 use reckless::{
+    app_state,
     plugin_admission::{self, Compatibility},
     plugin_bundle, set_datadir, state_crypt, PluginMetadataKind,
 };
 use serde_json::{json, Value};
 
 const IID: &str = "dev.reckless.IPlugin/1.0";
-const MAX_ENTRIES: usize = 66;
+const MAX_ENTRIES: usize = 130;
 const MAX_ARCHIVE_BYTES: u64 = (256 + 16) * 1024 * 1024;
 const UNIX_REGULAR: u32 = 0o100_644;
 const UNIX_LINK: u32 = 0o120_777;
@@ -525,7 +526,7 @@ fn resource_limits_hold_before_and_while_decoding() {
     refused_bytes(
         dir,
         &zip(&many),
-        "archive holds 67 entries, expected 1 to 66",
+        "archive holds 131 entries, expected 1 to 130",
     );
 
     // Per entry declared size, before decoding.
@@ -669,8 +670,28 @@ fn the_manifest_schema_is_strict() {
             "invalid manifest.json",
         ),
         (
+            edited(&|m| m["format_version"] = json!(3)),
+            "unsupported bundle format version 3, expected 1 to 2",
+        ),
+        (
+            edited(&|m| m["format_version"] = json!(0)),
+            "unsupported bundle format version 0, expected 1 to 2",
+        ),
+        (
             edited(&|m| m["format_version"] = json!(2)),
-            "unsupported bundle format version 2, expected 1",
+            "missing field `app_translations`",
+        ),
+        (
+            edited(&|m| m["app_translations"] = json!([])),
+            "app_translations needs bundle format version 2",
+        ),
+        (
+            edited(&|m| m["app_translations"] = json!(null)),
+            "invalid manifest.json",
+        ),
+        (
+            edited(&|m| m["entry"] = json!({"kind": "translation"})),
+            "a translation entry needs bundle format version 2",
         ),
         (
             edited(&|m| m["id"] = json!("../escape")),
@@ -1028,4 +1049,227 @@ fn a_dropped_fifo_is_refused_without_waiting_for_a_writer() {
         .expect("install must not block on a FIFO")
         .expect_err("a FIFO is not a bundle");
     assert!(error.contains("is not a plugin bundle file"), "{error}");
+}
+
+/// The example of docs/I18N.md: a plugin that only translates the app.
+fn example(path: &str) -> Vec<u8> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/plugins/translation");
+    fs::read(root.join(path)).expect("read the example translation plugin")
+}
+
+fn example_manifest() -> Value {
+    serde_json::from_slice(&example("manifest.json")).expect("the example manifest is JSON")
+}
+
+const APP_CATALOG: &str = "i18n/app/reckless_nl.lang";
+
+/// The example bundle with another manifest and app catalog.
+fn translation_items(manifest: &Value, app_catalog: &[u8]) -> Vec<Item> {
+    vec![
+        Item::new("manifest.json", manifest.to_string().as_bytes()),
+        Item::new("i18n/reckless_nl.lang", &example("i18n/reckless_nl.lang")),
+        Item::new(APP_CATALOG, app_catalog).deflated(),
+    ]
+}
+
+#[test]
+fn a_translation_plugin_is_admitted_listed_loaded_and_removed_without_a_library() {
+    let state = store();
+    let dir = temp_dir::TempDir::new().expect("bundle dir");
+    let bundle = zip(&translation_items(
+        &example_manifest(),
+        &example(APP_CATALOG),
+    ));
+    let path = write(dir.path(), "dutch.zip", &bundle);
+    assert_eq!(
+        plugin_bundle::install(&path, &host()),
+        Ok("dutch".into()),
+        "the example bundle is admitted"
+    );
+    assert_eq!(sealed_files(&state).len(), 1, "one sealed bundle");
+
+    let metadata = plugin_bundle::plugin_metadata();
+    assert_eq!(metadata.len(), 1, "the plugin is listed");
+    assert_eq!(metadata[0].id, "dutch");
+    let descriptions: Vec<_> = metadata[0]
+        .descriptions
+        .iter()
+        .map(|description| (description.locale.as_str(), description.text.as_str()))
+        .collect();
+    assert_eq!(
+        descriptions,
+        [("nl", "Nederlandse vertaling van Reckless")],
+        "its own catalog translates its description"
+    );
+
+    let opened = plugin_bundle::plugin_library("dutch".into());
+    assert!(opened.is_ok, "the bundle opens: {}", opened.error);
+    assert!(
+        opened.library.is_empty() && opened.library_name.is_empty(),
+        "there is no library to load"
+    );
+    assert_eq!(opened.app_catalogs.len(), 1, "one language for the app");
+    let catalog = &opened.app_catalogs[0];
+    assert_eq!(
+        (catalog.plugin_id.as_str(), catalog.locale.as_str()),
+        ("dutch", "nl")
+    );
+    assert_eq!(catalog.autonym, "Nederlands");
+    let entry = |id: &str| {
+        catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.text.as_str())
+    };
+    assert_eq!(entry("send-action-send"), Some("Versturen"));
+    assert_eq!(
+        entry("status-connected-electrum"),
+        Some("Verbonden met Electrum op %1")
+    );
+    assert_eq!(entry("receive-addresses"), None, "it stays in English");
+
+    // Only an enabled plugin translates the app.
+    assert!(plugin_bundle::plugin_app_catalogs().is_empty());
+    assert_eq!(app_state::app_set_plugin_enabled("dutch".into(), true), "");
+    let enabled = plugin_bundle::plugin_app_catalogs();
+    assert_eq!(enabled.len(), 1, "the enabled plugin's language is given");
+    assert_eq!(enabled[0].entries.len(), catalog.entries.len());
+    assert_eq!(app_state::app_disable_plugin("dutch".into()), "");
+    assert!(plugin_bundle::plugin_app_catalogs().is_empty());
+
+    assert_eq!(app_state::app_begin_plugin_removal("dutch".into()), "");
+    assert_eq!(plugin_bundle::plugin_remove("dutch".into()), "");
+    assert!(plugin_bundle::list().is_empty(), "nothing is left of it");
+}
+
+#[test]
+fn an_app_catalog_the_app_could_not_show_is_refused() {
+    let state = store();
+    let dir = temp_dir::TempDir::new().expect("bundle dir");
+    let dir = dir.path();
+    let catalog = |text: &str| zip(&translation_items(&example_manifest(), text.as_bytes()));
+    for (text, fragment) in [
+        (
+            "status-connected-electrum => \"Verbonden\"\n",
+            "entry 'status-connected-electrum' does not hold the placeholders",
+        ),
+        (
+            "status-connected-electrum => \"Op %1 en %2\"\n",
+            "entry 'status-connected-electrum' does not hold the placeholders",
+        ),
+        (
+            "common-yes => \"<a href='x'>Ja</a>\"\n",
+            "entry 'common-yes' holds markup",
+        ),
+        (
+            "common-yes => \"Zie https://example.com\"\n",
+            "entry 'common-yes' holds a link the English text does not",
+        ),
+        (
+            "common-yes => \"Ja\\nen nee\"\n",
+            "entry 'common-yes' holds a line break the English text does not",
+        ),
+        (
+            "common-yes => \"\u{202E}aJ\"\n",
+            "entry 'common-yes' holds a control character",
+        ),
+        ("common-yes => \"\"\n", "entry 'common-yes' is empty"),
+        (
+            "other-plugin.title => \"Mijn titel\"\n",
+            "line 1: invalid catalog entry",
+        ),
+        ("common-yes => Ja\n", "line 1: invalid catalog entry"),
+        // Ids of another version are ignored, but something must be left.
+        (
+            "no-such-entry => \"Iets\"\nlanguage-name => \"Anders\"\n",
+            "translates no text of the app",
+        ),
+    ] {
+        refused_bytes(dir, &catalog(text), fragment);
+    }
+    refused_bytes(
+        dir,
+        &zip(&translation_items(&example_manifest(), b"\xff\xfe")),
+        "'i18n/app/reckless_nl.lang' is not UTF-8 text",
+    );
+    refused_bytes(
+        dir,
+        &zip(&translation_items(
+            &example_manifest(),
+            &vec![b'#'; 1024 * 1024 + 1],
+        )),
+        "'i18n/app/reckless_nl.lang' exceeds its 1048576 byte limit",
+    );
+    assert!(sealed_files(&state).is_empty(), "nothing was installed");
+}
+
+#[test]
+fn the_app_translations_of_a_manifest_are_strict() {
+    let dir = temp_dir::TempDir::new().expect("bundle dir");
+    let dir = dir.path();
+    let edited = |edit: &dyn Fn(&mut Value)| {
+        let mut manifest = example_manifest();
+        edit(&mut manifest);
+        zip(&translation_items(&manifest, &example(APP_CATALOG)))
+    };
+    let language = |locale: &str, autonym: &str| json!([{"locale": locale, "autonym": autonym}]);
+    for (bytes, fragment) in [
+        (
+            edited(&|m| m["app_translations"] = json!([])),
+            "a translation manifest declares no app_translations",
+        ),
+        (
+            edited(&|m| m["capabilities"] = json!(["feed"])),
+            "a translation manifest has no capabilities",
+        ),
+        (
+            edited(&|m| m["entry"]["library"] = json!("payload/x.so")),
+            "unknown field `library`",
+        ),
+        (
+            edited(&|m| m["app_translations"][0]["path"] = json!("x")),
+            "unknown field `path`",
+        ),
+        (
+            edited(&|m| m["app_translations"] = language("NL", "Nederlands")),
+            "invalid app translation locale 'NL'",
+        ),
+        (
+            edited(&|m| m["app_translations"] = language("../nl", "Nederlands")),
+            "invalid app translation locale '../nl'",
+        ),
+        (
+            edited(&|m| m["app_translations"] = language("nl", "<b>Nederlands</b>")),
+            "autonym of 'nl' holds markup",
+        ),
+        (
+            edited(&|m| m["app_translations"] = language("nl", &"n".repeat(41))),
+            "autonym of 'nl' is over 40 characters",
+        ),
+        (
+            edited(&|m| {
+                let entry = m["app_translations"][0].clone();
+                m["app_translations"] = json!([entry.clone(), entry]);
+            }),
+            "duplicate manifest app translation 'nl'",
+        ),
+        (
+            edited(&|m| m["app_translations"] = language("fy", "Frysk")),
+            "undeclared bundle entry 'i18n/app/reckless_nl.lang'",
+        ),
+        (
+            edited(&|m| m["translations"] = json!(["i18n/app/reckless_nl.lang"])),
+            "is not i18n/reckless_<locale>.lang",
+        ),
+    ] {
+        refused_bytes(dir, &bytes, fragment);
+    }
+    let mut missing = translation_items(&example_manifest(), b"");
+    missing.pop();
+    refused_bytes(
+        dir,
+        &zip(&missing),
+        "missing archive entry 'i18n/app/reckless_nl.lang'",
+    );
 }

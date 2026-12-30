@@ -1560,14 +1560,33 @@ mod ffi {
         pub text: String,
     }
 
+    /// One translated text of the app, by id.
+    #[derive(Debug, Clone)]
+    pub struct AppCatalogEntry {
+        pub id: String,
+        pub text: String,
+    }
+
+    /// A plugin's translation of the app itself, checked against the app's texts.
+    #[derive(Debug, Clone)]
+    pub struct PluginAppCatalog {
+        pub plugin_id: String,
+        pub locale: String,
+        /// The language's own name.
+        pub autonym: String,
+        pub entries: Vec<AppCatalogEntry>,
+    }
+
     /// An installed plugin's library and catalogs, opened from the state.
     #[derive(Debug, Clone)]
     pub struct PluginLibraryResult {
         pub is_ok: bool,
-        /// The library's file name, for its type.
+        /// The library's file name, for its type. Empty for a plugin that only
+        /// translates the app.
         pub library_name: String,
         pub library: Vec<u8>,
         pub catalogs: Vec<PluginCatalog>,
+        pub app_catalogs: Vec<PluginAppCatalog>,
         pub error: String,
     }
 
@@ -2333,6 +2352,10 @@ mod ffi {
 
         /// The library and catalogs of the installed plugin `plugin_id`.
         fn plugin_library(plugin_id: String) -> PluginLibraryResult;
+
+        /// The app catalogs of every enabled plugin, in plugin id order. Reads each
+        /// enabled plugin's bundle.
+        fn plugin_app_catalogs() -> Vec<PluginAppCatalog>;
 
         /// Host only, after a durable removal checkpoint and completed native unload.
         /// Purges private/legacy data, bundle and grants. Empty error means completion.
@@ -4043,19 +4066,20 @@ pub use endpoint::{
 pub use error::{notification_error_kind, validation_error_kind};
 pub use feed::{new_feed_state, FeedState};
 pub use ffi::{
-    AccountBackup, AccountCreationResult, AmountParseResult, BackendErrorKind, BackendInfo,
-    BackendServer, BackupContents, BackupFailure, BackupRestore, BackupTip, BroadcastOutcome,
-    BroadcastReport, CameraFrameResult, CameraListResult, ConnectionResult, CoordinationResult,
-    CraftOutcome, EndpointPhase, EndpointResult, EndpointSetting, FeeParseResult, FeedPrice,
-    FeedQuote, FeedSelection, FeedSourceState, FingerprintsResult, FundsSnapshot, KeyDescriptor,
-    KeyDevice, KeyFileFailure, KeyInfo, KeyInfoResult, KeyOpResult, KeyRouteKind,
-    KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind, LabelSnapshot, LiveDevice,
-    LogLevel, MnemonicResult, MusigAttemptSnapshot, MusigCreationRequest, MusigFinalizeResult,
-    MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification, NotificationFlag, Output,
-    PluginAccess, PluginAccessHistory, PluginAccessRequest, PluginDescription, PluginGrant,
-    PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
-    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
-    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
+    AccountBackup, AccountCreationResult, AmountParseResult, AppCatalogEntry, BackendErrorKind,
+    BackendInfo, BackendServer, BackupContents, BackupFailure, BackupRestore, BackupTip,
+    BroadcastOutcome, BroadcastReport, CameraFrameResult, CameraListResult, ConnectionResult,
+    CoordinationResult, CraftOutcome, EndpointPhase, EndpointResult, EndpointSetting,
+    FeeParseResult, FeedPrice, FeedQuote, FeedSelection, FeedSourceState, FingerprintsResult,
+    FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure, KeyInfo, KeyInfoResult, KeyOpResult,
+    KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind,
+    LabelSnapshot, LiveDevice, LogLevel, MnemonicResult, MusigAttemptSnapshot,
+    MusigCreationRequest, MusigFinalizeResult, MusigRound, MusigSignerRoute, MusigSpendLeaf,
+    Network, Notification, NotificationFlag, Output, PluginAccess, PluginAccessHistory,
+    PluginAccessRequest, PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess,
+    PluginMetadata, PluginMetadataField, PluginMetadataKind, PluginRemovalEntry,
+    PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult, PolicyDraft,
+    PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
     PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
     PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
     QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,
@@ -4106,7 +4130,8 @@ pub use musig::{
 };
 pub use plugin_admission::{host_cpu_level, plugin_admission};
 pub use plugin_bundle::{
-    plugin_bundles, plugin_install, plugin_library, plugin_metadata, plugin_remove,
+    plugin_app_catalogs, plugin_bundles, plugin_install, plugin_library, plugin_metadata,
+    plugin_remove,
 };
 pub use policy::{
     bip87_account_path, compile_policy, policy_duration_blocks, policy_threshold, preview_policy,

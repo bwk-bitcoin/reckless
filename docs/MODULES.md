@@ -108,6 +108,7 @@ manifest.json
 payload/libmyplugin.so
 i18n/reckless_en.lang          # optional
 i18n/reckless_fr.lang          # optional
+i18n/app/reckless_nl.lang      # optional, translates the app itself
 ```
 
 Only declared files are allowed. Do not include directory records, source files,
@@ -147,8 +148,14 @@ example values. `format_version` versions the container contract, `version` is a
 display/release version, and `iid` versions the public plugin ABI. They are separate.
 All fields are required; the two arrays may be empty. Unknown fields, duplicate
 JSON keys, invalid field types, unsupported entry kinds and incompatible platforms
-are rejected. `entry.kind` is currently only `native`. A future process entry can
-use the same outer container; no process runner or OS sandbox is implemented here.
+are rejected. `entry.kind` is `native`, or `translation` for a bundle without a
+library. A future process entry can use the same outer container; no process runner
+or OS sandbox is implemented here.
+
+`format_version` 1 is the manifest above and stays accepted. Version 2 adds one
+required field, `app_translations`, and the `translation` entry kind; version 1
+refuses both. Use 2 only for a bundle that translates the app: an older Reckless
+refuses it. See [Translating the app](#translating-the-app).
 
 Import reads the manifest and library without loading plugin code. Native admission
 checks the exact payload bytes against the host's actual Qt/build capabilities and
@@ -160,15 +167,16 @@ entries use stored or deflate compression. ZIP64, encryption, multi-disk archive
 archive comments, overlapping records, local/central header disagreement and
 unaccounted leading/trailing bytes are rejected.
 
-The importer accepts at most 272 MiB of input, 66 entries, a 64 KiB manifest,
-a 256 MiB native library and 64 translation catalogs of at most 1 MiB each.
+The importer accepts at most 272 MiB of input, 130 entries, a 64 KiB manifest,
+a 256 MiB native library, and 64 catalogs of the plugin and 64 of the app of at
+most 1 MiB each.
 Total decoded data is limited to 272 MiB. Decompression output is bounded while
 reading and must match each entry's declared size and CRC; a forged small size
 does not permit an unbounded decoded stream. Manifest text fields are limited
 to 4096 bytes and cannot be empty, padded or contain control characters.
 
-The installed format remains encrypted bundle version 1 under an opaque filename
-in `~/.reckless/plugins/`, sealed with the existing application state key. Compatible
+The installed format remains encrypted bundle version 1, or 2 with catalogs of the
+app, under an opaque filename in `~/.reckless/plugins/`, sealed with the existing application state key. Compatible
 old installed bundles remain readable. Import replaces only the plugin bundle,
 not its #60 private logical storage or per-library-hash grants. A changed library
 hash gets its own grant decisions. An invalid replacement leaves the installed
@@ -2174,10 +2182,10 @@ arbitrary native entry code will truthfully return that metadata or execute safe
 Modules reuse Reckless's existing `.lang` translation system (see
 [I18N.md](I18N.md)): same catalog format, same author scripts.
 
-- **Delivery.** Ship `.lang` catalogs alongside the library at
-  `~/.reckless/plugins/<id>/i18n/reckless_<locale>.lang`. On enable, the host loads the
-  current locale's catalog; on language change it reloads, so plugin text switches
-  **live** like host text.
+- **Delivery.** Ship `.lang` catalogs in the bundle as `i18n/reckless_<locale>.lang`,
+  declared in the manifest's `translations`. On enable, the host loads the current
+  locale's catalog; on language change it reloads, so plugin text switches **live** like
+  host text.
 - **Namespacing.** Plugin keys are automatically prefixed with the plugin id, so a
   plugin's `TR("send-title")` becomes `"<id>.send-title"` internally and cannot
   collide with host or sibling-plugin keys. Authors write **unprefixed** keys and
@@ -2187,6 +2195,49 @@ Modules reuse Reckless's existing `.lang` translation system (see
   or `&`. A language without it shows the manifest's text.
 - **Macro.** The SDK provides a plugin-side `TR(...)` that injects the id prefix;
   call sites read identically to host code.
+
+### Translating the app
+
+A plugin can also add a language to the app itself, or complete or replace entries of
+one it has. Each language is one entry of `app_translations`, with its catalog at
+`i18n/app/reckless_<locale>.lang`:
+
+```json
+{
+  "format_version": 2,
+  "id": "dutch",
+  "name": "Nederlands",
+  "version": "0.1.0",
+  "description": "Dutch translation of Reckless",
+  "author": "Reckless",
+  "capabilities": [],
+  "entry": { "kind": "translation" },
+  "translations": ["i18n/reckless_nl.lang"],
+  "app_translations": [{ "locale": "nl", "autonym": "Nederlands" }]
+}
+```
+
+This is `tests/plugins/translation/`, a whole plugin. A `translation` entry has no
+library: `capabilities` is empty and `app_translations` is not. A `native` plugin can
+declare `app_translations` too, `[]` if it has none.
+
+- `locale` is `ll`, `ll_RR`, `ll_Ssss` or `ll_Ssss_RR` (`nl`, `pt_BR`, `zh_Hant`).
+  `autonym` is the language's own name, at most 40 characters, for the selector. A
+  built-in language keeps its own.
+- The catalog holds the app's own ids, unprefixed. It cannot name an entry of a plugin,
+  whose ids hold a dot. Ids this version of the app does not have are ignored, so one
+  catalog can serve several versions.
+- The import refuses the bundle, naming the entry, when a text is empty, over 4096 bytes,
+  holds `<`, `>`, `&`, a control or text direction character, does not hold the same
+  placeholders as the English text (`%1`, `%L1`, `%n`), or adds a line break or a web
+  address the English text does not have. The entries are checked again on load: one that
+  no longer fits the English text of a newer app is dropped, and shows in English.
+- Only an enabled plugin's catalogs are used. When two plugins give the same entry of a
+  language, the first by plugin id has it.
+- A new bundle imported over an enabled plugin is used once it is disabled and enabled,
+  or at the next start.
+
+The `--translation-plugin` host smoke drives this example through the registry.
 
 ## Authoring Checklist
 
@@ -2200,6 +2251,6 @@ Modules reuse Reckless's existing `.lang` translation system (see
 3. Build against the plugin SDK headers; link no Qt of your own; match the host Qt
    version/toolchain.
 4. Ship one ZIP bundle with `manifest.json`, the declared `payload/` library and
-   optional declared `i18n/*.lang` catalogs. Import this file through Settings;
+   optional declared `i18n/` catalogs. Import this file through Settings;
    do not copy loose files into the installation directory.
 5. The plugin installs disabled; enable it from global Settings.

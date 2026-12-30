@@ -43,6 +43,7 @@
 #include <QEvent>
 #include <QHideEvent>
 #include <QLabel>
+#include <QLocale>
 #include <QMimeData>
 #include <QThread>
 #include <QUrl>
@@ -148,16 +149,9 @@ void AppSettings::initMain() {
 
     m_language_picker = new catalog::ComboBox;
     m_language_picker->setFixedWidth(metric::SETTINGS_PICKER_WIDTH);
-    for (const auto &language : i18n::I18nManager::get()->languages()) {
-        m_language_picker->addItem(language.autonym, language.locale);
-    }
-    int localeIndex = m_language_picker->findData(i18n::I18nManager::get()->selectedLocale());
-    if (localeIndex < 0) {
-        localeIndex = m_language_picker->findData(QStringLiteral("en"));
-    }
-    m_language_picker->setCurrentIndex(localeIndex);
-    m_language_note = new catalog::FieldNote(QString(), catalog::FieldNote::Tone::Success);
+    m_language_note = new catalog::FieldNote;
     m_language_note->setVisible(false);
+    onLanguagesChanged();
 
     initPrices();
     initFees();
@@ -208,6 +202,8 @@ void AppSettings::connectMain() {
             &AppSettings::onThemeSelectionChanged, qontrol::UNIQUE);
     connect(m_language_picker, qOverload<int>(&QComboBox::currentIndexChanged), this,
             &AppSettings::onLanguageSelectionChanged, qontrol::UNIQUE);
+    connect(i18n::I18nManager::get(), &i18n::I18nManager::languagesChanged, this,
+            &AppSettings::onLanguagesChanged, qontrol::UNIQUE);
     if (m_plugin_registry != nullptr) {
         connect(m_plugin_registry, &PluginRegistry::enabledPluginsChanged, this,
                 &AppSettings::onPluginsChanged, qontrol::UNIQUE);
@@ -618,6 +614,19 @@ void AppSettings::updateThemeNote() {
     m_theme_note->setVisible(true);
 }
 
+void AppSettings::updateLanguageNote() {
+    auto *manager = i18n::I18nManager::get();
+    auto locale = manager->requestedLocale();
+    bool available = std::ranges::any_of(manager->languages(), [&locale](const auto &language) {
+        return language.locale == locale;
+    });
+    using Tone = catalog::FieldNote::Tone;
+    m_language_note->setTone(available ? Tone::Success : Tone::Muted);
+    m_language_note->setText(available ? TR("settings-language-saved")
+                                       : TR("settings-language-unavailable"));
+    m_language_note->setVisible(!available || m_language_saved);
+}
+
 void AppSettings::switchToLightTheme() {
     m_selected_theme = LIGHT;
     m_pending_palette.clear();
@@ -679,7 +688,7 @@ void AppSettings::retranslateUi() {
     m_theme_picker->setItemText(m_theme_picker->findData(DARK), TR("settings-theme-dark"));
     m_updating_theme_picker = false;
     updateThemeNote();
-    m_language_note->setText(TR("settings-language-saved"));
+    onLanguagesChanged();
 
     // Helper buttons keep the language they were built in: retitle them here.
     m_plugins->header()->setLabel(TR("settings-plugin-manager"));
@@ -746,16 +755,35 @@ void AppSettings::onThemeSelectionChanged(int index) {
 }
 
 void AppSettings::onLanguageSelectionChanged(int index) {
-    if (index < 0) {
+    if (m_updating_language_picker || index < 0) {
         return;
     }
     QString locale = m_language_picker->itemData(index).toString().trimmed();
     if (locale.isEmpty()) {
         return;
     }
+    m_language_saved = true;
     static_cast<void>(i18n::I18nManager::get()->applyLocale(locale, true));
-    m_language_note->setText(TR("settings-language-saved"));
-    m_language_note->setVisible(true);
+    updateLanguageNote();
+}
+
+void AppSettings::onLanguagesChanged() {
+    auto *manager = i18n::I18nManager::get();
+    m_updating_language_picker = true;
+    m_language_picker->clear();
+    for (const auto &language : manager->languages()) {
+        m_language_picker->addItem(language.autonym, language.locale);
+    }
+    auto locale = manager->requestedLocale();
+    if (m_language_picker->findData(locale) < 0) {
+        // Still the user's choice: it is kept, and shown as such.
+        auto name = QLocale(locale).nativeLanguageName();
+        m_language_picker->addItem(
+            TR("settings-price-unavailable").arg(name.isEmpty() ? locale : name), locale);
+    }
+    m_language_picker->setCurrentIndex(m_language_picker->findData(locale));
+    m_updating_language_picker = false;
+    updateLanguageNote();
 }
 
 void AppSettings::dragEnterEvent(QDragEnterEvent *event) {

@@ -1,0 +1,12 @@
+{
+  "format_version": 2,
+  "id": "dutch",
+  "name": "Nederlands",
+  "version": "0.1.0",
+  "description": "Dutch translation of Reckless",
+  "author": "Reckless",
+  "capabilities": [],
+  "entry": { "kind": "translation" },
+  "translations": ["i18n/reckless_nl.lang"],
+  "app_translations": [{ "locale": "nl", "autonym": "Nederlands" }]
+}

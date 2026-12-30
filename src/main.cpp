@@ -110,6 +110,7 @@ auto main(int argc, char *argv[]) -> int {
     if (QString locale = QString::fromStdString(std::string(app_language())); !locale.isEmpty()) {
         (void)i18n::I18nManager::get()->applyLocale(locale, false);
     }
+    i18n::I18nManager::get()->loadAppCatalogs();
 
     // Initialize application controller
     AppController::init();

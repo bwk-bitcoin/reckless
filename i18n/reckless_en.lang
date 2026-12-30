@@ -2047,3 +2047,6 @@ settings-plugin-shutdown-failed
 => "Shutdown failed; plugin remains disabled and loaded: %1";;
 settings-plugin-stop-not-saved
 => "Could not persist disabled/removal state; library and data retained. Plugin is unavailable in this session; retry. Restart state is not guaranteed: %1";;
+
+settings-language-unavailable
+=> "Its plugin is off or removed: English is shown until it is back.";;

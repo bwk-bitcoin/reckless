@@ -64,6 +64,8 @@ signals:
 public slots:
     void onThemeSelectionChanged(int index);
     void onLanguageSelectionChanged(int index);
+    // The languages, or the one shown, changed: a plugin giving one came or went.
+    void onLanguagesChanged();
     void onPluginToggled(bool enabled);
     void onPluginAccessClicked();
     void onPluginRemoveClicked();
@@ -116,6 +118,7 @@ protected:
     void applyPersistedTheme();
     void setThemePickerIndexSilently(int index);
     void updateThemeNote();
+    void updateLanguageNote();
     void switchToLightTheme();
 
     // Shared
@@ -193,6 +196,9 @@ private:
     QHash<QString, IThemeProvider *> m_provider_for_theme_name;
     QHash<QString, QString> m_theme_plugin;
     bool m_updating_theme_picker = false;
+    bool m_updating_language_picker = false;
+    // The language was picked in this page: it says so.
+    bool m_language_saved = false;
     QString m_pending_theme_to_apply;
     QString m_selected_theme;
 

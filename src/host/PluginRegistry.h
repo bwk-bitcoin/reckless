@@ -16,6 +16,7 @@
 #include <optional>
 
 #include "host/PluginStateJob.h"
+#include "i18n/I18nManager.h"
 #include "interfaces/module.h"
 
 class PluginLibrary;
@@ -179,6 +180,8 @@ private:
         QString i18n_dir;
         // An external plugin's catalogs, opened from its bundle, by file name.
         QHash<QString, QString> catalogs;
+        // Its translations of the app itself.
+        QList<i18n::AppCatalog> app_catalogs;
         QString load_error;
         // The library's sha256, taken before it was loaded.
         QString plugin_hash;

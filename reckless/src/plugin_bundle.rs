@@ -3,8 +3,9 @@
 //! A plugin enters only through `install`, from the bundle the user dropped in the
 //! app, whatever its file name (ws-plaude/silent#69). The bundle is a ZIP holding a
 //! root `manifest.json`, one library under `payload/` and the translation catalogs
-//! under `i18n/` the manifest declares, nothing else. It is read in memory, its
-//! library admitted without running it, then sealed into one installed bundle,
+//! under `i18n/` the manifest declares, nothing else. A plugin that only translates
+//! the app has no library. It is read in memory, its library admitted without running
+//! it and its app catalogs checked, then sealed into one installed bundle,
 //! `plugins/<opaque>.bip138`. Nothing else under `~/.reckless/plugins/` is ever read, so
 //! a library swapped on disk is not loaded: the host loads the bytes `library`
 //! opens, the ones it hashes.
@@ -21,14 +22,14 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     app_state::{self, RemovalPhase},
     config::datadir,
     ffi::{
-        PluginCatalog, PluginDescription, PluginInstallResult, PluginLibraryResult, PluginMetadata,
-        PluginMetadataField, PluginMetadataKind,
+        AppCatalogEntry, PluginAppCatalog, PluginCatalog, PluginDescription, PluginInstallResult,
+        PluginLibraryResult, PluginMetadata, PluginMetadataField, PluginMetadataKind,
     },
     lang_catalog,
     plugin_admission::{self, Compatibility},
@@ -41,12 +42,19 @@ mod archive;
 
 /// Where the sealed bundles live.
 pub const PLUGINS_DIR: &str = "plugins";
+/// A sealed bundle: a library and the plugin's own catalogs.
 const BUNDLE_VERSION: u32 = 1;
+/// A sealed bundle with app catalogs, whose library may be missing.
+const BUNDLE_VERSION_APP_CATALOGS: u32 = 2;
 
 const FORMAT_VERSION: u32 = 1;
+/// The manifest declares `app_translations`, and may be `translation` only.
+const FORMAT_VERSION_APP_TRANSLATIONS: u32 = 2;
 const MANIFEST: &str = "manifest.json";
 const PAYLOAD_DIR: &str = "payload/";
 const CATALOG_DIR: &str = "i18n/";
+/// Where the catalogs of the app itself are, apart from the plugin's own.
+const APP_CATALOG_DIR: &str = "i18n/app/";
 const CATALOG_PREFIX: &str = "reckless_";
 const CATALOG_SUFFIX: &str = ".lang";
 
@@ -54,7 +62,8 @@ const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_LIBRARY_BYTES: usize = 256 * 1024 * 1024;
 const MAX_CATALOG_BYTES: usize = 1024 * 1024;
 const MAX_TRANSLATIONS: usize = 64;
-const MAX_ENTRIES: usize = 2 + MAX_TRANSLATIONS;
+const MAX_APP_TRANSLATIONS: usize = 64;
+const MAX_ENTRIES: usize = 2 + MAX_TRANSLATIONS + MAX_APP_TRANSLATIONS;
 /// The library plus room for the manifest and the catalogs.
 const MAX_DECODED_BYTES: u64 = MAX_LIBRARY_BYTES as u64 + 16 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = MAX_DECODED_BYTES;
@@ -69,21 +78,35 @@ struct Bundle {
     version: u32,
     /// The manifest, as the plugin ships it: its `id`, `name`, `version`...
     sidecar: serde_json::Map<String, serde_json::Value>,
-    /// The library's file name, for its type (`.so`, `.dylib`, `.dll`).
+    /// The library's file name, for its type (`.so`, `.dylib`, `.dll`). Empty, as the
+    /// library, for a plugin that only translates the app.
     library_name: String,
     /// The library, base64.
     library: String,
     /// Translation catalogs by file name (`reckless_en.lang`).
     #[serde(default)]
     catalogs: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    app_catalogs: Vec<AppCatalog>,
 }
 
-/// An installed plugin's library and catalogs, opened.
+/// A translation of the app itself, as the plugin ships it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppCatalog {
+    pub locale: String,
+    /// The language's own name.
+    pub autonym: String,
+    pub text: String,
+}
+
+/// An installed plugin's library and catalogs, opened. No library for a plugin that
+/// only translates the app.
 #[derive(Debug, Clone)]
 pub struct Opened {
     pub library_name: String,
     pub library: Vec<u8>,
     pub catalogs: Vec<(String, String)>,
+    pub app_catalogs: Vec<AppCatalog>,
 }
 
 /// The bundle's `manifest.json`. Duplicate and unknown keys are refused at every
@@ -101,10 +124,47 @@ struct Manifest {
     entry: ManifestEntry,
     /// Archive paths of the catalogs, `i18n/reckless_<locale>.lang`.
     translations: Vec<String>,
+    /// The languages the plugin gives the app itself, one catalog each,
+    /// `i18n/app/reckless_<locale>.lang`. Required from format version 2, unknown
+    /// before.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    app_translations: Option<Vec<AppTranslation>>,
 }
 
-/// How the host runs the plugin: only an in-process library for now, other kinds
-/// are refused.
+/// A field that may be missing, but not null.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AppTranslation {
+    /// As Qt names it: `nl`, `pt_BR`, `zh_Hant`.
+    locale: String,
+    /// The language's own name, for the language selector.
+    autonym: String,
+}
+
+impl AppTranslation {
+    /// The archive path of its catalog.
+    fn path(&self) -> String {
+        format!(
+            "{APP_CATALOG_DIR}{CATALOG_PREFIX}{}{CATALOG_SUFFIX}",
+            self.locale
+        )
+    }
+}
+
+/// How the host runs the plugin: an in-process library, or nothing to run for a plugin
+/// that only translates the app. Other kinds are refused.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum ManifestEntry {
@@ -113,6 +173,8 @@ enum ManifestEntry {
         library: String,
         compatibility: ManifestCompatibility,
     },
+    /// No library: catalogs only, from format version 2.
+    Translation {},
 }
 
 /// `Compatibility` as the manifest declares it, unknown keys refused.
@@ -210,9 +272,10 @@ impl Manifest {
     }
 
     fn check(&self) -> Result<(), String> {
-        if self.format_version != FORMAT_VERSION {
+        if !(FORMAT_VERSION..=FORMAT_VERSION_APP_TRANSLATIONS).contains(&self.format_version) {
             return Err(format!(
-                "unsupported bundle format version {}, expected {FORMAT_VERSION}",
+                "unsupported bundle format version {}, expected {FORMAT_VERSION} to \
+                 {FORMAT_VERSION_APP_TRANSLATIONS}",
                 self.format_version
             ));
         }
@@ -249,19 +312,83 @@ impl Manifest {
             }
         }
         check_unique("translation", &self.translations)?;
-        let ManifestEntry::Native {
-            library,
-            compatibility,
-        } = &self.entry;
-        check_compatibility(library, compatibility)
+        self.check_app_translations()?;
+        match &self.entry {
+            ManifestEntry::Native {
+                library,
+                compatibility,
+            } => check_compatibility(library, compatibility),
+            ManifestEntry::Translation {} => {
+                if self.app_translations().is_empty() {
+                    return Err("a translation manifest declares no app_translations".into());
+                }
+                if !self.capabilities.is_empty() {
+                    return Err("a translation manifest has no capabilities".into());
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn app_translations(&self) -> &[AppTranslation] {
+        self.app_translations.as_deref().unwrap_or_default()
+    }
+
+    fn check_app_translations(&self) -> Result<(), String> {
+        let expected = self.format_version >= FORMAT_VERSION_APP_TRANSLATIONS;
+        let translation = matches!(self.entry, ManifestEntry::Translation {});
+        match (expected, self.app_translations.is_some()) {
+            (true, false) => return Err("missing field `app_translations`".into()),
+            (false, true) => {
+                return Err(format!(
+                    "app_translations needs bundle format version \
+                     {FORMAT_VERSION_APP_TRANSLATIONS}"
+                ))
+            }
+            (false, false) if translation => {
+                return Err(format!(
+                    "a translation entry needs bundle format version \
+                     {FORMAT_VERSION_APP_TRANSLATIONS}"
+                ))
+            }
+            _ => {}
+        }
+        let translations = self.app_translations();
+        if translations.len() > MAX_APP_TRANSLATIONS {
+            return Err(format!(
+                "more than {MAX_APP_TRANSLATIONS} manifest app translations"
+            ));
+        }
+        let mut locales = Vec::new();
+        for translation in translations {
+            if !lang_catalog::valid_locale(&translation.locale) {
+                return Err(format!(
+                    "invalid app translation locale '{}'",
+                    translation.locale
+                ));
+            }
+            lang_catalog::check_autonym(&translation.autonym)
+                .map_err(|e| format!("autonym of '{}' {e}", translation.locale))?;
+            locales.push(translation.locale.clone());
+        }
+        check_unique("app translation", &locales)
     }
 
     /// Refuses any archive entry besides the manifest and the entries it declares.
     fn check_undeclared(&self, archive: &Archive) -> Result<(), String> {
-        let ManifestEntry::Native { library, .. } = &self.entry;
+        let library = match &self.entry {
+            ManifestEntry::Native { library, .. } => Some(library.as_str()),
+            ManifestEntry::Translation {} => None,
+        };
+        let app_catalogs: Vec<_> = self
+            .app_translations()
+            .iter()
+            .map(AppTranslation::path)
+            .collect();
         for entry in &archive.entries {
             let declared = entry.name == MANIFEST
-                || entry.name == library
+                || Some(entry.name) == library
+                || app_catalogs.iter().any(|path| path == entry.name)
                 || self.translations.iter().any(|path| path == entry.name);
             if !declared {
                 return Err(format!("undeclared bundle entry '{}'", entry.name));
@@ -274,31 +401,55 @@ impl Manifest {
     /// against the declared compatibility, without running it.
     fn bundle(&self, archive: &Archive, host: &Compatibility) -> Result<Bundle, String> {
         self.check_undeclared(archive)?;
-        let ManifestEntry::Native {
-            library,
-            compatibility,
-        } = &self.entry;
-        let library_name = library.trim_start_matches(PAYLOAD_DIR).to_string();
-        let library = archive.decode(library, MAX_LIBRARY_BYTES)?;
+        let (library_name, library) = match &self.entry {
+            ManifestEntry::Native { library, .. } => (
+                library.trim_start_matches(PAYLOAD_DIR).to_string(),
+                archive.decode(library, MAX_LIBRARY_BYTES)?,
+            ),
+            ManifestEntry::Translation {} => (String::new(), Vec::new()),
+        };
         let mut catalogs = BTreeMap::new();
         for path in &self.translations {
-            let text = String::from_utf8(archive.decode(path, MAX_CATALOG_BYTES)?)
-                .map_err(|_| format!("'{path}' is not UTF-8 text"))?;
+            let text = decode_catalog(archive, path)?;
             catalogs.insert(path.trim_start_matches(CATALOG_DIR).to_string(), text);
         }
-        plugin_admission::inspect(&library, host, Some(&compatibility.clone().into()))?;
+        let mut app_catalogs = Vec::new();
+        for translation in self.app_translations() {
+            let path = translation.path();
+            let text = decode_catalog(archive, &path)?;
+            lang_catalog::check_app_catalog(&text).map_err(|e| format!("'{path}': {e}"))?;
+            app_catalogs.push(AppCatalog {
+                locale: translation.locale.clone(),
+                autonym: translation.autonym.clone(),
+                text,
+            });
+        }
+        if let ManifestEntry::Native { compatibility, .. } = &self.entry {
+            plugin_admission::inspect(&library, host, Some(&compatibility.clone().into()))?;
+        }
         let sidecar = match serde_json::to_value(self).map_err(|e| e.to_string())? {
             serde_json::Value::Object(sidecar) => sidecar,
             _ => return Err("manifest is not a JSON object".into()),
         };
         Ok(Bundle {
-            version: BUNDLE_VERSION,
+            // An older Reckless still opens a bundle that needs nothing newer.
+            version: if app_catalogs.is_empty() {
+                BUNDLE_VERSION
+            } else {
+                BUNDLE_VERSION_APP_CATALOGS
+            },
             sidecar,
             library_name,
             library: BASE64_STANDARD.encode(library),
             catalogs,
+            app_catalogs,
         })
     }
+}
+
+fn decode_catalog(archive: &Archive, path: &str) -> Result<String, String> {
+    String::from_utf8(archive.decode(path, MAX_CATALOG_BYTES)?)
+        .map_err(|_| format!("'{path}' is not UTF-8 text"))
 }
 
 fn bundle_path(id: &str) -> Result<PathBuf, String> {
@@ -379,7 +530,7 @@ fn read_bundle(path: &Path) -> Result<Bundle, String> {
         state_crypt::read_state(path)?.ok_or_else(|| format!("{} is gone", path.display()))?;
     let bundle: Bundle =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    if bundle.version > BUNDLE_VERSION {
+    if bundle.version > BUNDLE_VERSION_APP_CATALOGS {
         return Err(format!(
             "{} was written by a newer Reckless",
             path.display()
@@ -521,7 +672,25 @@ pub fn open(id: &str) -> Result<Opened, String> {
         library_name: bundle.library_name,
         library,
         catalogs: bundle.catalogs.into_iter().collect(),
+        app_catalogs: bundle.app_catalogs,
     })
+}
+
+/// Checked again: this version of the app may have other texts than the one that
+/// admitted the catalogs.
+fn checked_app_catalogs(id: &str, catalogs: Vec<AppCatalog>) -> Vec<PluginAppCatalog> {
+    catalogs
+        .into_iter()
+        .map(|catalog| PluginAppCatalog {
+            plugin_id: id.to_string(),
+            entries: lang_catalog::load_app_catalog(&catalog.text)
+                .into_iter()
+                .map(|(id, text)| AppCatalogEntry { id, text })
+                .collect(),
+            locale: catalog.locale,
+            autonym: catalog.autonym,
+        })
+        .collect()
 }
 
 /// Removes the installed plugin `id`.
@@ -600,6 +769,7 @@ pub fn plugin_library(plugin_id: String) -> PluginLibraryResult {
                 .into_iter()
                 .map(|(name, text)| PluginCatalog { name, text })
                 .collect(),
+            app_catalogs: checked_app_catalogs(&plugin_id, opened.app_catalogs),
             error: String::new(),
         },
         Err(error) => PluginLibraryResult {
@@ -607,9 +777,28 @@ pub fn plugin_library(plugin_id: String) -> PluginLibraryResult {
             library_name: String::new(),
             library: Vec::new(),
             catalogs: Vec::new(),
+            app_catalogs: Vec::new(),
             error,
         },
     }
+}
+
+pub fn plugin_app_catalogs() -> Vec<PluginAppCatalog> {
+    let mut enabled = app_state::app_enabled_plugins();
+    enabled.sort();
+    let mut catalogs = Vec::new();
+    for id in enabled {
+        // Built-in plugins have no bundle.
+        let path = match bundle_path(&id) {
+            Ok(path) if path.exists() => path,
+            _ => continue,
+        };
+        match read_bundle(&path) {
+            Ok(bundle) => catalogs.extend(checked_app_catalogs(&id, bundle.app_catalogs)),
+            Err(e) => log::error!("app catalogs of '{id}': {e}"),
+        }
+    }
+    catalogs
 }
 
 pub fn plugin_remove(plugin_id: String) -> String {

@@ -833,6 +833,7 @@ if(RECKLESS_BUILD_HOST_SMOKE)
         tests/host/example_storage_smoke.cpp
         tests/host/example_storage_smoke.h
         tests/host/plugin_bundle_smoke.cpp
+        tests/host/translation_plugin_smoke.cpp
         tests/host/PluginStopProbe.h
         tests/host/price_feed_smoke.cpp
         tests/host/fee_persistence_smoke.cpp
@@ -861,7 +862,8 @@ if(RECKLESS_BUILD_HOST_SMOKE)
 
     add_dependencies(${SMOKE} RunBeforeBuild qontrol)
     target_compile_definitions(${SMOKE} PRIVATE
-        RECKLESS_KEYS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/host/fixtures")
+        RECKLESS_KEYS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/host/fixtures"
+        RECKLESS_TRANSLATION_PLUGIN="${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/translation")
     if(TARGET price_feed_fixture)
         target_sources(${SMOKE} PRIVATE tests/host/plugin_abi_smoke.cpp)
         add_dependencies(${SMOKE} price_feed_fixture plugin_abi1_fixture plugin_abi2_fixture plugin_abi3_fixture plugin_abi4_fixture plugin_abi5_fixture plugin_abi6_fixture plugin_abi7_fixture plugin_abi8_fixture plugin_abi9_fixture plugin_abi10_fixture plugin_abi11_fixture plugin_abi12_fixture)
