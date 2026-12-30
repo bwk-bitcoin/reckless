@@ -745,6 +745,27 @@ set(HAVE_SHM_OPEN_SHM_UNLINK ON CACHE BOOL "")
 TOOLCHAIN
         '';
 
+      # Plugins take Qt from the host: its symbols stay visible, to be exported.
+      exportedQt = qt: qt.overrideAttrs (old: {
+        cmakeFlags = old.cmakeFlags ++ [ "-DFEATURE_reduce_exports=OFF" ];
+      });
+
+      # Fails when something the plugins take from the host is not exported, one symbol each:
+      # Host, Qt Core, Gui, Widgets, Svg and qontrol.
+      checkedMacos = gui: gui.overrideAttrs (old: {
+        installPhase = old.installPhase + ''
+          ${llvmPkgs.llvm}/bin/llvm-objdump --macho --exports-trie \
+            $out/Reckless.app/Contents/MacOS/Reckless > exports
+          for symbol in __ZN4Host3getEv __ZN10QArrayData8allocateE __ZN7QWindow4showEv \
+            __ZN7QWidget4showEv __ZN12QSvgRendererC1EP7QObject __ZN7qontrol; do
+            if ! grep -qF "$symbol" exports; then
+              echo "Reckless does not export $symbol: no plugin can load" >&2
+              exit 1
+            fi
+          done
+        '';
+      });
+
       # ─── macOS ARM (aarch64-apple-darwin) ───
       macosArmRustLib = buildRustLib {
         rustTarget = "aarch64-apple-darwin";
@@ -756,13 +777,13 @@ TOOLCHAIN
         preBuildSetup = macosRustSetup "aarch64";
       };
 
-      macosArmQt6Base = pkgs.callPackage "${qt_static}/nix/macos.nix" {
+      macosArmQt6Base = exportedQt (pkgs.callPackage "${qt_static}/nix/macos.nix" {
         qt6Source = qt_src;
         inherit qtVersion xcode;
         qt6HostTools = hostQt6Base;
         targetArch = "aarch64";
         llvmPackages = llvmPkgs;
-      };
+      });
 
       macosArmQt6Svg = pkgs.callPackage "${qt_static}/nix/qtsvg-macos.nix" {
         qtSvgSource = qt_svg_src;
@@ -781,7 +802,7 @@ TOOLCHAIN
         dontStrip = true;
       });
 
-      macosArm = buildGui {
+      macosArm = checkedMacos (buildGui {
         rustLib = macosArmRustLib;
         qt6Static = macosArmQt6;
         guiBuildInputs = [];
@@ -799,7 +820,7 @@ TOOLCHAIN
           sed -i '/^\s*udev$/d' CMakeLists.txt
           sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"\n\1"-framework AVFoundation"\n\1"-framework CoreMedia"\n\1"-framework CoreVideo"/; }' CMakeLists.txt
         '';
-      };
+      });
 
       # ─── macOS x86_64 ───
       macosX86RustLib = buildRustLib {
@@ -812,13 +833,13 @@ TOOLCHAIN
         preBuildSetup = macosRustSetup "x86_64";
       };
 
-      macosX86Qt6Base = pkgs.callPackage "${qt_static}/nix/macos.nix" {
+      macosX86Qt6Base = exportedQt (pkgs.callPackage "${qt_static}/nix/macos.nix" {
         qt6Source = qt_src;
         inherit qtVersion xcode;
         qt6HostTools = hostQt6Base;
         targetArch = "x86_64";
         llvmPackages = llvmPkgs;
-      };
+      });
 
       macosX86Qt6Svg = pkgs.callPackage "${qt_static}/nix/qtsvg-macos.nix" {
         qtSvgSource = qt_svg_src;
@@ -837,7 +858,7 @@ TOOLCHAIN
         dontStrip = true;
       });
 
-      macosX86 = buildGui {
+      macosX86 = checkedMacos (buildGui {
         rustLib = macosX86RustLib;
         qt6Static = macosX86Qt6;
         guiBuildInputs = [];
@@ -857,7 +878,7 @@ TOOLCHAIN
           sed -i '/^\s*udev$/d' CMakeLists.txt
           sed -i '/target_link_libraries/,/)/{ s/^\(\s*\)reckless_rust$/\1reckless_rust\n\1"-framework Security"\n\1"-framework SystemConfiguration"\n\1"-framework CoreFoundation"\n\1"-framework AVFoundation"\n\1"-framework CoreMedia"\n\1"-framework CoreVideo"/; }' CMakeLists.txt
         '';
-      };
+      });
 
       macosUniversal = pkgs.runCommand "reckless-macos-universal-${version}" {
         nativeBuildInputs = [ llvmPkgs.llvm ];

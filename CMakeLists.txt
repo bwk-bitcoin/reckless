@@ -516,8 +516,8 @@ set(SOURCES
 # Any new `i18n/reckless_<locale>.lang` file is embedded automatically.
 file(GLOB TRANSLATION_LANG_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/i18n/reckless_*.lang)
 
-# Links Qt and qontrol into an ELF host, every symbol exported: plugins link neither and take
-# both from the host. The static archives go whole in one link option, not through
+# Links Qt and qontrol into an ELF or Mach-O host, every symbol exported: plugins link neither
+# and take both from the host. The static archives go whole in one link option, not through
 # $<LINK_LIBRARY:WHOLE_ARCHIVE>, which CMake refuses beside the plain links Qt's own targets
 # have.
 function(link_exported_qt HOST)
@@ -526,12 +526,21 @@ function(link_exported_qt HOST)
     foreach(LIB ${LIBS})
         get_target_property(LIB_TYPE ${LIB} TYPE)
         if(LIB_TYPE STREQUAL "STATIC_LIBRARY")
-            string(APPEND ARCHIVES ",$<TARGET_FILE:${LIB}>")
+            list(APPEND ARCHIVES "$<TARGET_FILE:${LIB}>")
         endif()
     endforeach()
-    target_link_options(${HOST} PRIVATE "-Wl,--export-dynamic")
-    if(ARCHIVES)
-        target_link_options(${HOST} PRIVATE "-Wl,--whole-archive${ARCHIVES},--no-whole-archive")
+    if(APPLE)
+        # Qt links with -dead_strip: -export_dynamic keeps what only a plugin uses.
+        target_link_options(${HOST} PRIVATE "-Wl,-export_dynamic")
+        foreach(ARCHIVE ${ARCHIVES})
+            target_link_options(${HOST} PRIVATE "-Wl,-force_load,${ARCHIVE}")
+        endforeach()
+    else()
+        target_link_options(${HOST} PRIVATE "-Wl,--export-dynamic")
+        if(ARCHIVES)
+            list(JOIN ARCHIVES "," ARCHIVES)
+            target_link_options(${HOST} PRIVATE "-Wl,--whole-archive,${ARCHIVES},--no-whole-archive")
+        endif()
     endif()
     target_link_libraries(${HOST} PRIVATE ${LIBS})
 endfunction()
@@ -584,7 +593,7 @@ target_link_libraries(${BIN}
     udev
 )
 
-if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+if(UNIX AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     link_exported_qt(${BIN})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # Windows host-symbol export for plugin DLLs. Plugins link only against the
@@ -950,7 +959,7 @@ if(RECKLESS_BUILD_HOST_SMOKE)
         udev
     )
 
-    if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+    if(UNIX AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
         link_exported_qt(${SMOKE})
     else()
         target_link_libraries(${SMOKE}
@@ -1000,7 +1009,7 @@ if(RECKLESS_BUILD_DEVICE_E2E)
         udev
     )
 
-    if(UNIX AND NOT APPLE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+    if(UNIX AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
         link_exported_qt(${DEVICE_E2E})
     else()
         target_link_libraries(${DEVICE_E2E}
