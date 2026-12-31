@@ -1,12 +1,15 @@
 use bwk::bwk_tx::transaction::{Amount, TransactionResult};
 
-use crate::ffi::TransactionSimulation;
+use crate::{external_input::ExternalCoins, ffi::TransactionSimulation};
+
+const NO_OWN_INPUT: &str = "The transaction must spend at least one coin of this account";
 
 pub(crate) fn simulation_preview(
     result: TransactionResult,
     fee_rate: f64,
+    externals: &ExternalCoins,
 ) -> TransactionSimulation {
-    match preview(result, fee_rate) {
+    match preview(result, fee_rate, externals) {
         Ok(preview) => preview,
         Err(error) => TransactionSimulation {
             error,
@@ -16,23 +19,28 @@ pub(crate) fn simulation_preview(
     }
 }
 
-fn preview(result: TransactionResult, fee_rate: f64) -> Result<TransactionSimulation, String> {
+fn preview(
+    result: TransactionResult,
+    fee_rate: f64,
+    externals: &ExternalCoins,
+) -> Result<TransactionSimulation, String> {
     if let Some(error) = result.error {
         return Err(format!("{error:?}"));
     }
-    let selected_values: Vec<_> = result
-        .tx_template
-        .inputs
+    let inputs = &result.tx_template.inputs;
+    let input_values: Vec<_> = inputs
         .iter()
         .map(|coin| coin.txout.value.to_sat())
         .collect();
-    let selected_outpoints = result
-        .tx_template
-        .inputs
+    let input_total = sum(&input_values)?;
+    let (selected_outpoints, selected_values): (Vec<_>, Vec<_>) = inputs
         .iter()
-        .map(|coin| coin.outpoint.to_string())
-        .collect();
-    let input_total = sum(&selected_values)?;
+        .filter(|coin| !externals.spends(&coin.outpoint))
+        .map(|coin| (coin.outpoint.to_string(), coin.txout.value.to_sat()))
+        .unzip();
+    if selected_outpoints.is_empty() {
+        return Err(NO_OWN_INPUT.into());
+    }
     let recipient_amounts = result
         .tx_template
         .outputs
@@ -67,7 +75,7 @@ fn preview(result: TransactionResult, fee_rate: f64) -> Result<TransactionSimula
         weight,
         input_total,
         output_total,
-        input_count: selected_values.len() as u64,
+        input_count: input_values.len() as u64,
         error: String::new(),
         selected_outpoints,
         selected_values,

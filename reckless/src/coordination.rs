@@ -14,7 +14,7 @@ use bitcoin::{
 };
 use bwk::{
     bwk_descriptor::{
-        spend::{restrict_variant, spend_variants},
+        spend::{restrict_variant, spend_variants, Locks},
         wallet::WalletDescriptor,
     },
     bwk_sign::{
@@ -43,8 +43,8 @@ use bwk_sp::account::bip375;
 
 use crate::{
     ffi::{
-        CoordinationResult, Network, RustSelectedInput, SigningProgress, SigningStage, SpendError,
-        SpendLockKind,
+        CoordinationResult, Network, RustSelectedInput, RustSpendVariant, SigningProgress,
+        SigningStage, SpendError, SpendLockKind,
     },
     keys::{
         bridge::{merge_signed_psbt, musig_session_restart},
@@ -145,29 +145,9 @@ fn validate_inputs(
         if !outpoints.insert(input.previous_output) {
             return Err(invalid("duplicate input outpoint"));
         }
-        let template = decode(&selected.variant.psbt_v2_hex)?;
-        if template.inputs.len() != 1
-            || !template.outputs.is_empty()
-            || selected.variant.path_id.is_empty()
-        {
-            return Err(invalid("invalid construction envelope or empty path ID"));
-        }
+        let template = construction_envelope(&selected.variant)?;
         let expected = &template.inputs[0];
-        if template.unknown.keys().any(|key| {
-            matches!(
-                key.type_value,
-                PSBT_GLOBAL_SP_DLEQ | PSBT_GLOBAL_SP_ECDH_SHARE
-            )
-        }) || unsigned_input(&expected.psbt) != expected.psbt
-            || musig_sessions::attempt_id(&template.proprietary)
-                .map_err(invalid)?
-                .is_some()
-        {
-            return Err(invalid(
-                "construction envelope contains signing progress or an attempt identity",
-            ));
-        }
-        validate_path(&template, selected)?;
+        only_satisfaction(&selected.variant)?;
         validate_preimages(&input.psbt, &selected.variant.required_preimages)?;
         validate_input_metadata(input, expected)?;
         for (key, value) in &template.xpub {
@@ -190,10 +170,34 @@ fn validate_inputs(
     Ok(())
 }
 
-fn validate_path(template: &PsbtV2, selected: &RustSelectedInput) -> Result<(), Failure> {
-    let path = &selected.variant;
+/// The construction envelope of `path`: one input, unsigned, that the path spends.
+pub(crate) fn construction_envelope(path: &RustSpendVariant) -> Result<PsbtV2, Failure> {
+    let template = decode(&path.psbt_v2_hex)?;
+    if template.inputs.len() != 1 || !template.outputs.is_empty() || path.path_id.is_empty() {
+        return Err(invalid("invalid construction envelope or empty path ID"));
+    }
+    let input = &template.inputs[0].psbt;
+    if template.unknown.keys().any(|key| {
+        matches!(
+            key.type_value,
+            PSBT_GLOBAL_SP_DLEQ | PSBT_GLOBAL_SP_ECDH_SHARE
+        )
+    }) || unsigned_input(input) != *input
+        || musig_sessions::attempt_id(&template.proprietary)
+            .map_err(invalid)?
+            .is_some()
+    {
+        return Err(invalid(
+            "construction envelope contains signing progress or an attempt identity",
+        ));
+    }
+    validate_path(&template, path)?;
+    Ok(template)
+}
+
+fn validate_path(template: &PsbtV2, path: &RustSpendVariant) -> Result<(), Failure> {
     if path.descriptor.is_empty() {
-        return validate_sp_path(template, selected);
+        return validate_sp_path(template, path);
     }
     let descriptor = WalletDescriptor::from_str(&path.descriptor).map_err(invalid)?;
     if !path.sp_spend_key.is_empty() {
@@ -248,10 +252,25 @@ fn validate_path(template: &PsbtV2, selected: &RustSelectedInput) -> Result<(), 
             "construction envelope is not restricted to its selected path",
         ));
     }
-    if variants
-        .variants
+    Ok(())
+}
+
+/// Refuses a path of a script with several satisfactions.
+fn only_satisfaction(path: &RustSpendVariant) -> Result<(), Failure> {
+    if path.descriptor.is_empty() {
+        return Ok(());
+    }
+    let descriptor = WalletDescriptor::from_str(&path.descriptor).map_err(invalid)?;
+    let variants = spend_variants(&descriptor, path.keychain as usize, path.derivation_index)
+        .map_err(invalid)?
+        .variants;
+    let selected = variants
         .iter()
-        .filter(|other| other.id.path == variant.id.path)
+        .find(|variant| variant.id.to_string() == path.path_id)
+        .ok_or_else(|| invalid("path ID does not belong to this policy"))?;
+    if variants
+        .iter()
+        .filter(|other| other.id.path == selected.id.path)
         .count()
         > 1
     {
@@ -319,9 +338,8 @@ fn check_preimages<H: Hash + Ord>(
     Ok(())
 }
 
-fn validate_sp_path(template: &PsbtV2, selected: &RustSelectedInput) -> Result<(), Failure> {
+fn validate_sp_path(template: &PsbtV2, path: &RustSpendVariant) -> Result<(), Failure> {
     use bwk::bwk_tx::bwk_psbt::sp::{sp_input_spend_bip32_derivation, sp_input_tweak};
-    let path = &selected.variant;
     let public_key =
         bitcoin::secp256k1::PublicKey::from_str(&path.sp_spend_key).map_err(invalid)?;
     if path.path_id != format!("sp-spend({public_key}):Key:0")
@@ -363,22 +381,20 @@ fn validate_sp_path(template: &PsbtV2, selected: &RustSelectedInput) -> Result<(
     Ok(())
 }
 
-fn validate_locks(psbt: &PsbtV2, selected: &RustSelectedInput) -> Result<(), Failure> {
-    use bwk::bwk_descriptor::spend::Locks;
-    let absolute = match selected.variant.absolute_lock.kind {
+pub(crate) fn variant_locks(variant: &RustSpendVariant) -> Result<Locks, Failure> {
+    let absolute = match variant.absolute_lock.kind {
         SpendLockKind::None => None,
         SpendLockKind::AbsoluteHeight => Some(
-            bitcoin::absolute::LockTime::from_height(selected.variant.absolute_lock.value)
+            bitcoin::absolute::LockTime::from_height(variant.absolute_lock.value)
                 .map_err(invalid)?,
         ),
         SpendLockKind::AbsoluteTime => Some(
-            bitcoin::absolute::LockTime::from_time(selected.variant.absolute_lock.value)
-                .map_err(invalid)?,
+            bitcoin::absolute::LockTime::from_time(variant.absolute_lock.value).map_err(invalid)?,
         ),
         _ => return Err(invalid("invalid absolute lock kind")),
     };
-    let value = selected.variant.relative_lock.value;
-    let relative = match selected.variant.relative_lock.kind {
+    let value = variant.relative_lock.value;
+    let relative = match variant.relative_lock.kind {
         SpendLockKind::None => None,
         SpendLockKind::RelativeBlocks => Some(
             bitcoin::relative::LockTime::from_consensus(u32::from(
@@ -394,12 +410,17 @@ fn validate_locks(psbt: &PsbtV2, selected: &RustSelectedInput) -> Result<(), Fai
         ),
         _ => return Err(invalid("invalid relative lock kind")),
     };
+    Ok(Locks { absolute, relative })
+}
+
+fn validate_locks(psbt: &PsbtV2, selected: &RustSelectedInput) -> Result<(), Failure> {
+    let locks = variant_locks(&selected.variant)?;
     // Scriptless SP outputs do not affect input lock requirements.
     let tx = psbt
         .to_bitcoin_psbt_with_empty_sp_outputs()
         .map_err(invalid)?
         .unsigned_tx;
-    Locks { absolute, relative }
+    locks
         .validate_transaction(&tx, selected.input_index as usize)
         .map_err(invalid)
 }

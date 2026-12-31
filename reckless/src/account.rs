@@ -28,7 +28,7 @@ use bwk_sp::{
     bwk_sign::{
         bwk_descriptor::wallet::WalletDescriptor, miniscript::Descriptor as MiniscriptDescriptor,
     },
-    bwk_tx::bwk_psbt::sp::sp_v0_output,
+    bwk_tx::{bwk_psbt::sp::sp_v0_output, recipient::RecipientProvider},
     core::SpVersion,
     receiver::{OutputSpendStatus, RecipientAddress},
 };
@@ -38,6 +38,7 @@ use crate::{
     account_storage::Factory,
     backup_state::{self, AccountTx},
     config::Config,
+    external_input::ExternalCoins,
     ffi::{
         AccountBackup, AccountTxids, AddressVerifyInfo, BackendErrorKind, BackupBackend,
         BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
@@ -894,6 +895,7 @@ impl Account {
     fn build_tx_builder(
         inner: &AccountInner,
         tx_template: &TransactionTemplate,
+        externals: &ExternalCoins,
     ) -> Result<bwk_sp::bwk_tx::tx_builder::TxBuilder, TemplateError> {
         let network = inner.network;
         let mut has_max = false;
@@ -928,6 +930,10 @@ impl Account {
         }
 
         // Add outputs
+        let output_weights: Vec<_> = recipients
+            .iter()
+            .map(|recip| recip.output_weight().to_wu())
+            .collect();
         for recip in recipients {
             builder.add_output(recip);
         }
@@ -981,13 +987,18 @@ impl Account {
             builder.drain_inputs();
         } else {
             // Auto coin selection
-            let coins = builder.select_coins(output_total, feerate_msats_vb);
+            let target =
+                externals.own_target(tx_template, output_total, &output_weights, feerate_msats_vb);
+            let coins = builder.select_coins(target, feerate_msats_vb);
             if coins.is_empty() {
                 return Err(TemplateError::InsufficientFunds);
             }
             for coin in coins {
                 builder.add_input(coin);
             }
+        }
+        for coin in externals.coins() {
+            builder.add_input(coin);
         }
 
         Ok(builder)
@@ -1008,12 +1019,40 @@ impl Account {
             );
         };
 
-        let builder = match Self::build_tx_builder(inner, &tx_template) {
-            Ok(b) => b,
-            Err(e) => return err_sim(BackendErrorKind::InvalidInput, e.to_string()),
-        };
+        let simulated = Self::external_coins(inner, &tx_template)
+            .map_err(TemplateError::External)
+            .and_then(|externals| {
+                let builder = Self::build_tx_builder(inner, &tx_template, &externals)?;
+                let result = builder.simulate();
+                // The change is a silent payment.
+                let mut outputs = result.tx_template.outputs.iter();
+                if result.change.is_some() || outputs.any(|output| output.is_silent_payment()) {
+                    externals
+                        .allow_sp_outputs()
+                        .map_err(TemplateError::External)?;
+                }
+                Ok((result, externals))
+            });
+        match simulated {
+            Ok((result, externals)) => {
+                crate::tx_preview::simulation_preview(result, tx_template.fee_rate, &externals)
+            }
+            Err(e) => err_sim(BackendErrorKind::InvalidInput, e.to_string()),
+        }
+    }
 
-        crate::tx_preview::simulation_preview(builder.simulate(), tx_template.fee_rate)
+    fn external_coins(
+        inner: &AccountInner,
+        tx_template: &TransactionTemplate,
+    ) -> Result<ExternalCoins, String> {
+        let sp_coins = inner.account.coins();
+        ExternalCoins::read(tx_template, |outpoint| {
+            sp_coins.contains_key(outpoint)
+                || inner
+                    .account
+                    .scanners()
+                    .any(|scanner| scanner.get_coin(outpoint).is_some())
+        })
     }
 
     /// The unsigned PSBTv2 of `tx_template`. The SP change address is static: building
@@ -1022,8 +1061,19 @@ impl Account {
         inner: &AccountInner,
         tx_template: &TransactionTemplate,
     ) -> Result<bwk_sp::bwk_tx::bwk_psbt::PsbtV2, String> {
-        let mut builder = Self::build_tx_builder(inner, tx_template).map_err(|e| e.to_string())?;
-        builder.generate_v2().map_err(|e| format!("{e:?}"))
+        let externals = Self::external_coins(inner, tx_template)?;
+        let mut builder =
+            Self::build_tx_builder(inner, tx_template, &externals).map_err(|e| e.to_string())?;
+        let mut psbt = builder.generate_v2().map_err(|e| format!("{e:?}"))?;
+        if psbt
+            .outputs
+            .iter()
+            .any(|output| output.script_pubkey.is_none())
+        {
+            externals.allow_sp_outputs()?;
+        }
+        externals.place(&mut psbt)?;
+        Ok(psbt)
     }
 
     /// Finalize a signed PSBT and return transaction hex.
@@ -2441,6 +2491,8 @@ pub enum TemplateError {
     CoinNotFound(String),
     #[error("Insufficient funds")]
     InsufficientFunds,
+    #[error("{0}")]
+    External(String),
     #[error("Invalid outpoint format '{0}', expected 'txid:vout'")]
     OutpointFormat(String),
     #[error("Invalid txid in '{0}': {1}")]

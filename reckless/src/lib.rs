@@ -16,6 +16,7 @@ pub mod config;
 pub mod coordination;
 pub mod endpoint;
 pub mod error;
+mod external_input;
 pub mod feed;
 pub mod hwi;
 pub mod hwi_config;
@@ -948,6 +949,7 @@ mod ffi {
         /// Error message (empty if valid)
         pub error: String,
         /// Outpoints selected by coin selection (empty if invalid)
+        /// The account's own coins it spends, without the external inputs
         pub selected_outpoints: Vec<String>,
         pub selected_values: Vec<u64>,
         pub recipient_amounts: Vec<u64>,

@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     account_storage::{AccountStorage, Factory},
     ffi::{
-        MusigSpendLeaf, SavedPsbtAttempt, SavedPsbtEntry, SavedPsbtInput, SavedPsbtMutation,
-        SavedPsbtRecord, TransactionTemplate,
+        MusigSpendLeaf, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry, SavedPsbtInput,
+        SavedPsbtMutation, SavedPsbtRecord, TransactionTemplate,
     },
     keys::musig_sessions::{attempt_id, start_over},
     musig::decode_psbt,
@@ -540,7 +540,14 @@ pub(crate) fn frozen_entry(record: &SavedPsbtRecord) -> Result<SavedPsbtEntry, S
         })
         .collect();
     let mut template = record.tx_template.clone();
-    template.input_outpoints = inputs.iter().map(|input| input.outpoint.clone()).collect();
+    template.input_outpoints = inputs
+        .iter()
+        .map(|input| input.outpoint.clone())
+        .filter(|outpoint| {
+            let external = |input: &RustExternalInput| input.outpoint == *outpoint;
+            !template.external_inputs.iter().any(external)
+        })
+        .collect();
     template.fee = psbt
         .fee()
         .map_err(|e| format!("Cannot restore fee: {e}"))?

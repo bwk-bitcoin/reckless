@@ -2081,8 +2081,10 @@ does in Reckless.
   `txid` it is a new one. Otherwise it takes the place of the saved PSBT of `txid`, to edit
   what `savedPsbts()` gave: the label and the spend path stay, the signatures are dropped and
   the txid changes. It is refused on a finalized PSBT and on the one the user has open to
-  sign. The inputs are coins of the account only: a PSBT with inputs of other wallets is
-  changed by adding another one.
+  sign. `inputs` are coins of the account, one at least, and `externalInputs` coins of other
+  accounts: each names a path its account exports in `Coin::variants`, which the account
+  checks against its descriptor. They are spent whatever inputs are picked, and the change
+  goes to the account. A path that needs a hash preimage is refused.
 
 Nothing is emitted when a saved PSBT changes: ask again.
 

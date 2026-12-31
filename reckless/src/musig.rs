@@ -10,7 +10,7 @@ use bitcoin::{
     bip32::Fingerprint,
     consensus::encode::{deserialize_hex, serialize_hex},
     taproot::TapLeafHash,
-    OutPoint, ScriptBuf, Transaction, TxIn,
+    OutPoint, ScriptBuf, Transaction, TxIn, TxOut,
 };
 use bwk::{
     account::{Account as BwkAccount, SpendLeaf, SpendPath},
@@ -43,6 +43,7 @@ use crate::{
     backup_state::{self, BackupPsbt},
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
+    external_input::ExternalCoins,
     ffi::{
         AccountBackup, AccountTxids, AddressVerifyInfo, BackupBackend, BroadcastRecord,
         BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot,
@@ -831,6 +832,7 @@ impl MusigAccount {
         inner: &MusigAccountInner,
         chain: Option<&ChainView>,
         tx_template: &TransactionTemplate,
+        externals: &ExternalCoins,
         builder: TxBuilder,
     ) -> Result<TxBuilder, TemplateError> {
         let network: bitcoin::Network = inner.config.network.into();
@@ -860,7 +862,13 @@ impl MusigAccount {
             builder = builder.feerate(feerate_msats_vb);
         }
 
+        let mut output_weights = Vec::new();
         for (address, amount) in recipients {
+            let output = TxOut {
+                value: bitcoin::Amount::from_sat(amount),
+                script_pubkey: address.script_pubkey(),
+            };
+            output_weights.push(output.weight().to_wu());
             builder.send_to(address, amount);
         }
         let has_max = max_addr.is_some();
@@ -881,7 +889,9 @@ impl MusigAccount {
         } else if has_max {
             builder.drain_inputs();
         } else {
-            let coins = builder.select_coins(output_total, feerate_msats_vb);
+            let target =
+                externals.own_target(tx_template, output_total, &output_weights, feerate_msats_vb);
+            let coins = builder.select_coins(target, feerate_msats_vb);
             if coins.is_empty() {
                 return Err(TemplateError::InsufficientFunds);
             }
@@ -889,8 +899,22 @@ impl MusigAccount {
                 builder.add_input(coin);
             }
         }
+        for coin in externals.coins() {
+            builder.add_input(coin);
+        }
 
         Ok(builder)
+    }
+
+    fn external_coins(
+        inner: &MusigAccountInner,
+        chain: Option<&ChainView>,
+        tx_template: &TransactionTemplate,
+    ) -> Result<ExternalCoins, String> {
+        ExternalCoins::read(tx_template, |outpoint| match chain {
+            Some(chain) => chain.coin(outpoint).is_some(),
+            None => inner.account.scanner().get_coin(outpoint).is_some(),
+        })
     }
 
     /// The coins `tx_template` names as its inputs, from `chain` when the account syncs from
@@ -945,12 +969,19 @@ impl MusigAccount {
             Some(chain) => chain_tx_builder(inner, chain),
             None => inner.account.tx_builder(),
         };
-        let builder = match Self::build_tx_builder(inner, chain.as_ref(), &tx_template, base) {
-            Ok(b) => b,
-            Err(e) => return err_sim(crate::ffi::BackendErrorKind::InvalidInput, e.to_string()),
+        let externals = match Self::external_coins(inner, chain.as_ref(), &tx_template) {
+            Ok(externals) => externals,
+            Err(e) => return err_sim(crate::ffi::BackendErrorKind::InvalidInput, e),
         };
+        let builder =
+            match Self::build_tx_builder(inner, chain.as_ref(), &tx_template, &externals, base) {
+                Ok(b) => b,
+                Err(e) => {
+                    return err_sim(crate::ffi::BackendErrorKind::InvalidInput, e.to_string())
+                }
+            };
 
-        crate::tx_preview::simulation_preview(builder.simulate(), tx_template.fee_rate)
+        crate::tx_preview::simulation_preview(builder.simulate(), tx_template.fee_rate, &externals)
     }
 
     /// Every spend path for the coins `outpoints`: the key path first (left out when the
@@ -1059,9 +1090,16 @@ impl MusigAccount {
                 TxBuilder::new(Box::new(change)).coin_source(Box::new(scanner.coin_source()))
             }
         };
-        let mut builder =
-            Self::build_tx_builder(inner, chain, tx_template, base).map_err(|e| e.to_string())?;
-        builder.generate().map_err(|e| format!("{e:?}"))
+        let externals = Self::external_coins(inner, chain, tx_template)?;
+        let mut builder = Self::build_tx_builder(inner, chain, tx_template, &externals, base)
+            .map_err(|e| e.to_string())?;
+        let psbt = builder.generate().map_err(|e| format!("{e:?}"))?;
+        if externals.is_empty() {
+            return Ok(psbt);
+        }
+        let mut psbt = PsbtV2::from_bitcoin_psbt(psbt).map_err(|e| format!("{e:?}"))?;
+        externals.place(&mut psbt)?;
+        psbt.into_bitcoin_psbt().map_err(|e| format!("{e:?}"))
     }
 
     pub fn adopt_transaction(
@@ -1118,10 +1156,10 @@ impl MusigAccount {
     }
 
     /// Ties `psbt` to `spend`: refuses it unless that spend path is available for its
-    /// inputs and it pays `tx_template`, registers its change index durably, refusing
-    /// one another transaction took, and restricts it to that path. Returns the spend
-    /// path as resolved for its inputs, the coins of `chain` while the account syncs from
-    /// it.
+    /// own inputs and it pays `tx_template` with its external inputs, restricts it to that
+    /// path, and registers its change index durably, refusing one another transaction took.
+    /// Returns the spend path as resolved for its inputs, the coins of `chain` while the
+    /// account syncs from it.
     fn claim(
         inner: &MusigAccountInner,
         chain: Option<&ChainView>,
@@ -1130,11 +1168,14 @@ impl MusigAccount {
         psbt: &mut bitcoin::Psbt,
     ) -> Result<MusigSpendLeaf, String> {
         let path = spend_path(spend)?;
+        let externals = Self::external_coins(inner, chain, tx_template)?;
+        externals.placed_in(psbt)?;
         let outpoints: Vec<_> = psbt
             .unsigned_tx
             .input
             .iter()
             .map(|input| input.previous_output)
+            .filter(|outpoint| !externals.spends(outpoint))
             .collect();
         let spend = spend_leaves(&inner.account, chain, &outpoints)
             .map_err(|error| format!("Cannot resolve selected spend path: {error}"))?
@@ -1143,10 +1184,12 @@ impl MusigAccount {
             .ok_or("Selected spend path is not available for these inputs")?;
         let network = inner.config.network.into();
         pays_template(inner.account.scanner(), chain, psbt, tx_template, network)?;
-        let recipients = template_recipients(tx_template, network);
-        register_change(inner.account.scanner(), chain, psbt, &recipients)?;
         restrict_spend_path(&inner.account, chain, psbt, &spend)
             .map_err(|e| format!("Failed to restrict the spend path: {e}"))?;
+        // The path of the account's own coins wrote its own locktime.
+        externals.apply_locks(&mut psbt.unsigned_tx)?;
+        let recipients = template_recipients(tx_template, network);
+        register_change(inner.account.scanner(), chain, psbt, &recipients)?;
         Ok(spend)
     }
 
@@ -3166,10 +3209,10 @@ mod tests {
         config::Config,
         ffi::{
             ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigSpendLeaf, Network,
-            Output, SavedPsbtImport, SpendAvailability, TransactionTemplate,
+            Output, RustExternalInput, SavedPsbtImport, SpendAvailability, TransactionTemplate,
         },
         keys::bridge::usb_sign_payload,
-        musig::MusigAccount,
+        musig::{decode_psbt, MusigAccount},
         state_crypt,
     };
 
@@ -4112,6 +4155,241 @@ mod tests {
             !tx.input[0].sequence.is_relative_lock_time(),
             "the primary path has no timelock"
         );
+    }
+
+    /// The coin of 60 000 sats an account of `descriptor` received at index 7, confirmed at
+    /// 150, spent by its path `path`.
+    fn external_coin(descriptor: &str, path: usize) -> RustExternalInput {
+        let (_directory, account) = chain_account_of(descriptor);
+        let mut view = chain_view(&account, 20);
+        view.outputs = vec![chain_output(&account, 0, 7, 60_000, 150)];
+        assert!(account.set_chain_view(view), "report taken");
+        let coins = account.spending_coins();
+        assert!(coins.is_ok, "exported coin: {}", coins.error);
+        RustExternalInput {
+            outpoint: coins.coins[0].outpoint.clone(),
+            amount: coins.coins[0].value,
+            account: "other".into(),
+            variant: coins.coins[0].variants[path].clone(),
+            registrations: Vec::new(),
+        }
+    }
+
+    /// `payment` spending `external` next to the account's coins `inputs`.
+    fn joint_payment(inputs: Vec<String>, external: RustExternalInput) -> TransactionTemplate {
+        TransactionTemplate {
+            external_inputs: vec![external],
+            ..payment(inputs)
+        }
+    }
+
+    #[test]
+    fn a_coin_of_another_account_is_spent_as_its_account_exports_it() {
+        let single = format!("tr({})", chain_key(93, 0));
+        let leaf = format!("tr({},pk({}))", chain_key(93, 0), chain_key(94, 0));
+        for (descriptor, path) in [(single, 0), (leaf, 1), (liana_wsh(), 0), (liana_wsh(), 1)] {
+            let (_directory, account, coin) =
+                policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+            let external = external_coin(&descriptor, path);
+            let template = joint_payment(vec![coin.clone()], external.clone());
+            let crafted = account.craft_transaction(template);
+            assert!(
+                crafted.complete,
+                "craft with {descriptor}: {}",
+                crafted.error
+            );
+            assert_eq!(
+                crafted.transaction.input_outpoints,
+                [coin.clone()],
+                "the other account's coin is no coin of this one"
+            );
+            let unsigned = account.finalize_transaction(crafted.transaction.clone());
+            assert!(unsigned.is_ok, "build: {}", unsigned.error);
+            let psbt = PsbtV2::deserialize(&unsigned.psbt).expect("PSBT");
+            let exported = PsbtV2::deserialize(
+                &hex::decode(&external.variant.psbt_v2_hex).expect("exported hex"),
+            )
+            .expect("exported input");
+            assert_eq!(psbt.inputs.len(), 2, "both coins are spent");
+            let input = psbt
+                .inputs
+                .iter()
+                .find(|input| input.previous_output.to_string() == external.outpoint)
+                .expect("the other account's coin");
+            assert_eq!(
+                input.psbt, exported.inputs[0].psbt,
+                "the input of {descriptor} is the exported one"
+            );
+            assert_eq!(
+                input.sequence.to_consensus_u32(),
+                if external.variant.relative_lock.value == 0 {
+                    0xffff_fffd
+                } else {
+                    external.variant.relative_lock.value
+                },
+                "the timelock of path {path} is written in its input"
+            );
+            let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
+            let exported = account.export_transaction(crafted.transaction, spend, &unsigned.psbt);
+            assert!(
+                exported.is_ok(),
+                "the account takes the transaction: {}",
+                exported.get_psbt_error()
+            );
+        }
+    }
+
+    #[test]
+    fn the_fee_counts_the_weight_of_an_external_input() {
+        let (_directory, account, coin) =
+            policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+        let alone = account.simulate_transaction(payment(vec![coin.clone()]));
+        let external = external_coin(&liana_wsh(), 0);
+        let weight = external.variant.satisfaction_wu + 41 * 4;
+        let joint = account.simulate_transaction(joint_payment(vec![coin], external));
+        assert!(alone.is_valid && joint.is_valid, "both are crafted");
+        // 2 sat/vB, each fee rounded up to a virtual byte.
+        assert!(
+            (joint.fee - alone.fee).abs_diff(weight.div_ceil(4) * 2) <= 2,
+            "{} sats more for {weight} weight units",
+            joint.fee - alone.fee
+        );
+        assert_eq!(
+            (joint.input_total, joint.input_count),
+            (120_000, 2),
+            "both coins are counted"
+        );
+    }
+
+    #[test]
+    fn selection_completes_the_external_coins_with_coins_of_the_account() {
+        let (_directory, account, coin) =
+            policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+        let external = external_coin(&format!("tr({})", chain_key(93, 0)), 0);
+        let mut template = joint_payment(Vec::new(), external);
+        // More than either coin holds.
+        template.outputs[0].amount = 100_000;
+        let selected = account.select_transaction_coins(template.clone());
+        assert!(selected.complete, "selection: {}", selected.error);
+        assert_eq!(
+            selected.transaction.input_outpoints,
+            [coin],
+            "the account's coin completes the amount"
+        );
+        assert_eq!(
+            selected.transaction.external_inputs.len(),
+            1,
+            "the external coin is still spent"
+        );
+        template.outputs[0].max = true;
+        let drained = account.select_transaction_coins(template);
+        assert!(drained.complete, "MAX: {}", drained.error);
+        assert_eq!(
+            drained.transaction.outputs[0].amount,
+            120_000 - drained.transaction.fee,
+            "MAX sends both coins"
+        );
+    }
+
+    #[test]
+    fn an_external_coin_is_refused_when_its_export_does_not_hold() {
+        let descriptor = format!("tr({})", chain_key(CHAIN_SEED, 0));
+        let (_directory, account, coin) = policy_account(&descriptor, CHAIN_TIP);
+        let external = external_coin(&liana_wsh(), 0);
+        let mut weight = external.clone();
+        weight.variant.satisfaction_wu -= 100;
+        let mut path = external.clone();
+        path.variant.path_id = external_coin(&liana_wsh(), 1).variant.path_id;
+        let mut script = external.clone();
+        script.variant.descriptor = external_coin(&format!("tr({})", chain_key(93, 0)), 0)
+            .variant
+            .descriptor;
+        let mut index = external.clone();
+        index.variant.derivation_index += 1;
+        let mut amount = external.clone();
+        amount.amount += 1;
+        let mut outpoint = external.clone();
+        outpoint.outpoint = coin.clone();
+        for (what, forged) in [
+            ("weight", weight),
+            ("path", path),
+            ("descriptor", script),
+            ("index", index),
+            ("amount", amount),
+            ("outpoint", outpoint),
+            ("owner", external_coin(&descriptor, 0)),
+        ] {
+            let mut template = joint_payment(vec![coin.clone()], forged);
+            if what == "owner" {
+                let mut view = chain_view(&account, 20);
+                view.outputs.push(chain_output(&account, 0, 7, 60_000, 150));
+                assert!(account.set_chain_view(view), "report taken");
+            }
+            let crafted = account.craft_transaction(template.clone());
+            assert!(!crafted.complete, "a coin with another {what} is refused");
+            template.fee = 1_000;
+            assert!(
+                !account.finalize_transaction(template).is_ok,
+                "no PSBT is built with another {what}"
+            );
+        }
+        let mut twice = joint_payment(vec![coin.clone()], external.clone());
+        twice.external_inputs.push(external.clone());
+        assert!(
+            !account.craft_transaction(twice).complete,
+            "a coin is spent once"
+        );
+        let alone = joint_payment(Vec::new(), external);
+        assert!(
+            !account.craft_transaction(alone).complete,
+            "a transaction spends a coin of the account"
+        );
+    }
+
+    #[test]
+    fn timelocks_of_two_wallets_are_met_together_or_refused() {
+        let locked = |lock: u32| {
+            format!(
+                "tr({},and_v(v:pk({}),after({lock})))",
+                chain_key(93, 0),
+                chain_key(94, 0)
+            )
+        };
+        let own = |lock: u32| {
+            format!(
+                "tr({},and_v(v:pk({}),after({lock})))",
+                chain_key(CHAIN_SEED, 0),
+                chain_key(92, 0)
+            )
+        };
+        for (own_lock, external_lock, locktime) in [
+            (150, 180, Some(180)),
+            (180, 150, Some(180)),
+            (150, 500_000_100, None),
+        ] {
+            let (_directory, account, coin) = policy_account(&own(own_lock), CHAIN_TIP);
+            let template =
+                joint_payment(vec![coin.clone()], external_coin(&locked(external_lock), 1));
+            let crafted = account.craft_transaction(template).transaction;
+            let unsigned = account.finalize_transaction(crafted.clone());
+            assert!(unsigned.is_ok, "build: {}", unsigned.error);
+            let spend = account.spend_leaves(vec![coin]).leaves[1].clone();
+            let exported = account.export_transaction(crafted, spend, &unsigned.psbt);
+            assert_eq!(
+                exported.is_ok(),
+                locktime.is_some(),
+                "after({own_lock}) with after({external_lock}): {}",
+                exported.get_psbt_error()
+            );
+            if let Some(locktime) = locktime {
+                let psbt = decode_psbt(&exported.bytes_v2_hex()).expect("exported PSBT");
+                assert_eq!(
+                    psbt.unsigned_tx.lock_time.to_consensus_u32(),
+                    locktime,
+                    "the highest of {own_lock} and {external_lock}"
+                );
+            }
+        }
     }
 
     #[test]
