@@ -725,9 +725,8 @@ impl MusigAccount {
     pub fn transactions(&self, txids: Vec<String>, allow_network: bool) -> Vec<RustTxDetails> {
         let details = self.tx_snapshot().and_then(|snapshot| {
             let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
-            let server = allow_network.then_some(TxServer {
-                endpoint: &inner.config.electrum_url,
-                verify: inner.config.verify_certificate,
+            let server = allow_network.then(|| {
+                TxServer::new(&inner.config.electrum_url, inner.config.verify_certificate)
             });
             let scanner = inner.account.scanner();
             let related = scanner.tx_history().iter().map(TxEntry::txid).collect();

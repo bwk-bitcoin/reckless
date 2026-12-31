@@ -68,7 +68,9 @@ public slots:
 
     // Fetches the details of the hex txid `txid`, answered by transactionDetailsFetched()
     // and kept for transactionDetails(). A built-in account looks up what it lacks only
-    // while its Electrum server is connected, saying what is missing in its warnings.
+    // while its Electrum server is connected, saying what is missing in its warnings. A
+    // plugin answers the account's transactions, with the amount and the address of every
+    // input where it can, and those funding them.
     virtual void fetchTransactionDetails(backend::RequestId request_id, QString txid) = 0;
 
     // Sends the consensus-encoded `transaction` to the network, answered by

@@ -2923,8 +2923,10 @@ mod ffi {
         fn close_backend(self: &mut Account);
         fn shutdown_backend(self: &mut Account) -> String;
         fn tx_details(self: &Account, txid: &str, allow_network: bool) -> RustTxDetails;
-        /// The details of each of `txids`, in their order. One the account does not hold is
-        /// fetched once, when `allow_network`; an unknown input amount is left unknown.
+        /// The details of each of `txids`, transactions of the account or funding one, in
+        /// their order. One the account does not hold is fetched once, when `allow_network`,
+        /// with those funding a transaction of the account; an input amount still unknown is
+        /// left so.
         fn transactions(
             self: &Account,
             txids: Vec<String>,
@@ -3686,8 +3688,10 @@ mod ffi {
         ) -> LabelEditResult;
         fn payment_history(self: &MusigAccount) -> Vec<RustTx>;
         fn tx_details(self: &MusigAccount, txid: &str, allow_network: bool) -> RustTxDetails;
-        /// The details of each of `txids`, in their order. One the account does not hold is
-        /// fetched once, when `allow_network`; an unknown input amount is left unknown.
+        /// The details of each of `txids`, transactions of the account or funding one, in
+        /// their order. One the account does not hold is fetched once, when `allow_network`,
+        /// with those funding a transaction of the account; an input amount still unknown is
+        /// left so.
         fn transactions(
             self: &MusigAccount,
             txids: Vec<String>,

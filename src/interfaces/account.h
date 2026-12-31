@@ -35,9 +35,11 @@ public:
     // The txid of every transaction of the account: those creating or spending one of its
     // coins. In no particular order.
     virtual ReqId transactionIds() = 0;
-    // The transaction of hex txid `txid`, one of transactionIds(). One the account does not
-    // hold is fetched once, from the account's own server; error() while it cannot be, or
-    // for a transaction not of the account. Many can be asked for at once: they queue.
+    // The transaction of hex txid `txid`: one of transactionIds(), or one funding it, whose
+    // output it spends. What the account does not hold is fetched once, from the account's
+    // own server, with the transactions funding one of transactionIds(): its input amounts and
+    // its fee are unset while they cannot be. error() while `txid` itself cannot be fetched,
+    // or for any other transaction. Many can be asked for at once: they queue.
     virtual ReqId transaction(const QString &txid) = 0;
     // Sets the label of an address, a txid:vout outpoint or a hex txid of the account, an
     // empty text removing it: labelSaved() once saved. Needs the Labels grant with the

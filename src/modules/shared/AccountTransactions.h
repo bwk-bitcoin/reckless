@@ -52,7 +52,7 @@ protected:
     void readNext();
     void refuse();
 
-    // Unset while the account cannot be read. Online only while its Electrum serves reads.
+    // Unset while the account cannot be read. Online only while its Electrum server can be asked.
     template <typename Controller>
     static auto sourceOf(Controller *controller) -> std::optional<Source> {
         auto &account = controller->getAccount();

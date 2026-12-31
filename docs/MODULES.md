@@ -2051,18 +2051,26 @@ offered to register the wallet again.
 `Coin::spentBy` is the txid spending the coin, confirmed or not, empty while it is
 unspent. It is empty on a spent coin too when the spender is unknown: an SP scan tells
 only the block of a spend, and the account finds the transaction through its Electrum
-server once connected, then emits `coins` again.
+server once connected, then emits `coins` again. An SP account with only its silent payment
+address never connects to it: `spentBy` stays empty for a spend the account did not make.
 
 `IAccount::transactionIds()` lists the txid of every transaction of the account, in no
 particular order: those creating or spending one of its coins. `transaction(txid)`
 answers one of them with all its inputs and outputs, in order. A height or a time not
-known, or a transaction not confirmed, leaves them unset. An input amount the account does
-not know, and the fee with it, is left unset: no previous transaction is fetched for it.
+known, or a transaction not confirmed, leaves them unset.
 
-An account may not hold all of its transactions: an SP scan finds a payment without its
-transaction. Such a transaction is fetched once from the account's own Electrum server, then kept in
-its storage. It answers `error` while the server is not connected, or for a transaction not
-of the account, which is never asked to the server. Ask for as many as needed at once: the
+`transaction()` also answers a transaction funding one of these, one whose output it spends,
+which `transactionIds()` does not list. One level only: the input amounts and the fee of a
+funding transaction are unset unless the account knows them.
+
+An account may not hold all of this: an SP scan finds a payment without its transaction, and
+a payment from outside spends outputs the account never saw. The transaction and those
+funding it are fetched once from the account's own Electrum server, then kept in its
+storage. While the server is not connected, or gives no answer, the amounts of the inputs
+concerned and the fee are unset, a later call trying again, and a transaction not held at all
+answers `error`. So does any other transaction, which is never asked to the server. An SP
+account with only its silent payment address keeps no connection to its server: it is
+reached for these requests alone. Ask for as many as needed at once: the
 account reads them in turn, off the GUI thread, a batch over one connection.
 A Multikey account syncing from a blockchain backend plugin answers both from that plugin.
 

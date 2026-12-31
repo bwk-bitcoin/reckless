@@ -527,8 +527,14 @@ auto AccountController::getAccount() -> std::optional<rust::Box<Account>> & {
     return m_account;
 }
 
-auto AccountController::electrumUsable() const -> bool {
-    return isEndpointRunning(Endpoint::Electrum) && !m_endpoint_busy;
+auto AccountController::electrumUsable() -> bool {
+    if (m_endpoint_busy || endpointsStopping()) {
+        return false;
+    }
+    if (!hasSegwit() && !hasTaproot()) {
+        return !savedEndpointUrl(Endpoint::Electrum).isEmpty();
+    }
+    return isEndpointRunning(Endpoint::Electrum);
 }
 
 void AccountController::requestEndpointTip(uint64_t req_id, Endpoint endpoint) {

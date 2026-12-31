@@ -100,7 +100,7 @@ public:
                   }));
     }
 
-    // Online only while the controller's Electrum connection serves reads.
+    // Online only while the controller's Electrum server can be asked.
     void fetchTransactionDetails(backend::RequestId token, QString txid) override {
         auto *wallet = rustAccount();
         if (wallet == nullptr) {

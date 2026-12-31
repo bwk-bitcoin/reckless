@@ -44,8 +44,9 @@ public:
     auto endpointUrl(Endpoint endpoint) -> QString override;
     [[nodiscard]] auto verifiesCertificate() const -> bool override;
     [[nodiscard]] auto isEndpointRunning(Endpoint endpoint) const -> bool override;
-    // Electrum is running and no endpoint change is under way: a read may go online.
-    [[nodiscard]] auto electrumUsable() const -> bool;
+    // A read may go online: Electrum is running, or the account has no sub-account to connect
+    // and only its saved server is known, and no endpoint change is under way.
+    [[nodiscard]] auto electrumUsable() -> bool;
     // The account's service context, null for a mock account.
     [[nodiscard]] auto services() const -> account::ServiceContext *;
     auto module() -> IModule * override;

@@ -776,10 +776,8 @@ impl Account {
     pub fn transactions(&self, txids: Vec<String>, allow_network: bool) -> Vec<RustTxDetails> {
         let details = self.tx_snapshot().and_then(|snapshot| {
             let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
-            let server = allow_network.then_some(TxServer {
-                endpoint: &inner.electrum_url,
-                verify: inner.verify_certificate,
-            });
+            let server =
+                allow_network.then(|| TxServer::new(&inner.electrum_url, inner.verify_certificate));
             Ok(snapshot
                 .transactions(&txids, &inner.txids(), server, &inner.factory)
                 .into_iter()

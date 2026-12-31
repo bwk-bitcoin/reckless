@@ -145,28 +145,49 @@ impl TxSnapshot {
         self.build_details(tx, warning)
     }
 
-    /// The details of each of `txids`, in their order. One neither the account nor `factory`
-    /// holds is fetched from `server`, over one connection for all, and kept in `factory`.
-    /// Only the transactions of `related`, the account's, are read. An unknown input amount
-    /// is left so.
+    /// The details of each of `txids`, in their order. Only the transactions of `related`,
+    /// the account's, and those funding them are read. One neither the account nor `factory`
+    /// holds is fetched from `server`, as are those funding an account's transaction asked
+    /// for, over one connection for all, and kept in `factory`. An input amount still
+    /// unknown is left so.
     pub fn transactions(
         mut self,
         txids: &[String],
         related: &BTreeSet<Txid>,
-        server: Option<TxServer>,
+        mut server: Option<TxServer>,
         factory: &Factory,
     ) -> Vec<Result<RustTxDetails, String>> {
+        match factory.fetched_transactions() {
+            Ok(stored) => {
+                for tx in stored {
+                    self.transactions.entry(tx.compute_txid()).or_insert(tx);
+                }
+            }
+            Err(error) => log::error!("fetched transactions not read: {error}"),
+        }
+        let funding: BTreeSet<Txid> = self.spent_by(related).map(|spent| spent.txid).collect();
         let wanted: Vec<_> = txids
             .iter()
             .map(|id| {
                 let txid = id.parse().map_err(|e| format!("Invalid txid: {e}"))?;
-                if !related.contains(&txid) {
+                if !related.contains(&txid) && !funding.contains(&txid) {
                     return Err(format!("{txid} is not a transaction of this account"));
                 }
                 Ok(txid)
             })
             .collect();
-        let errors = self.complete(wanted.iter().flatten().copied().collect(), server, factory);
+        let asked: BTreeSet<Txid> = wanted.iter().flatten().copied().collect();
+        let errors = self.complete(asked.clone(), &mut server, factory);
+        // One level only: what funds a funding transaction is not looked up.
+        let own = asked.intersection(related).copied().collect();
+        let unknown = self
+            .spent_by(&own)
+            .filter(|spent| !self.prevouts.contains_key(spent))
+            .map(|spent| spent.txid)
+            .collect();
+        for (txid, error) in self.complete(unknown, &mut server, factory) {
+            log::warn!("funding transaction {txid} not fetched: {error}");
+        }
         wanted
             .into_iter()
             .map(|txid| {
@@ -182,27 +203,25 @@ impl TxSnapshot {
             .collect()
     }
 
-    /// Adds those of `txids` the snapshot lacks, answering why one could not be fetched.
+    /// The outputs those of `txids` the snapshot holds spend.
+    fn spent_by<'a>(&'a self, txids: &'a BTreeSet<Txid>) -> impl Iterator<Item = OutPoint> + 'a {
+        txids
+            .iter()
+            .filter_map(|txid| self.transactions.get(txid))
+            .flat_map(|tx| &tx.input)
+            .map(|input| input.previous_output)
+            .filter(|spent| !spent.is_null())
+    }
+
+    /// Fetches those of `txids` the snapshot lacks, answering why one could not be.
     fn complete(
         &mut self,
         mut txids: BTreeSet<Txid>,
-        server: Option<TxServer>,
+        server: &mut Option<TxServer>,
         factory: &Factory,
     ) -> BTreeMap<Txid, String> {
         txids.retain(|txid| !self.transactions.contains_key(txid));
-        if txids.is_empty() {
-            return BTreeMap::new();
-        }
-        match factory.fetched_transactions() {
-            Ok(stored) => {
-                for tx in stored {
-                    self.transactions.entry(tx.compute_txid()).or_insert(tx);
-                }
-            }
-            Err(error) => log::error!("fetched transactions not read: {error}"),
-        }
-        txids.retain(|txid| !self.transactions.contains_key(txid));
-        let Some(server) = server.filter(|_| !txids.is_empty()) else {
+        let Some(server) = server.as_mut().filter(|_| !txids.is_empty()) else {
             return BTreeMap::new();
         };
         let (fetched, errors) = server.fetch(&txids);
@@ -332,19 +351,30 @@ impl TxSnapshot {
 
 /// The Electrum server a transaction the account does not hold is fetched from.
 pub(crate) struct TxServer<'a> {
-    pub endpoint: &'a str,
-    pub verify: bool,
+    endpoint: &'a str,
+    verify: bool,
+    /// Opened by the first fetch, then kept, as why it failed.
+    client: Option<Result<Client, String>>,
 }
 
-impl TxServer<'_> {
+impl<'a> TxServer<'a> {
+    pub fn new(endpoint: &'a str, verify: bool) -> Self {
+        Self {
+            endpoint,
+            verify,
+            client: None,
+        }
+    }
+
     /// Fetches `txids` over one connection, with why each of the others was not. A failed
-    /// connection ends it for all those left.
-    fn fetch(&self, txids: &BTreeSet<Txid>) -> (Vec<Transaction>, BTreeMap<Txid, String>) {
+    /// connection ends it for all those left, and for the next fetches.
+    fn fetch(&mut self, txids: &BTreeSet<Txid>) -> (Vec<Transaction>, BTreeMap<Txid, String>) {
         let mut fetched = Vec::new();
         let mut errors = BTreeMap::new();
-        let mut client = connect(self.endpoint, self.verify);
+        let (endpoint, verify) = (self.endpoint, self.verify);
+        let client = self.client.get_or_insert_with(|| connect(endpoint, verify));
         for txid in txids {
-            let result = match &mut client {
+            let result = match client {
                 Ok(connected) => connected.get_tx(*txid),
                 Err(error) => {
                     errors.insert(*txid, error.clone());
@@ -360,7 +390,7 @@ impl TxServer<'_> {
                 },
                 Err((error, cause)) => {
                     if matches!(cause, ClientError::Transport(_)) {
-                        client = Err(error.clone());
+                        *client = Err(error.clone());
                     }
                     errors.insert(*txid, error);
                 }
@@ -553,6 +583,7 @@ mod tests {
         collections::BTreeSet,
         io::{BufRead, BufReader, Write},
         net::TcpListener,
+        sync::Arc,
         thread,
         time::Duration,
     };
@@ -812,10 +843,8 @@ mod tests {
         (endpoint, thread)
     }
 
-    #[test]
-    fn missing_transactions_are_fetched_over_one_connection_and_kept() {
+    fn account_factory(directory: &TempDir) -> Arc<Factory> {
         state_crypt::unlock_for_tests();
-        let directory = TempDir::new().expect("isolated account");
         let mut config = Config::new(
             "fetched".into(),
             crate::ffi::Network::Regtest,
@@ -826,7 +855,13 @@ mod tests {
         );
         config.plugin_id = "musig".into();
         config.data_dir = directory.path().into();
-        let factory = Factory::open(&config).expect("account storage");
+        Factory::open(&config).expect("account storage")
+    }
+
+    #[test]
+    fn missing_transactions_are_fetched_over_one_connection_and_kept() {
+        let directory = TempDir::new().expect("isolated account");
+        let factory = account_factory(&directory);
         let held = spend().compute_txid();
         let fetched = funding().compute_txid();
         let unknown = Txid::from_byte_array([9; 32]);
@@ -838,10 +873,7 @@ mod tests {
         let answers = snapshot(false).transactions(
             &wanted,
             &related,
-            Some(TxServer {
-                endpoint: &endpoint,
-                verify: true,
-            }),
+            Some(TxServer::new(&endpoint, true)),
             &factory,
         );
         server.join().expect("one connection, two requests");
@@ -874,13 +906,56 @@ mod tests {
                 .is_err_and(|error| error.contains("offline")),
             "one not held is refused offline"
         );
-        let alone = snapshot(false)
-            .transactions(&wanted[..1], &related, None, &factory)
-            .remove(0)
-            .expect("held transaction");
+    }
+
+    #[test]
+    fn the_funding_of_a_payment_is_fetched_once_and_answered() {
+        let directory = TempDir::new().expect("isolated account");
+        let factory = account_factory(&directory);
+        let payment = spend().compute_txid();
+        let source = funding().compute_txid();
+        let unrelated = Txid::from_byte_array([10; 32]);
+        let related = BTreeSet::from([payment]);
+        let ask = |txids: &[Txid], server: Option<TxServer>| {
+            let txids: Vec<_> = txids.iter().map(ToString::to_string).collect();
+            snapshot(false).transactions(&txids, &related, server, &factory)
+        };
+
+        let offline = ask(&[payment, source], None);
+        let details = offline[0].as_ref().expect("the payment is held");
         assert!(
-            !alone.inputs[0].value_known && !alone.fee_known,
-            "no previous transaction is looked up for an input amount"
+            !details.inputs[0].value_known && !details.fee_known,
+            "its funding is not known offline"
+        );
+        assert!(
+            offline[1]
+                .as_ref()
+                .is_err_and(|error| error.contains("offline")),
+            "the funding transaction is one to ask, not held yet"
+        );
+
+        let (endpoint, server) = transaction_server(1);
+        let online = ask(&[payment, unrelated], Some(TxServer::new(&endpoint, true)));
+        server.join().expect("one request");
+        let details = online[0].as_ref().expect("the payment");
+        assert_eq!(
+            (details.inputs[0].value, details.fee_known, details.fee),
+            (100_000, true, 10_000),
+            "the input amount and the fee are told"
+        );
+        assert!(!details.inputs[0].address.is_empty(), "and the address");
+        assert!(online[1].is_err(), "any other transaction is refused");
+
+        let kept = ask(&[payment, source], None);
+        assert!(
+            kept[0].as_ref().is_ok_and(|details| details.fee_known),
+            "fetched once: kept for the next time"
+        );
+        let details = kept[1].as_ref().expect("the funding transaction");
+        assert_eq!(
+            (details.tx.txid.clone(), details.output_total),
+            (source.to_string(), 100_000),
+            "a funding transaction is answered in full"
         );
     }
 
