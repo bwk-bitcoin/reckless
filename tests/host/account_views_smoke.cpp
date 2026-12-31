@@ -939,6 +939,8 @@ void broadcastOutcomes() {
                          qontrol::UNIQUE);
         signing.m_tx_template = backend::TransactionTemplate{.inputs = {OUTPOINT_A}};
         signing.m_signed_tx_hex = QStringLiteral("0200");
+        backend::LabelKey recipient{.kind = backend::LabelKind::Address, .id = RECIPIENT};
+        signing.m_recipient_labels = {{.key = recipient, .text = QStringLiteral("rent")}};
         MessageCatcher catcher;
         QTimer timer;
         QObject::connect(&timer, &QTimer::timeout, &catcher, &MessageCatcher::onTimeout,
@@ -957,6 +959,9 @@ void broadcastOutcomes() {
                         spy.sent == 0,
                     "a rejected or unknown fate is a failure with its error, never sent");
         }
+        require(view.services.labels->label(recipient) ==
+                    (sent ? QStringLiteral("rent") : QString()),
+                "the recipient's description is saved with an accepted broadcast only");
         require(signing.m_signed_tx_hex.isEmpty() && !signing.m_tx_template.has_value(),
                 "the step lets go of the transaction either way");
     }

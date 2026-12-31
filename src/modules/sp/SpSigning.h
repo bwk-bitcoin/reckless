@@ -60,6 +60,7 @@ public slots:
     void onSignResult(TxResult result);
     void onBroadcastFinished(backend::RequestId request_id, const backend::BroadcastResult &result);
     void onBroadcastError(backend::RequestId request_id, const QString &message);
+    void onLabelError(backend::RequestId request_id, const QString &message);
     // A finalize() failure gives its reason as error() of request 0.
     void onTransactionError(backend::RequestId request_id, const QString &message);
 
@@ -96,6 +97,7 @@ protected:
     void dropTransaction();
     // A prepare failure as the user reads it: what failed, then why when known.
     [[nodiscard]] static auto failureText(const QString &reason) -> QString;
+    void saveRecipientLabels();
     // The broadcast answered: `error` is empty once the network accepted it.
     void finishBroadcast(const QString &error);
 
@@ -126,7 +128,10 @@ private:
     QString m_asked_key;
     QStringList m_skipped_keys;
     QString m_signed_tx_hex;
+    // The descriptions given to its recipients, saved once it is broadcast.
+    QList<backend::Label> m_recipient_labels;
     ReqId m_sign_req_id = 0;
     backend::RequestId m_broadcast_req = 0;
+    QSet<backend::RequestId> m_label_requests;
     QString m_finalize_error;
 };

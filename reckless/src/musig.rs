@@ -2428,20 +2428,36 @@ impl MusigAccount {
         if let Err(error) = recorded {
             warnings.push(format!("The transaction is not saved locally: {error}"));
         }
-        let saved = self.saved_store().and_then(|mut store| {
-            store.broadcast(tx.compute_txid())?;
-            match store.error() {
-                error if error.is_empty() => Ok(()),
-                error => Err(error),
-            }
-        });
-        if let Err(error) = saved {
+        if let Err(error) = self.mark_broadcast(tx.compute_txid()) {
             log::error!("broadcast saved PSBT: {error}");
             warnings.push(format!(
                 "The saved transaction is not marked broadcast: {error}"
             ));
         }
         BroadcastReport::accepted(txid, warnings)
+    }
+
+    /// Marks the saved transaction of `txid` broadcast, and labels the addresses it pays with
+    /// the descriptions given to its recipients.
+    fn mark_broadcast(&self, txid: bitcoin::Txid) -> Result<(), String> {
+        let (recipients, error) = self.saved_store().and_then(|mut store| {
+            let recipients = store.broadcast(txid)?;
+            Ok((recipients, store.error()))
+        })?;
+        for recipient in recipients {
+            if recipient.label.is_empty() {
+                continue;
+            }
+            let labelled = self.set_label(LabelKind::Address, recipient.address, recipient.label);
+            if !labelled.is_ok {
+                log::error!("label a recipient: {}", labelled.error);
+            }
+        }
+        if error.is_empty() {
+            Ok(())
+        } else {
+            Err(error)
+        }
     }
 
     /// The chain view while the account syncs from its blockchain backend plugin, None
@@ -2611,14 +2627,10 @@ impl MusigAccount {
                 }
             }
         };
-        let saved = self.saved_store().and_then(|mut store| {
-            store.broadcast(parsed)?;
-            Ok(store.error())
-        });
-        let save_error = saved.unwrap_or_else(|error| {
-            log::error!("record_broadcast: {error}");
-            error
-        });
+        let save_error = self.mark_broadcast(parsed).err().unwrap_or_default();
+        if !save_error.is_empty() {
+            log::error!("record_broadcast: {save_error}");
+        }
         let active = self.active.lock().is_ok_and(|active| {
             active
                 .as_ref()
@@ -3325,9 +3337,9 @@ mod tests {
         account_backup::RestoredState,
         config::Config,
         ffi::{
-            AccountLoadFailure, ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot,
-            MusigRound, MusigSpendLeaf, Network, Output, RustExternalInput, SavedPsbtImport,
-            SpendAvailability, TransactionTemplate,
+            AccountLoadFailure, ChainOutput, ChainUsedIndex, ChainView, LabelKind,
+            MusigAttemptSnapshot, MusigRound, MusigSpendLeaf, Network, Output, RustExternalInput,
+            SavedPsbtImport, SpendAvailability, TransactionTemplate,
         },
         keys::bridge::usb_sign_payload,
         musig::{decode_psbt, MusigAccount},
@@ -4297,6 +4309,34 @@ mod tests {
         assert!(
             !tx.input[0].sequence.is_relative_lock_time(),
             "the primary path has no timelock"
+        );
+    }
+
+    #[test]
+    fn the_description_of_a_recipient_labels_its_address_once_broadcast() {
+        let (_directory, account, coin) = policy_account(&liana_wsh(), 155);
+        let leaf = account.spend_leaves(vec![coin.clone()]).leaves[0].clone();
+        let mut template = payment(vec![coin]);
+        template.outputs[0].label = "rent".into();
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let tx = sign_adopted(&account, template, leaf, &unsigned.psbt, &[CHAIN_SEED, 92]);
+        let labels = || {
+            account
+                .labels()
+                .labels
+                .into_iter()
+                .map(|label| (label.kind, label.id, label.text))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(), [], "a transaction not sent leaves no label");
+
+        let recorded = account.record_broadcast(&tx.compute_txid().to_string());
+        assert_eq!(recorded.save_error, "", "the broadcast is recorded");
+        assert_eq!(
+            labels(),
+            [(LabelKind::Address, EXTERNAL.to_string(), "rent".into())],
+            "the description is the address's label"
         );
     }
 

@@ -3009,6 +3009,15 @@ mod ffi {
             psbt: &[u8],
         ) -> TxResult;
 
+        /// The descriptions `tx_template` gives its recipients, as the labels to save once
+        /// `tx_hex`, the transaction finalized from the PSBTv2 `psbt`, is broadcast.
+        fn recipient_labels(
+            self: &Account,
+            tx_template: &TransactionTemplate,
+            psbt: &[u8],
+            tx_hex: &str,
+        ) -> Vec<LabelEntry>;
+
         /// Log all details of a failed broadcast for debugging/reproduction.
         /// Called after a broadcast is not accepted.
         fn log_failed_broadcast(

@@ -13,8 +13,8 @@ use crate::{
     account_recovery::Salvaged,
     account_storage::{AccountStorage, Factory},
     ffi::{
-        MusigSpendLeaf, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry, SavedPsbtInput,
-        SavedPsbtMutation, SavedPsbtRecord, TransactionTemplate,
+        MusigSpendLeaf, Output, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry,
+        SavedPsbtInput, SavedPsbtMutation, SavedPsbtRecord, TransactionTemplate,
     },
     keys::musig_sessions::{attempt_id, start_over},
     musig::decode_psbt,
@@ -461,9 +461,11 @@ impl SavedPsbtStore {
         Ok(())
     }
 
-    /// Marks the saved transaction of `txid` broadcast.
-    pub(crate) fn broadcast(&mut self, txid: Txid) -> Result<(), String> {
+    /// Marks the saved transaction of `txid` broadcast. The recipients of the records that
+    /// were not yet.
+    pub(crate) fn broadcast(&mut self, txid: Txid) -> Result<Vec<Output>, String> {
         let now = timestamp()?;
+        let mut recipients = Vec::new();
         for record in &mut self.records {
             if record.finalized_tx_hex.is_empty() {
                 continue;
@@ -471,12 +473,15 @@ impl SavedPsbtStore {
             let finalized: Transaction =
                 deserialize_hex(&record.finalized_tx_hex).map_err(|e| e.to_string())?;
             if finalized.compute_txid() == txid {
+                if !record.broadcast {
+                    recipients.extend(record.tx_template.outputs.iter().cloned());
+                }
                 record.broadcast = true;
                 record.updated_at = now;
             }
         }
         self.persist();
-        Ok(())
+        Ok(recipients)
     }
 }
 
@@ -1859,9 +1864,18 @@ mod tests {
             "transaction survives restart before broadcast"
         );
         assert!(!record.broadcast, "finalization is not broadcast");
-        store
-            .broadcast(tx.compute_txid())
-            .expect("persist broadcast");
+        let recipients = |store: &mut SavedPsbtStore| {
+            store
+                .broadcast(tx.compute_txid())
+                .expect("persist broadcast")
+                .len()
+        };
+        assert_eq!(
+            recipients(&mut store),
+            record.tx_template.outputs.len(),
+            "the recipients are told once broadcast"
+        );
+        assert_eq!(recipients(&mut store), 0, "they are told once");
         let broadcast = SavedPsbtStore::load(path);
         assert!(
             broadcast

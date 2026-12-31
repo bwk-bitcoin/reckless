@@ -18,6 +18,7 @@
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
+#include "interfaces/backend/labels.h"
 #include "interfaces/backend/transaction.h"
 #include "interfaces/host.h"
 #include "interfaces/keys.h"
@@ -96,6 +97,8 @@ void SpSigning::doConnect() {
     connect(m_services.blockchain, &backend::IBlockchain::broadcastFinished, this,
             &SpSigning::onBroadcastFinished, qontrol::UNIQUE);
     connect(m_services.blockchain, &backend::IService::error, this, &SpSigning::onBroadcastError,
+            qontrol::UNIQUE);
+    connect(m_services.labels, &backend::IService::error, this, &SpSigning::onLabelError,
             qontrol::UNIQUE);
     connect(m_services.transaction, &backend::IService::error, this, &SpSigning::onTransactionError,
             qontrol::UNIQUE);
@@ -318,6 +321,7 @@ void SpSigning::restoreImported(const rust::Vec<SavedPsbtInput> &foreign) {
 void SpSigning::dropTransaction() {
     disconnectSigner();
     m_signed_tx_hex.clear();
+    m_recipient_labels.clear();
     m_imported_psbt.clear();
     m_psbt.clear();
     m_tx_template = std::nullopt;
@@ -549,6 +553,14 @@ void SpSigning::onSignResult(TxResult result) {
     }
 
     m_signed_tx_hex = QString::fromStdString(std::string(result.value.c_str()));
+    auto &wallet = m_controller->getAccount();
+    if (wallet.has_value() && m_tx_template.has_value()) {
+        for (const auto &label : wallet.value()->recipient_labels(
+                 account::services::toTemplate(*m_tx_template), account::services::toSlice(m_psbt),
+                 rust::Str(result.value))) {
+            m_recipient_labels.append(account::services::toLabel(label));
+        }
+    }
     m_psbt.clear();
     m_sign_req_id = 0;
     m_broadcast_btn->setEnabled(true);
@@ -582,10 +594,26 @@ void SpSigning::onTransactionError(backend::RequestId request_id, const QString 
     }
 }
 
+void SpSigning::onLabelError(backend::RequestId request_id, const QString &message) {
+    if (m_label_requests.remove(request_id)) {
+        qWarning() << "SpSigning: a recipient's description is not saved:" << message;
+    }
+}
+
 auto SpSigning::failureText(const QString &reason) -> QString {
     auto summary = operationFailedSummary();
     return reason.isEmpty() ? summary
                             : summary + QStringLiteral("\n\n") + formatBackendErrorDetails(reason);
+}
+
+void SpSigning::saveRecipientLabels() {
+    m_label_requests.clear();
+    for (const auto &label : m_recipient_labels) {
+        auto request = account::nextRequestId();
+        m_label_requests.insert(request);
+        host::request(m_services.labels, &backend::ILabels::setLabel, request, label.key,
+                      label.text);
+    }
 }
 
 void SpSigning::finishBroadcast(const QString &error) {
@@ -604,6 +632,9 @@ void SpSigning::finishBroadcast(const QString &error) {
         }
     }
 
+    if (accepted) {
+        saveRecipientLabels();
+    }
     dropTransaction();
 
     if (accepted) {

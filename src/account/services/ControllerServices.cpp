@@ -482,6 +482,8 @@ void ControllerServices::onReceivingWorkerFinished() {
 void ControllerServices::onBroadcastDone(backend::RequestId token,
                                          const backend::BroadcastResult &result) {
     if (result.outcome == backend::BroadcastOutcome::Accepted) {
+        // A Multikey account labels the recipients as it broadcasts.
+        onLabelsChanged();
         onFundsChanged();
     }
     emit broadcastFinished(token, result);

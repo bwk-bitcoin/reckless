@@ -1200,6 +1200,8 @@ void MusigAccountController::recordBroadcast(const QString &txid) {
         [this, result, generation] {
             setSaveWarning(toQString(result->save_error));
             emit savedPsbtsChanged();
+            // The recipients got their labels.
+            m_services->onLabelsChanged();
             if (result->active && generation == m_signing_generation) {
                 cancelSigning();
             }

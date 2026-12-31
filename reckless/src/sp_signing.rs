@@ -2,15 +2,19 @@
 
 use std::{collections::BTreeSet, str::FromStr};
 
-use bitcoin::{secp256k1::Secp256k1, Psbt, TxOut};
+use bitcoin::{secp256k1::Secp256k1, Network, Psbt, Transaction, TxOut};
 use bwk::miniscript::psbt::PsbtExt;
 use bwk_sp::{
     bwk_sign::bwk_descriptor::sp_descriptor::SpDescriptor,
-    bwk_tx::bwk_psbt::{Input, PsbtV2},
+    bwk_tx::bwk_psbt::{sp::sp_v0_output, Input, Output, PsbtV2},
+    receiver::RecipientAddress,
 };
 
 use crate::{
-    ffi::{MusigExternalWallet, MusigRound, SpSignRequest, SpSigningState, TransactionTemplate},
+    ffi::{
+        LabelEntry, LabelKind, MusigExternalWallet, MusigRound, SpSignRequest, SpSigningState,
+        TransactionTemplate,
+    },
     keys::{
         bridge::merge_signed_psbt,
         psbt::{missing_shares, parse_v2, sp_outputs_pending},
@@ -177,6 +181,68 @@ pub(crate) fn aggregated(template: &TransactionTemplate, bytes: &[u8]) -> Result
     psbt.serialize().map_err(|e| e.to_string())
 }
 
+/// The descriptions `template` gives its recipients, as labels of what `tx` pays, the
+/// finalized transaction of the PSBTv2 `bytes`: the address, or the output when that address
+/// is not the one typed (a silent payment, data).
+pub(crate) fn recipient_labels(
+    template: &TransactionTemplate,
+    bytes: &[u8],
+    tx: &Transaction,
+    network: Network,
+) -> Result<Vec<LabelEntry>, String> {
+    let psbt = parse(bytes)?;
+    let txid = tx.compute_txid();
+    let mut paid = BTreeSet::new();
+    let mut labels = Vec::new();
+    // The MAX recipient has the output left of those to its address.
+    let (max, fixed): (Vec<_>, Vec<_>) = template.outputs.iter().partition(|output| output.max);
+    for output in fixed.into_iter().chain(max) {
+        let recipient =
+            RecipientAddress::parse(&output.address, network).map_err(|e| e.to_string())?;
+        if let RecipientAddress::LegacyAddress(address) = &recipient {
+            if !output.label.is_empty() {
+                labels.push(LabelEntry {
+                    kind: LabelKind::Address,
+                    id: address.to_string(),
+                    text: output.label.clone(),
+                });
+            }
+            continue;
+        }
+        let vout = psbt.outputs.iter().enumerate().position(|(vout, paying)| {
+            !paid.contains(&vout)
+                && (output.max || paying.amount.to_sat() == output.amount)
+                && pays(paying, &recipient)
+        });
+        let vout = vout.ok_or_else(|| format!("No output pays {}", output.address))?;
+        paid.insert(vout);
+        if !output.label.is_empty() {
+            labels.push(LabelEntry {
+                kind: LabelKind::Outpoint,
+                id: format!("{txid}:{vout}"),
+                text: output.label.clone(),
+            });
+        }
+    }
+    Ok(labels)
+}
+
+/// Whether `output` pays `recipient`, a silent payment address or data.
+fn pays(output: &Output, recipient: &RecipientAddress) -> bool {
+    match recipient {
+        RecipientAddress::SpAddress(address) => {
+            sp_v0_output(&output.psbt).ok().flatten().is_some_and(|sp| {
+                sp.scan_key == address.get_scan_key() && sp.spend_key == address.get_spend_key()
+            })
+        }
+        RecipientAddress::Data(data) => output
+            .script_pubkey
+            .as_ref()
+            .is_some_and(|script| script.is_op_return() && script.as_bytes().ends_with(data)),
+        RecipientAddress::LegacyAddress(_) => false,
+    }
+}
+
 /// The output `input` spends, when the PSBT tells it.
 pub(crate) fn previous_output(input: &Input) -> Option<TxOut> {
     input.psbt.witness_utxo.clone().or_else(|| {
@@ -211,13 +277,14 @@ mod tests {
         hashes::{sha256, Hash},
         key::TweakedPublicKey,
         secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey},
-        Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxOut, Txid,
+        Address, Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxOut, Txid,
     };
     use bwk::{
         bwk_coin::{derive_descriptor, Coin, CoinSpendInfo, CoinStatus, KeyChain},
         bwk_descriptor::wallet::WalletDescriptor,
         miniscript::psbt::PsbtExt,
     };
+    use bwk_address::{backend::rust_bitcoin::SilentPaymentAddress, sp::Network as SpNetwork};
     use bwk_sp::{
         account::bip375,
         bwk_sign::{
@@ -225,6 +292,7 @@ mod tests {
             hot_signer::HotSigner,
         },
         bwk_tx::bwk_psbt::{sp::set_sp_v0_output, Output as PsbtOutput, PsbtV2},
+        core::SpVersion,
         receiver::{bip352_base_derivation, spend_path},
     };
 
@@ -235,7 +303,7 @@ mod tests {
             psbt::inspect_bytes,
             DescriptorEntry, KeyRecord, Password,
         },
-        sp_signing::{aggregated, merge, state},
+        sp_signing::{aggregated, merge, recipient_labels, state},
         spending::{descriptor_coin, sp_coin, Funding},
     };
 
@@ -559,6 +627,87 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn descriptions_label_the_address_or_the_silent_payment_output() {
+        let own = Holder::new(FIRST);
+        let recipient = SilentPaymentAddress::new(
+            public_key(0x11),
+            public_key(0x22),
+            SpNetwork::Regtest,
+            SpVersion::V0.as_u8(),
+        )
+        .expect("silent payment address")
+        .to_string();
+        let plain = plain_output();
+        let address = Address::from_script(
+            plain.script_pubkey.as_ref().expect("script"),
+            Network::Regtest,
+        )
+        .expect("address")
+        .to_string();
+        let paid = |sats: u64| PsbtOutput {
+            amount: Amount::from_sat(sats),
+            script_pubkey: plain.script_pubkey.clone(),
+            ..sp_output()
+        };
+        let mut psbt = envelope(&own.sp_coin(0).variants[0]);
+        // The same recipient twice, the change of the account between.
+        psbt.outputs = vec![plain.clone(), paid(20_000), plain.clone(), paid(10_000)];
+        let tx = psbt.unsigned_tx().expect("transaction");
+        let bytes = psbt.serialize().expect("PSBT");
+        let output = |address: &String, amount: u64, label: &str| ffi::Output {
+            address: address.clone(),
+            amount,
+            label: label.into(),
+            max: false,
+        };
+        let labels = |outputs: Vec<ffi::Output>| {
+            let template = TransactionTemplate {
+                outputs,
+                ..TransactionTemplate::default()
+            };
+            recipient_labels(&template, &bytes, &tx, Network::Regtest).map(|labels| {
+                labels
+                    .into_iter()
+                    .map(|label| (label.kind, label.id, label.text))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let vout = |vout: u32| OutPoint::new(tx.compute_txid(), vout).to_string();
+        assert_eq!(
+            labels(vec![
+                output(&address, PAID_SATS, "rent"),
+                output(&recipient, 10_000, "coffee"),
+                ffi::Output {
+                    max: true,
+                    ..output(&recipient, 0, "rest")
+                },
+            ])
+            .expect("labels"),
+            [
+                (ffi::LabelKind::Address, address.clone(), "rent".into()),
+                (ffi::LabelKind::Outpoint, vout(3), "coffee".into()),
+                (ffi::LabelKind::Outpoint, vout(1), "rest".into()),
+            ],
+            "each description goes to what its recipient is paid on"
+        );
+        assert_eq!(
+            labels(vec![
+                output(&address, PAID_SATS, ""),
+                output(&recipient, 10_000, ""),
+            ])
+            .expect("labels"),
+            [],
+            "no description, no label"
+        );
+        let error = labels(vec![output(&recipient, 30_000, "coffee")])
+            .expect_err("no output pays that amount");
+        assert!(
+            error.contains(&recipient),
+            "the recipient is named: {error}"
+        );
     }
 
     #[test]

@@ -52,7 +52,7 @@ use crate::{
     ffi::{
         AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackendErrorKind,
         BackupBackend, BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
-        LabelKind, LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport,
+        LabelEntry, LabelKind, LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport,
         ReceiveAddress, ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx,
         RustTxDetails, SavedPsbtInput, SpMerge, SpSigningState, TransactionSimulation,
         TransactionTemplate, TxResult, UnsignedPsbt,
@@ -1169,6 +1169,25 @@ impl Account {
             Ok(tx) => TxResult::succeeded(bitcoin::consensus::encode::serialize_hex(&tx)),
             Err(e) => TxResult::failed(BackendErrorKind::Signing, e),
         }
+    }
+
+    /// See the bridge declaration.
+    pub fn recipient_labels(
+        &self,
+        tx_template: &TransactionTemplate,
+        psbt: &[u8],
+        tx_hex: &str,
+    ) -> Vec<LabelEntry> {
+        let Some(inner) = &self.inner else {
+            return Vec::new();
+        };
+        bitcoin::consensus::encode::deserialize_hex(tx_hex)
+            .map_err(|e| e.to_string())
+            .and_then(|tx| sp_signing::recipient_labels(tx_template, psbt, &tx, inner.network))
+            .unwrap_or_else(|error| {
+                log::error!("recipient_labels: {error}");
+                Vec::new()
+            })
     }
 
     /// Validate an unsigned PSBTv2, a finalize_transaction answer, via Electrum before

@@ -40,8 +40,9 @@ struct Output {
     // In satoshis, 0 for an OP_RETURN output. Ignored while `maximum` is set: a complete
     // CraftResult states the amount resolved.
     quint64 amount{};
-    // The label the user gave the recipient, empty for none. Carried with the template: the
-    // built-in accounts save it nowhere.
+    // The label the user gave the recipient, empty for none. Once the transaction is broadcast
+    // from Send, the built-in accounts save it on the address, or on the output for a silent
+    // payment.
     QString label;
     // Sends what is left once the other outputs and the fee are paid. At most one output.
     bool maximum{};
