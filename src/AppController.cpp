@@ -123,9 +123,9 @@ auto AppController::moduleForPluginId(const QString &plugin_id) const -> IModule
 auto AppController::pluginIdForAccount(const QString &account_id) -> QString {
     auto config = ::config_from_file(rust::String(account_id.toStdString()));
     if (!config->is_ok()) {
+        // Its module still opens it, to tell the user: the id is empty when unknown.
         qWarning() << "Failed to load config for account" << account_id << ":"
                    << QString::fromStdString(std::string(config->get_error().c_str()));
-        return {};
     }
     return QString::fromStdString(std::string(config->get_plugin_id().c_str()));
 }

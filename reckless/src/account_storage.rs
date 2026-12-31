@@ -96,21 +96,44 @@ impl AccountStorage {
         self.client.lease(&self.root)
     }
 
+    /// The config of every `plugin` account. One that cannot be read is skipped, one that
+    /// no longer parses is listed with what is left of it.
     pub(crate) fn configs(data_dir: PathBuf, plugin: &str) -> Result<Vec<Config>, String> {
         let storage = Self::named(data_dir.clone(), plugin, "discovery")?;
         let mut configs = Vec::new();
         for path in storage.client.list("accounts")? {
-            let Some(bytes) = storage.client.read(&format!("{path}/config.json"))? else {
-                continue;
-            };
-            let mut config: Config = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            if config.plugin_id != plugin || Self::account_path(&config.account_name)? != path {
-                return Err("account config identity does not match its logical directory".into());
+            let config = storage
+                .client
+                .read(&format!("{path}/config.json"))
+                .and_then(|bytes| {
+                    bytes
+                        .map(|bytes| Self::listed_config(&bytes, plugin, &path))
+                        .transpose()
+                });
+            match config {
+                Ok(Some(mut config)) => {
+                    config.data_dir = data_dir.clone();
+                    configs.push(config);
+                }
+                Ok(None) => (),
+                Err(error) => log::error!("account discovery {plugin}: {path}: {error}"),
             }
-            config.data_dir = data_dir.clone();
-            configs.push(config);
         }
         Ok(configs)
+    }
+
+    fn listed_config(bytes: &[u8], plugin: &str, path: &str) -> Result<Config, String> {
+        let config = match serde_json::from_slice::<Config>(bytes) {
+            Ok(config) => config,
+            Err(error) => {
+                log::warn!("account discovery {plugin}: {path}: {error}");
+                Config::salvaged(bytes, plugin)?
+            }
+        };
+        if config.plugin_id != plugin || Self::account_path(&config.account_name)? != path {
+            return Err("account config identity does not match its logical directory".into());
+        }
+        Ok(config)
     }
 }
 
@@ -608,6 +631,44 @@ mod tests {
             2,
             "only the visible SP and MuSig plugin roots, no filesystem wallet backend"
         );
+    }
+
+    #[test]
+    fn an_unreadable_config_hides_no_other_account() {
+        state_crypt::unlock_for_tests();
+        let dir = TempDir::new().expect("isolated accounts");
+        for name in ["good", "bad", "nameless"] {
+            account_config(&dir, name)
+                .write_file()
+                .expect("account config");
+        }
+        let write = |name: &str, bytes: &[u8]| {
+            AccountStorage::named(dir.path().into(), "sp", name)
+                .expect("account storage")
+                .write("config.json", bytes.to_vec(), false)
+                .expect("replaced config");
+        };
+        write(
+            "bad",
+            br#"{"account_name":"bad","network":"Regtest","descriptor":"sp(kept)",
+                "blindbit_url":7,"electrum_url":"kept:50001","dust_limit":"many"}"#,
+        );
+        write("nameless", b"{}");
+        let mut configs =
+            AccountStorage::configs(dir.path().into(), "sp").expect("the accounts are listed");
+        configs.sort_by(|a, b| a.account_name.cmp(&b.account_name));
+        let names: Vec<_> = configs.iter().map(|c| c.account_name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["bad", "good"],
+            "only the nameless account is left out"
+        );
+        let bad = &configs[0];
+        assert_eq!(bad.network, Network::Regtest, "the network still parses");
+        assert_eq!(bad.descriptor, "sp(kept)", "the descriptor still parses");
+        assert_eq!(bad.electrum_url, "kept:50001", "the server still parses");
+        assert_eq!(bad.blindbit_url, "", "an unreadable server is left empty");
+        assert_eq!(bad.dust_limit, None, "an unreadable limit is the default");
     }
 
     /// The configuration of the account `name`, its data in `dir`.

@@ -81,9 +81,9 @@ void MusigModule::onInstanceRemoved(const QString &id) {
 auto MusigModule::isMusigAccount(const QString &account_id) -> bool {
     auto config = ::config_from_file(rust::String(account_id.toStdString()));
     if (!config->is_ok()) {
-        qWarning() << "MusigModule: skipping account" << account_id << "with invalid config:"
+        // Its module still opens it, to tell the user.
+        qWarning() << "MusigModule: account" << account_id << "has an invalid config:"
                    << QString::fromStdString(std::string(config->get_error().c_str()));
-        return false;
     }
     return QString::fromStdString(std::string(config->get_plugin_id().c_str())) ==
            QString::fromLatin1(MUSIG_PLUGIN_ID);

@@ -51,9 +51,9 @@ QMap<QString, QString> SpModule::meta() const {
 bool SpModule::isSpAccount(const QString &account_id) {
     auto config = ::config_from_file(rust::String(account_id.toStdString()));
     if (!config->is_ok()) {
-        qWarning() << "SpModule: skipping account" << account_id << "with invalid config:"
+        // Its module still opens it, to tell the user.
+        qWarning() << "SpModule: account" << account_id << "has an invalid config:"
                    << QString::fromStdString(std::string(config->get_error().c_str()));
-        return false;
     }
     return QString::fromStdString(std::string(config->get_plugin_id().c_str())) ==
            QString::fromLatin1(SP_PLUGIN_ID);

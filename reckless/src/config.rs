@@ -27,6 +27,7 @@ use bwk_sp::{
     },
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::{
     account_storage::{AccountStorage, Factory},
@@ -241,8 +242,11 @@ impl Config {
                 }
             };
             if let Some(bytes) = bytes {
-                let mut config: Config = serde_json::from_slice(&bytes)
-                    .map_err(|e| ConfigError::Parse(e.to_string()))?;
+                let mut config: Config =
+                    serde_json::from_slice(&bytes).map_err(|e| ConfigError::Corrupted {
+                        plugin,
+                        error: e.to_string(),
+                    })?;
                 if config.account_name != account_name
                     || config.plugin_id != plugin
                     || found.is_some()
@@ -262,6 +266,35 @@ impl Config {
                 failures.join("; ")
             })
         })
+    }
+
+    /// The config of a `plugin` account from the fields of `bytes` that still parse, the
+    /// others at their default. Refused without the account's name, which identifies it.
+    pub(crate) fn salvaged(bytes: &[u8], plugin: &str) -> Result<Self, String> {
+        let fields: Map<String, Value> =
+            serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let name = fields
+            .get("account_name")
+            .and_then(Value::as_str)
+            .ok_or("the account name is unreadable")?;
+        let mut config = Self::new(
+            name.into(),
+            Network::Signet,
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+        );
+        config.plugin_id = plugin.into();
+        for (field, value) in fields {
+            let mut candidate = serde_json::to_value(&config).map_err(|e| e.to_string())?;
+            candidate[&field] = value;
+            match serde_json::from_value(candidate) {
+                Ok(parsed) => config = parsed,
+                Err(error) => log::warn!("account config: '{field}' is unreadable: {error}"),
+            }
+        }
+        Ok(config)
     }
 
     /// Save Config to file.
@@ -715,6 +748,9 @@ pub enum ConfigError {
     Io(String),
     #[error("parse error: {0}")]
     Parse(String),
+    /// The config of a `plugin` account no longer parses.
+    #[error("parse error: {error}")]
+    Corrupted { plugin: &'static str, error: String },
 }
 
 /// Split "[ssl://]host:port" into the address bwk expects and its port.
@@ -1070,7 +1106,8 @@ pub fn config_from_file(account_name: String) -> Box<Config> {
         Err(e) => {
             let error = format!("failed to load config: {e}");
             log::error!("config_from_file: {error}");
-            // Return a config marked not-ok. Check is_ok() before use.
+            // Return a config marked not-ok, naming its module when known. Check is_ok()
+            // before use.
             let mut config = Config::new(
                 account_name,
                 Network::Signet,
@@ -1079,6 +1116,10 @@ pub fn config_from_file(account_name: String) -> Box<Config> {
                 String::new(),
                 None,
             );
+            config.plugin_id = match e {
+                ConfigError::Corrupted { plugin, .. } => plugin.into(),
+                _ => String::new(),
+            };
             config.load_error = Some(error);
             Box::new(config)
         }
