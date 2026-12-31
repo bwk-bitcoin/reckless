@@ -574,11 +574,17 @@ fn an_sp_backup_opens_with_the_scan_secret_and_never_with_a_public_key() {
 
     let locked = inspect_account_backup(&bytes, vec![], String::new());
     assert_refused(&locked, BackupFailure::Locked, "no key");
-    assert_eq!(
-        locked.derivation_paths,
-        vec![SCAN_PATH.to_string()],
-        "a locked SP backup names the BIP352 scan path alone"
+    assert!(
+        !encrypted(&bytes).names_paths(),
+        "it names no path: a BIP138 path is that of a public key"
     );
+    for path in [SCAN_PATH, SEGWIT_PATH] {
+        assert!(
+            locked.derivation_paths.contains(&path.to_string()),
+            "a backup naming no path may open at {path}: {:?}",
+            locked.derivation_paths
+        );
+    }
 
     // The security property: the spend public key, which the account's SP address shows to
     // whoever is paid there, cannot decrypt the backup, nor can any xpub of the account.

@@ -1755,9 +1755,6 @@ restore-device-description
 restore-device-failed
 => "Failed to decrypt the file with this device"
 => "Não foi possível descriptografar o arquivo com este dispositivo";;
-restore-device-no-scan-key
-=> "Gives no silent payment scan key"
-=> "Não fornece a chave de escaneamento silent payment";;
 restore-device-trying
 => "Trying to decrypt with this device…"
 => "Tentando descriptografar com este dispositivo…";;
@@ -1797,8 +1794,8 @@ restore-key-xpub-failed
 => "This key cannot decrypt this file"
 => "Esta chave não consegue descriptografar este arquivo";;
 restore-keys-text
-=> "This backup opens only with the account's silent payment scan key. Get it from a device that exports it (Kern, over QR), or from the key in Keys, or enter the key's mnemonic under Other options."
-=> "Este backup só abre com a chave de escaneamento silent payment da conta. Obtenha-a de um dispositivo que a exporte (Kern, por QR) ou da chave em Chaves, ou digite o mnemônico da chave em Outras opções.";;
+=> "The backup of a silent payment account opens only with its scan key, which no device above gives. Click its key in Keys, one kept on a device that exports the scan key (Kern, over QR) included, or enter the key's mnemonic under Other options."
+=> "O backup de uma conta silent payment só abre com a chave de escaneamento dela, que nenhum dispositivo acima fornece. Clique na chave dela em Chaves, inclusive a de um dispositivo que exporte a chave de escaneamento (Kern, por QR), ou digite o mnemônico da chave em Outras opções.";;
 restore-locked
 => "None of the keys given opens this backup."
 => "Nenhuma das chaves fornecidas abre este backup.";;
@@ -1829,9 +1826,6 @@ restore-other-options => "Other options" => "Outras opções"
 restore-reading => "Reading the backup" => "Lendo o backup"
 restore-requirements => "Restoring Needs" => "Necessário para restaurar"
 restore-restoring => "Restoring the account" => "Restaurando a conta"
-restore-scan-key-help
-=> "This backup opens only with the account's silent payment scan key, which no xpub gives: ask its key in Keys for it above, or enter the key's mnemonic below. Its scan path:"
-=> "Este backup só abre com a chave de escaneamento silent payment da conta, que nenhum xpub fornece: peça-a à chave dela em Chaves acima, ou digite o mnemônico da chave abaixo. Seu caminho de escaneamento:";;
 restore-title => "Restore Account" => "Restaurar conta"
 restore-unknown-format
 => "This file is not a backup Reckless reads: expected a BIP138 encrypted backup of a BIP139 wallet backup or of a descriptor, a BIP139 wallet backup or a descriptor."

@@ -96,9 +96,8 @@ public slots:
 
 protected:
     enum class View : std::uint8_t { File, Busy, Decrypt, Review, Restored };
-    // How a listed device's try goes. NoScanKey: the backup opens with a silent payment
-    // scan key, which no device gives here.
-    enum class DeviceStatus : std::uint8_t { Trying, Failed, NoScanKey };
+    // How a listed device's try goes.
+    enum class DeviceStatus : std::uint8_t { Trying, Failed };
 
     // A connected device the backup is tried with: its xpubs at each path, then one read.
     struct DeviceTry {
@@ -124,6 +123,10 @@ protected:
         plugin::Network network = plugin::Network::Regtest;
         KeyStatus status = KeyStatus::Offered;
         bool scan_key = false;
+        // Where it is asked its scan key: one network per coin the key is registered on.
+        QList<plugin::Network> scan_networks;
+        // The index of the one it is asked on.
+        int scan_network = 0;
         // The index of the path the key is asked its xpub at.
         int path = 0;
         // Why it gave no key, empty when it did or was not asked.
@@ -168,16 +171,22 @@ protected:
     // The device `signer` (the sender of its answer) whose request `req_id` is.
     auto deviceOf(const QObject *signer, ReqId req_id) -> DeviceTry *;
     auto deviceRead(backend::RequestId request_id) -> DeviceTry *;
-    // The backup opens with a silent payment scan key only: an xpub cannot open it.
-    [[nodiscard]] auto scanKeyOnly() const -> bool;
+    // The backup names no path, as a silent payment account's: a scan key may open it.
+    [[nodiscard]] auto mayTakeScanKey() const -> bool;
     void stopDevices();
-    // Lists the keys of Keys that can give a scan key at the backup's scan path, else an
-    // xpub at its other paths.
+    // Lists the keys of Keys that can give a scan key when one may open the backup, else an
+    // xpub at its paths.
     void listKeys();
+    // Lists those that can give a scan key.
+    void listScanKeys();
     // Reads the backup with the xpubs Keys caches at its paths.
     void readWithCachedXpubs();
     // The networks of the keys at `path`, by its coin.
     static auto pathNetworks(const QString &path) -> QList<plugin::Network>;
+    // Asks the key its silent payment account on its scan network.
+    void askScanKey(KeyTry &key);
+    // Asks it on the next one. False when there is none.
+    auto askNextScanKey(KeyTry &key) -> bool;
     // Asks the key its xpub at its path.
     void askKeyXpub(KeyTry &key);
     // Reads the backup with what the key gave.
@@ -223,10 +232,10 @@ private:
     backend::RequestId m_restore_req = 0;
     QByteArray m_backup;
     QString m_backup_path;
-    // The paths of the keys that may open the backup.
-    QStringList m_paths;
-    // The ones a device is asked its xpub at: all but the BIP352 scan paths, whose scan key
-    // no device gives (ISigner has no such request).
+    // The BIP352 scan paths whose key may open the backup: no device gives a scan key
+    // (ISigner has no such request).
+    QStringList m_scan_paths;
+    // The paths a device is asked its xpub at.
     QStringList m_xpub_paths;
     // The devices tried, by instance id.
     QHash<QString, DeviceTry> m_devices;

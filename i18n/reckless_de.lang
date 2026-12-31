@@ -1789,9 +1789,6 @@ restore-device-description
 restore-device-failed
 => "Failed to decrypt the file with this device"
 => "Die Datei konnte mit diesem Gerät nicht entschlüsselt werden";;
-restore-device-no-scan-key
-=> "Gives no silent payment scan key"
-=> "Gibt keinen Silent-Payment-Scan-Schlüssel heraus";;
 restore-device-trying
 => "Trying to decrypt with this device…"
 => "Entschlüsselung mit diesem Gerät wird versucht…";;
@@ -1833,8 +1830,8 @@ restore-key-xpub-failed
 => "This key cannot decrypt this file"
 => "Dieser Schlüssel kann diese Datei nicht entschlüsseln";;
 restore-keys-text
-=> "This backup opens only with the account's silent payment scan key. Get it from a device that exports it (Kern, over QR), or from the key in Keys, or enter the key's mnemonic under Other options."
-=> "Diese Sicherung lässt sich nur mit dem Silent-Payment-Scan-Schlüssel des Kontos öffnen. Holen Sie ihn von einem Gerät, das ihn exportiert (Kern, per QR), oder vom Schlüssel unter Schlüssel, oder geben Sie unter Weitere Optionen die Mnemonic des Schlüssels ein.";;
+=> "The backup of a silent payment account opens only with its scan key, which no device above gives. Click its key in Keys, one kept on a device that exports the scan key (Kern, over QR) included, or enter the key's mnemonic under Other options."
+=> "Die Sicherung eines Silent-Payment-Kontos lässt sich nur mit seinem Scan-Schlüssel öffnen, den keines der obigen Geräte herausgibt. Klicken Sie auf seinen Schlüssel aus dem Tab „Schlüssel“, auch auf einen Schlüssel eines Geräts, das den Scan-Schlüssel exportiert (Kern, per QR), oder geben Sie unter Weitere Optionen die Mnemonic des Schlüssels ein.";;
 restore-locked
 => "None of the keys given opens this backup."
 => "Keiner der angegebenen Schlüssel öffnet diese Sicherung.";;
@@ -1867,9 +1864,6 @@ restore-other-options => "Other options" => "Weitere Optionen"
 restore-reading => "Reading the backup" => "Sicherung wird gelesen"
 restore-requirements => "Restoring Needs" => "Für die Wiederherstellung nötig"
 restore-restoring => "Restoring the account" => "Konto wird wiederhergestellt"
-restore-scan-key-help
-=> "This backup opens only with the account's silent payment scan key, which no xpub gives: ask its key in Keys for it above, or enter the key's mnemonic below. Its scan path:"
-=> "Diese Sicherung lässt sich nur mit dem Silent-Payment-Scan-Schlüssel des Kontos öffnen, den kein Xpub liefert: Fragen Sie oben seinen Schlüssel unter Schlüssel danach oder geben Sie unten die Mnemonic des Schlüssels ein. Sein Scan-Pfad:";;
 restore-title => "Restore Account" => "Konto wiederherstellen"
 restore-unknown-format
 => "This file is not a backup Reckless reads: expected a BIP138 encrypted backup of a BIP139 wallet backup or of a descriptor, a BIP139 wallet backup or a descriptor."

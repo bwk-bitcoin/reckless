@@ -263,10 +263,15 @@ impl Encrypted {
         })
     }
 
+    /// Whether its clear part names the paths of its keys.
+    pub fn names_paths(&self) -> bool {
+        !self.derivation_paths.is_empty()
+    }
+
     /// The paths a restore asks for a key at: the ones its clear part names, else the
     /// common paths BIP138 says to try.
     pub fn lookup_paths(&self) -> Vec<DerivationPath> {
-        if !self.derivation_paths.is_empty() {
+        if self.names_paths() {
             return self.derivation_paths.clone();
         }
         [0, 1]

@@ -67,6 +67,9 @@ const PROPRIETARY_KEY: &str = "silent";
 /// In that object: what Keys holds of the account's keys, by fingerprint, and the saved PSBTs.
 const KEYS_ENTRY: &str = "keys";
 const SAVED_PSBTS_ENTRY: &str = "saved_psbts";
+/// How many accounts' scan paths a backup that names no path is tried at: as many as the
+/// common paths of BIP138.
+const SCAN_ACCOUNTS: u32 = 10;
 
 /// The BIP329 label types Reckless keeps, by the kind of what they label.
 const BIP329_ADDRESS: &str = "addr";
@@ -506,7 +509,8 @@ fn policy_keying(descriptor: &str) -> Result<Keying, String> {
     })
 }
 
-/// An SP account's backup is encrypted to its scan secret alone, at the BIP352 scan path.
+/// An SP account's backup is encrypted to its scan secret alone. It names no path: one in
+/// a BIP138 header is that of a public key it is encrypted to.
 /// The backup carries the scan secret (in the sp() descriptor) and is keyed by it: a
 /// knowing departure from BIP138, which asks to remove private material and to key by
 /// public keys. Unlike the spend key, which the SP address shows, and the sub-accounts'
@@ -517,15 +521,9 @@ fn scan_keying(config: &Config) -> Result<Keying, String> {
     let scan = sp
         .scan_secret_key(&Secp256k1::new())
         .map_err(|e| e.to_string())?;
-    let paths = sp
-        .origin()
-        .and_then(|(_, origin)| origin.into_iter().nth(2).copied())
-        .map(|account| scan_path(config.network.into(), account))
-        .into_iter()
-        .collect();
     Ok(Keying {
         keys: Zeroizing::new(vec![scan.secret_bytes()]),
-        paths,
+        paths: vec![],
         excluded: vec![],
     })
 }
@@ -917,12 +915,26 @@ fn decrypted(items: Vec<Item>) -> Result<Plaintext, Failure> {
     }
 }
 
+/// The paths of the keys that may open `encrypted`: the ones it names, else the common ones
+/// of BIP138 and the scan paths, as an SP account's backup names none.
+fn lookup_paths(encrypted: &Encrypted) -> Vec<DerivationPath> {
+    let mut paths = encrypted.lookup_paths();
+    if !encrypted.names_paths() {
+        for network in [bitcoin::Network::Bitcoin, bitcoin::Network::Testnet] {
+            paths.extend(
+                (0..SCAN_ACCOUNTS).map(|index| scan_path(network, ChildNumber::Hardened { index })),
+            );
+        }
+    }
+    paths
+}
+
 fn open_encrypted(
     encrypted: &Encrypted,
     keys: &[String],
     mnemonic: &str,
 ) -> Result<Plaintext, Failure> {
-    let paths = encrypted.lookup_paths();
+    let paths = lookup_paths(encrypted);
     let mut keys = Zeroizing::new(
         keys.iter()
             .map(|key| given_key(key))

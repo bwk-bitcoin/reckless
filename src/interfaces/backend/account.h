@@ -97,8 +97,9 @@ signals:
     void backupInspected(backend::RequestId request_id, backend::BackupInfo info);
 
     // Answers inspectBackup() when the backup is encrypted and none of the keys given opens
-    // it: the derivation paths of the xpubs that may, written m/... (an SP backup's names
-    // the BIP352 scan path, m/352'/coin'/account'/1'/0).
+    // it: the derivation paths of the keys that may, written m/... For a backup that names
+    // none, as an SP account's, the common xpub paths and the BIP352 scan paths
+    // (m/352'/coin'/account'/1'/0).
     void backupLocked(backend::RequestId request_id, QStringList derivation_paths);
 
     // Answers restore(): the account is made, and listed by its module.

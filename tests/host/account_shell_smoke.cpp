@@ -110,7 +110,6 @@ const char *const MULTIKEY_DESCRIPTOR =
 // The mnemonic of SP_DESCRIPTOR's key: its scan secret opens an SP backup.
 const QString SP_MNEMONIC = QStringLiteral("abandon abandon abandon abandon abandon abandon "
                                            "abandon abandon abandon abandon abandon about");
-const QString SP_SCAN_PATH = QStringLiteral("m/352'/1'/0'/1'/0");
 // Another key's sp() descriptor: its scan secret opens no backup here.
 const char *const OTHER_SP_DESCRIPTOR =
     "sp([b8688df1/352'/1'/0']tspscan1qj4e6layek964chal6ynl2zx8627tthvvkpf0yenpqndklh6pu98sxvs2qf"
@@ -623,7 +622,7 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
                        const QString &xpub, const QString &other_xpub, IModule *owner) {
     auto modal = restoreModal(plugin_id, backup);
     readBackup(*modal);
-    require(modal->m_paths.contains(path), "the backup names the path of its key");
+    require(modal->m_xpub_paths.contains(path), "the backup names the path of its key");
     require(!modal->m_option_fields->isHidden() &&
                 modal->m_airgap_text->text() == TR("restore-airgap-help"),
             "an xpub may open it: its xpub field and file are offered");
@@ -667,7 +666,7 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
     clickDevice(*modal, holder.id());
     waitFor([&modal] { return modal->m_view == account::view::RestoreAccount::View::Review; },
             "the device holding the key opens the backup");
-    require(holder.device()->asked() == modal->m_paths, "it is asked each path of the backup");
+    require(holder.device()->asked() == modal->m_xpub_paths, "it is asked each path of the backup");
     require(!modal->m_review_opened->isHidden() &&
                 modal->m_review_opened->m_text->text() ==
                     TR("restore-opened-device")
@@ -680,7 +679,8 @@ void decryptWithDevice(const QString &plugin_id, const QByteArray &backup, const
 }
 
 // Keys holding `keys`, each a fingerprint and the sp() descriptor its key answers when asked
-// for its silent payment account (a hot route), a turn of the event loop later.
+// for its silent payment account (a hot route), a turn of the event loop later. They are
+// registered on every network: on mainnet each answers another key's descriptor.
 class ScanKeys final : public DeferredKeys {
 public:
     explicit ScanKeys(QMap<QString, QString> keys) : m_keys(std::move(keys)) {
@@ -698,28 +698,37 @@ public:
         return result;
     }
 
-    void spDescriptor(ReqId req_id, [[maybe_unused]] plugin::Network network,
-                      const QString &fingerprint) override {
+    void spDescriptor(ReqId req_id, plugin::Network network, const QString &fingerprint) override {
         asked.append(fingerprint);
-        m_pending.append({req_id, fingerprint});
+        m_pending.append({.req = req_id,
+                          .fingerprint = fingerprint,
+                          .descriptor = network == plugin::Network::Bitcoin
+                                            ? QString::fromLatin1(OTHER_SP_DESCRIPTOR)
+                                            : m_keys.value(fingerprint)});
         QTimer::singleShot(0, this, &ScanKeys::answer);
     }
 
     void answer() {
-        auto [req, fingerprint] = m_pending.takeFirst();
-        emit spDescriptorReady(req, m_keys.value(fingerprint), fingerprint);
+        auto pending = m_pending.takeFirst();
+        emit spDescriptorReady(pending.req, pending.descriptor, pending.fingerprint);
     }
 
     QStringList asked;
 
 private:
+    struct Pending {
+        ReqId req = 0;
+        QString fingerprint;
+        QString descriptor;
+    };
+
     QMap<QString, QString> m_keys;
-    QList<QPair<ReqId, QString>> m_pending;
+    QList<Pending> m_pending;
 };
 
-// The Decrypt view of the SP backup `backup`, keyed by the scan secret at the BIP352 scan
-// path: a connected device is listed as giving no scan key and is asked nothing, the spend
-// path's xpub (the key the SP address shows) is refused as no scan key. Of the keys of
+// The Decrypt view of the SP backup `backup`, keyed by the scan secret and naming no path: a
+// connected device is offered and asked nothing until clicked, and the spend path's xpub (the
+// key the SP address shows) cannot decrypt it. Of the keys of
 // Keys, one holding another key's scan secret fails and the SP key opens it through its
 // scan secret: the review says which key did.
 void decryptWithScanKey(const QByteArray &backup, IModule *owner) {
@@ -731,23 +740,24 @@ void decryptWithScanKey(const QByteArray &backup, IModule *owner) {
     Host::get()->setKeys(keys, owner);
     auto modal = restoreModal(QStringLiteral("sp"), backup, owner);
     readBackup(*modal);
-    require(modal->m_paths == QStringList{SP_SCAN_PATH},
-            "an SP backup names the BIP352 scan path alone");
-    require(modal->m_airgap_text->text() == TR("restore-scan-key-help"),
-            "an SP backup's help points to the key or its mnemonic, not to an xpub");
+    require(modal->mayTakeScanKey() && !modal->m_xpub_paths.isEmpty(),
+            "an SP backup names no path: a scan key or an xpub may open it");
+    require(modal->m_airgap_text->isHidden() && modal->m_paths_label->isHidden(),
+            "the common paths are not listed");
 
     FakeDeviceInstance usb(QStringLiteral("fake.usb"), QStringLiteral("73c5da0a"),
                            {{SP_SPEND_PATH, SP_XPUB}});
     Host::get()->registerInstance(usb.id(), &usb, owner);
     QCoreApplication::processEvents();
-    require(modal->m_decrypt_text->isHidden() && modal->m_device_rows->isHidden() &&
-                !modal->m_keys_text->isHidden() &&
+    require(!modal->m_device_rows->isHidden() && !modal->m_keys_text->isHidden() &&
                 modal->m_keys_text->text() == TR("restore-keys-text"),
-            "no device gives a scan key: the view lists none and leads with the keys of Keys");
-    require(usb.device()->asked().isEmpty(), "the device is asked no xpub for a scan key");
-    require(modal->m_option_fields->isHidden() && !modal->m_mnemonic_fields->isHidden() &&
-                modal->m_airgap_text->text() == TR("restore-scan-key-help"),
-            "no xpub opens it: its xpub field and file are left out, the mnemonic kept");
+            "the devices are listed, and the text says a scan key comes from Keys");
+    require(usb.device()->asked().isEmpty(), "the device is asked nothing until clicked");
+    require(!modal->m_option_fields->isHidden() && !modal->m_mnemonic_fields->isHidden(),
+            "an xpub and a mnemonic can be typed");
+    pasteXpub(*modal, SP_XPUB);
+    require(modal->m_xpub_note->m_text->text() == TR("restore-xpub-cannot-decrypt"),
+            "the spend path's xpub cannot decrypt an SP backup");
 
     require(rowTexts(modal->m_key_rows) ==
                 QStringList{QStringLiteral("key 73c5da0a #73c5da0a ") + TR("restore-key-ask"),
@@ -772,8 +782,9 @@ void decryptWithScanKey(const QByteArray &backup, IModule *owner) {
     clickKey(QStringLiteral("73c5da0a"));
     waitFor([&modal] { return modal->m_view == account::view::RestoreAccount::View::Review; },
             "the SP key's scan secret opens the backup");
-    require(keys->asked == QStringList{QStringLiteral("deadbeef"), QStringLiteral("73c5da0a")},
-            "each key is asked on its click only");
+    require(keys->asked == QStringList{QStringLiteral("deadbeef"), QStringLiteral("deadbeef"),
+                                       QStringLiteral("73c5da0a"), QStringLiteral("73c5da0a")},
+            "each key is asked on its click only, for its mainnet scan key then its test one");
     require(modal->m_review_opened->m_text->text() ==
                 TR("restore-opened-device")
                     .arg(QStringLiteral("key 73c5da0a"), QStringLiteral("#73c5da0a")),

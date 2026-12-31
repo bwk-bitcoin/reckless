@@ -746,7 +746,8 @@ mod ffi {
         /// The fingerprints of the keys that sign for the account: not in the backup.
         pub signers: Vec<String>,
         pub dropped: BackupDropped,
-        /// A `Locked` backup: the paths of the xpubs that may open it, written m/...
+        /// A `Locked` backup: the paths of the keys that may open it, written m/... One that
+        /// names none may open with an xpub at a common path or a BIP352 scan key.
         pub derivation_paths: Vec<String>,
     }
 

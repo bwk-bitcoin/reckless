@@ -41,15 +41,15 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <Qontrol>
+#include <algorithm>
 #include <common.h>
 
 namespace account::view {
 
 namespace {
 
-// A BIP352 scan path, `m/352'/coin'/account'/1'/0`, as a locked backup names it: its coin
-// captured.
-const QRegularExpression SCAN_PATH_RE(QStringLiteral(R"(^m/352'/(\d+)'/\d+'/1'/0$)"));
+// A BIP352 scan path, `m/352'/coin'/account'/1'/0`.
+const QRegularExpression SCAN_PATH_RE(QStringLiteral(R"(^m/352'/\d+'/\d+'/1'/0$)"));
 // The coin of a BIP44-style path.
 const QRegularExpression COIN_RE(QStringLiteral(R"(^m/\d+'/(\d+)')"));
 const char *const K_FINGERPRINT = "fingerprint";
@@ -124,9 +124,9 @@ void RestoreAccount::retranslateUi() {
         m_file_label->setText(TR("restore-no-file"));
     }
     m_decrypt_text->setText(TR("restore-device-description"));
-    m_keys_text->setText(scanKeyOnly() ? TR("restore-keys-text") : TR("restore-xpub-keys-text"));
+    m_keys_text->setText(mayTakeScanKey() ? TR("restore-keys-text") : TR("restore-xpub-keys-text"));
     m_options->setTitle(TR("restore-other-options"));
-    m_airgap_text->setText(scanKeyOnly() ? TR("restore-scan-key-help") : TR("restore-airgap-help"));
+    m_airgap_text->setText(TR("restore-airgap-help"));
     m_option_fields->setFieldLabel(m_xpub_row, TR("restore-xpub-field"));
     m_option_fields->setFieldLabel(m_import_xpub, TR("restore-xpub-file-field"));
     m_mnemonic_fields->setFieldLabel(m_mnemonic_input, TR("restore-mnemonic-field"));
@@ -313,24 +313,17 @@ auto RestoreAccount::viewDecrypt() -> catalog::ScrollArea * {
 
 void RestoreAccount::showDecrypt(const QStringList &derivation_paths) {
     m_view = View::Decrypt;
-    m_paths = derivation_paths;
+    m_scan_paths.clear();
     m_xpub_paths.clear();
-    for (const auto &path : m_paths) {
-        if (!SCAN_PATH_RE.match(path).hasMatch()) {
-            m_xpub_paths.append(path);
-        }
+    for (const auto &path : derivation_paths) {
+        (SCAN_PATH_RE.match(path).hasMatch() ? m_scan_paths : m_xpub_paths).append(path);
     }
-    m_paths_label->setText(m_paths.join(QStringLiteral("\n")));
-    // No xpub opens a backup keyed by a scan key: the help points to the key or its mnemonic,
-    // and the xpub field and file are left out.
-    m_airgap_text->setText(scanKeyOnly() ? TR("restore-scan-key-help") : TR("restore-airgap-help"));
-    m_keys_text->setText(scanKeyOnly() ? TR("restore-keys-text") : TR("restore-xpub-keys-text"));
-    m_option_fields->setVisible(!scanKeyOnly());
-    // No device gives a scan key: a backup only one opens lists no device and leads with
-    // the keys of Keys.
-    m_decrypt_text->setVisible(!scanKeyOnly());
-    m_device_rows->setVisible(!scanKeyOnly());
-    if (m_module != nullptr && !scanKeyOnly()) {
+    // A backup that names no path has every common one to try: too many to list.
+    m_airgap_text->setVisible(!mayTakeScanKey());
+    m_paths_label->setVisible(!mayTakeScanKey());
+    m_paths_label->setText(m_xpub_paths.join(QStringLiteral("\n")));
+    m_keys_text->setText(mayTakeScanKey() ? TR("restore-keys-text") : TR("restore-xpub-keys-text"));
+    if (m_module != nullptr) {
         Host::get()->requestSignerPolling(m_module, true);
     }
     refreshDevices();
@@ -401,10 +394,6 @@ void RestoreAccount::refreshDevices() {
             row->setNote(TR("restore-device-failed"));
             failed.append(row);
             break;
-        case DeviceStatus::NoScanKey:
-            row->setNote(TR("restore-device-no-scan-key"));
-            failed.append(row);
-            break;
         }
     }
     // A device gone is tried again when it comes back.
@@ -443,10 +432,6 @@ void RestoreAccount::fetchNext(DeviceTry &device) {
         return;
     }
     device.xpub_req = 0;
-    if (scanKeyOnly()) {
-        device.status = DeviceStatus::NoScanKey;
-        return;
-    }
     if (device.xpubs.isEmpty() || m_target == nullptr) {
         device.status = DeviceStatus::Failed;
         return;
@@ -488,30 +473,55 @@ auto RestoreAccount::pathNetworks(const QString &path) -> QList<plugin::Network>
 
 void RestoreAccount::listKeys() {
     m_keys_tried.clear();
-    bool scan = scanKeyOnly();
+    if (mayTakeScanKey()) {
+        listScanKeys();
+        refreshKeyRows();
+        return;
+    }
     QSet<QString> listed;
-    for (const auto &path : scan ? m_paths : m_xpub_paths) {
+    for (const auto &path : m_xpub_paths) {
         for (auto network : pathNetworks(path)) {
             if (m_keys == nullptr) {
                 break;
             }
             for (const auto &entry : m_keys->keys(network).entries) {
                 // A key on a connected device is asked on its device's row.
-                bool gives = scan ? entry.descriptor_route != plugin::KeyRouteKind::Unknown
-                                  : entry.route == plugin::KeyRouteKind::Hot ||
-                                        entry.route == plugin::KeyRouteKind::Qr;
+                bool gives = entry.route == plugin::KeyRouteKind::Hot ||
+                             entry.route == plugin::KeyRouteKind::Qr;
                 if (!gives || listed.contains(entry.fingerprint)) {
                     continue;
                 }
                 listed.insert(entry.fingerprint);
-                m_keys_tried.append({.fingerprint = entry.fingerprint,
-                                     .alias = entry.alias,
-                                     .network = network,
-                                     .scan_key = scan});
+                m_keys_tried.append(
+                    {.fingerprint = entry.fingerprint, .alias = entry.alias, .network = network});
             }
         }
     }
     refreshKeyRows();
+}
+
+void RestoreAccount::listScanKeys() {
+    if (m_keys == nullptr) {
+        return;
+    }
+    for (auto network : {plugin::Network::Bitcoin, plugin::Network::Testnet,
+                         plugin::Network::Signet, plugin::Network::Regtest}) {
+        for (const auto &entry : m_keys->keys(network).entries) {
+            if (entry.descriptor_route == plugin::KeyRouteKind::Unknown) {
+                continue;
+            }
+            auto key = std::ranges::find(m_keys_tried, entry.fingerprint, &KeyTry::fingerprint);
+            if (key == m_keys_tried.end()) {
+                m_keys_tried.append({.fingerprint = entry.fingerprint,
+                                     .alias = entry.alias,
+                                     .scan_key = true,
+                                     .scan_networks = {network}});
+            } else if (key->scan_networks.last() == plugin::Network::Bitcoin) {
+                // The test networks share their scan keys: the first is enough.
+                key->scan_networks.append(network);
+            }
+        }
+    }
 }
 
 void RestoreAccount::readWithCachedXpubs() {
@@ -537,6 +547,20 @@ void RestoreAccount::readWithCachedXpubs() {
     m_target->inspectBackup(m_cached_req, m_backup, m_cached_xpubs, {});
 }
 
+void RestoreAccount::askScanKey(KeyTry &key) {
+    key.req = m_keys->newRequest();
+    m_keys->spDescriptor(key.req, key.scan_networks.at(key.scan_network), key.fingerprint);
+}
+
+auto RestoreAccount::askNextScanKey(KeyTry &key) -> bool {
+    if (!key.scan_key || key.scan_network + 1 >= key.scan_networks.size()) {
+        return false;
+    }
+    ++key.scan_network;
+    askScanKey(key);
+    return true;
+}
+
 void RestoreAccount::askKeyXpub(KeyTry &key) {
     key.req = m_keys->newRequest();
     m_keys->xpub(key.req, key.network, key.fingerprint, m_xpub_paths.at(key.path));
@@ -552,7 +576,7 @@ void RestoreAccount::readWithKey(KeyTry &key, const QString &given) {
 void RestoreAccount::refreshKeyRows() {
     catalog::clearRows(m_key_rows);
     m_key_rows->spacing(resolve(Spacing::S));
-    m_keys_text->setVisible(scanKeyOnly() || !m_keys_tried.isEmpty());
+    m_keys_text->setVisible(mayTakeScanKey() || !m_keys_tried.isEmpty());
     for (const auto &key : m_keys_tried) {
         auto *row = new catalog::SelectRow;
         row->setIcon(icon::key);
@@ -602,8 +626,8 @@ auto RestoreAccount::keyRead(backend::RequestId request_id) -> KeyTry * {
     return nullptr;
 }
 
-auto RestoreAccount::scanKeyOnly() const -> bool {
-    return !m_paths.isEmpty() && m_xpub_paths.isEmpty();
+auto RestoreAccount::mayTakeScanKey() const -> bool {
+    return !m_scan_paths.isEmpty();
 }
 
 void RestoreAccount::stopDevices() {
@@ -942,6 +966,9 @@ void RestoreAccount::onBackupLocked(backend::RequestId request_id,
     } else if (auto *key = keyRead(request_id); key != nullptr) {
         key->read_req = 0;
         key->given.clear();
+        if (askNextScanKey(*key)) {
+            return;
+        }
         if (!key->scan_key && key->path + 1 < m_xpub_paths.size()) {
             ++key->path;
             askKeyXpub(*key);
@@ -1081,8 +1108,8 @@ void RestoreAccount::onKeyRowClicked() {
         key.error.clear();
         // Runs the key's own flow: its QR exchange, its password.
         if (key.scan_key) {
-            key.req = m_keys->newRequest();
-            m_keys->spDescriptor(key.req, key.network, key.fingerprint);
+            key.scan_network = 0;
+            askScanKey(key);
         } else {
             key.path = 0;
             askKeyXpub(key);
@@ -1120,6 +1147,9 @@ void RestoreAccount::onKeysError(std::optional<ReqId> req_id, const QString &mes
         return;
     }
     key->req = 0;
+    if (askNextScanKey(*key)) {
+        return;
+    }
     key->status = KeyStatus::Failed;
     key->error = message;
     refreshKeyRows();
