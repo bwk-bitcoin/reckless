@@ -57,6 +57,8 @@ struct TransactionIo {
     QString address;
     // The label of `outpoint`, empty for none.
     QString label;
+    // The label of `address`, empty for none.
+    QString addressLabel;
 };
 
 // A transaction an account saves while it is being signed.

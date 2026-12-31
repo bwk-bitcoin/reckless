@@ -264,7 +264,8 @@ void MusigAccountAdapter::onControllerBalanceUpdate(const CoinState &balance) {
 void MusigAccountAdapter::onChainTransaction(backend::RequestId request_id,
                                              const backend::TransactionDetails &details) {
     if (auto reqId = m_chain_requests.take(request_id); reqId != 0) {
-        emit IAccount::transaction(reqId, publicDetails(details));
+        emit IAccount::transaction(reqId,
+                                   publicDetails(details, m_controller->services()->labels()));
     }
 }
 

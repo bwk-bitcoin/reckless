@@ -1,5 +1,6 @@
 #pragma once
 
+#include "account/services/ServiceContext.h"
 #include "interfaces/account.h"
 #include "interfaces/backend/types.h"
 #include "modules/shared/AccountLifecycle.h"
@@ -14,8 +15,10 @@
 #include <reckless.h>
 #include <utility>
 
-// `details` as IAccount::transaction() answers them.
-auto publicDetails(const backend::TransactionDetails &details) -> plugin::TransactionDetails;
+// `details` as IAccount::transaction() answers them, with the account's own `labels` where
+// they carry none.
+auto publicDetails(const backend::TransactionDetails &details, const QList<backend::Label> &labels)
+    -> plugin::TransactionDetails;
 
 // Answers IAccount::transaction() and transactionIds() from a built-in account, whose own
 // server gives the transactions it does not hold. One worker at a time reads what was asked
@@ -37,6 +40,7 @@ public:
         : QObject(account),
           m_account(account),
           m_controller(controller),
+          m_services(controller->services()),
           m_source([controller] { return sourceOf(controller); }) {
     }
 
@@ -82,6 +86,7 @@ private:
 
     IAccount *m_account;
     QPointer<AccountLifecycle> m_controller;
+    QPointer<account::ServiceContext> m_services;
     std::function<std::optional<Source>()> m_source;
     QList<Wanted> m_wanted;
     QList<ReqId> m_listing;

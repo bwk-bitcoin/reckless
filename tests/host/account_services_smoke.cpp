@@ -1609,6 +1609,17 @@ void backendTransactions(backend::IBlockchain *chain, const QString &descriptor)
                 found.outputs.first().amount == OUTPUT_SATS,
             "the backend's transaction is answered, what it does not know unset");
 
+    chain->setProperty("fixturePaid", EXTERNAL);
+    auto labelled =
+        account->setLabel(plugin::LabelKind::Address, EXTERNAL, QStringLiteral("landlord"));
+    waitFor([&replies, labelled] { return replies.labelled.contains(labelled); },
+            "the address of another wallet is labelled");
+    found = replies.transactions.value(account->transaction(spender));
+    require(found.outputs.first().addressLabel == QStringLiteral("landlord") &&
+                found.outputs.first().label.isEmpty(),
+            "the output tells its address's label apart from its own");
+    account->setLabel(plugin::LabelKind::Address, EXTERNAL, QString());
+
     reportChainCoin(chain, descriptor);
     waitFor(
         [&replies] {

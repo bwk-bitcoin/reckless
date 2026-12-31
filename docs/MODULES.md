@@ -2079,7 +2079,8 @@ A Multikey account syncing from a blockchain backend plugin answers both from th
 `setLabel(kind, id, text)` sets the label of an address, a `txid:vout` outpoint or a txid,
 an empty text removing it, and answers `labelSaved`. The account's own views show it, and
 `coins` is emitted again. The label is held by the account, over a blockchain backend plugin
-too.
+too. `transaction()` gives the labels back: `TransactionIo::label` is the outpoint's and
+`addressLabel` the one of the address, of the account or not.
 
 `savedPsbts()` answers the PSBTs a Multikey account saves, those being signed or signed,
 newest first, each with its transaction as a `backend::TransactionTemplate`. An SP account

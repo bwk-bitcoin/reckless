@@ -3,6 +3,7 @@
 #include "account/services/Conversions.h"
 #include "i18n/Tr.h"
 
+#include <QHash>
 #include <QThread>
 #include <common.h>
 
@@ -11,29 +12,42 @@ namespace {
 // Transactions read by one worker: closing the account waits for it.
 constexpr qsizetype BATCH = 25;
 
-auto publicIos(const QList<backend::TransactionIo> &ios) -> QList<plugin::TransactionIo> {
+using Texts = QHash<std::pair<backend::LabelKind, QString>, QString>;
+
+auto publicIos(const QList<backend::TransactionIo> &ios, const Texts &texts)
+    -> QList<plugin::TransactionIo> {
     QList<plugin::TransactionIo> out;
     out.reserve(ios.size());
     for (const auto &io : ios) {
         out.append({.outpoint = io.outpoint,
                     .amount = io.amount,
                     .address = io.address,
-                    .label = io.label});
+                    .label = io.label.isEmpty()
+                                 ? texts.value({backend::LabelKind::Outpoint, io.outpoint})
+                                 : io.label,
+                    .addressLabel = texts.value({backend::LabelKind::Address, io.address})});
     }
     return out;
 }
 
 } // namespace
 
-auto publicDetails(const backend::TransactionDetails &details) -> plugin::TransactionDetails {
+auto publicDetails(const backend::TransactionDetails &details, const QList<backend::Label> &labels)
+    -> plugin::TransactionDetails {
+    Texts texts;
+    for (const auto &label : labels) {
+        texts.insert({label.key.kind, label.key.id}, label.text);
+    }
     const auto &transaction = details.transaction;
     return {.txid = transaction.txid,
             .height = transaction.height,
             .timestamp = transaction.timestamp,
             .fee = transaction.fee,
-            .label = transaction.label,
-            .inputs = publicIos(details.inputs),
-            .outputs = publicIos(details.outputs)};
+            .label = transaction.label.isEmpty()
+                         ? texts.value({backend::LabelKind::Transaction, transaction.txid})
+                         : transaction.label,
+            .inputs = publicIos(details.inputs, texts),
+            .outputs = publicIos(details.outputs, texts)};
 }
 
 void AccountTransactions::fetch(ReqId req_id, const QString &txid) {
@@ -102,6 +116,7 @@ void AccountTransactions::onWorkerFinished() {
     auto answer = std::exchange(m_answer, nullptr);
     auto listed = std::exchange(m_listed, {});
     auto reading = std::exchange(m_reading, {});
+    auto labels = m_services == nullptr ? QList<backend::Label>() : m_services->labels();
     QPointer<AccountTransactions> guard(this);
     for (auto reqId : listed) {
         if (answer->txids->is_ok) {
@@ -117,8 +132,8 @@ void AccountTransactions::onWorkerFinished() {
     for (qsizetype i = 0; i < reading.size(); ++i) {
         const auto &details = answer->details[static_cast<std::size_t>(i)];
         if (details.is_ok) {
-            emit m_account->transaction(reading[i].req_id,
-                                        publicDetails(account::services::toDetails(details)));
+            emit m_account->transaction(
+                reading[i].req_id, publicDetails(account::services::toDetails(details), labels));
         } else {
             emit m_account->error(reading[i].req_id, account::services::toQString(details.error));
         }

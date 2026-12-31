@@ -271,17 +271,18 @@ public:
     }
 
     // Knows the transaction whose txid the "fixtureTransaction" property holds: confirmed at
-    // the tip, spending an output of unknown amount.
+    // the tip, spending an output of unknown amount and paying the "fixturePaid" address.
     void fetchTransactionDetails(backend::RequestId request_id, QString txid) override {
         if (property("fixtureTransaction").toString() != txid) {
             emit error(request_id, refusal());
             return;
         }
         emit transactionDetailsFetched(
-            request_id,
-            {.transaction = {.txid = txid, .label = pluginId(), .height = state().tip},
-             .inputs = {{.outpoint = pluginId()}},
-             .outputs = {{.outpoint = txid + QString::fromLatin1(":0"), .amount = OUTPUT_SATS}}});
+            request_id, {.transaction = {.txid = txid, .label = pluginId(), .height = state().tip},
+                         .inputs = {{.outpoint = pluginId()}},
+                         .outputs = {{.outpoint = txid + QString::fromLatin1(":0"),
+                                      .address = property("fixturePaid").toString(),
+                                      .amount = OUTPUT_SATS}}});
     }
 
     void broadcast(backend::RequestId request_id,
