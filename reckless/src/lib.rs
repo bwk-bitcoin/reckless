@@ -29,6 +29,7 @@ pub mod musig;
 pub mod plugin_admission;
 pub mod plugin_bundle;
 pub mod policy;
+mod psbt_identity;
 pub mod psbt_transfer;
 #[cfg(all(test, unix))]
 mod removal_process_tests;

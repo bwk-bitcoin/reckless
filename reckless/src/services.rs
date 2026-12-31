@@ -25,6 +25,10 @@ use crate::{
 /// Crafting and finalizing never pick coins: selection is its own explicit request.
 pub(crate) const NO_INPUTS: &str = "No inputs are selected: select coins first";
 
+/// A transaction with no recipient puts its coins together in the change.
+const NO_OUTPUTS: &str = "A transaction with no recipient must name the coins it puts together";
+const NOTHING_LEFT: &str = "The transaction pays no one and leaves no change after its fee";
+
 /// Receive kind ids.
 pub(crate) const SP_KIND: &str = "sp";
 pub(crate) const SEGWIT_KIND: &str = "segwit";
@@ -52,6 +56,9 @@ pub(crate) fn select(
     template: TransactionTemplate,
     simulate: impl FnOnce(TransactionTemplate) -> TransactionSimulation,
 ) -> CraftOutcome {
+    if template.outputs.is_empty() {
+        return incomplete(template, NO_OUTPUTS.into());
+    }
     let mut selection = template.clone();
     selection.input_outpoints.clear();
     let simulation = simulate(selection.clone());
@@ -67,6 +74,9 @@ pub(crate) fn select(
 fn resolve(mut template: TransactionTemplate, simulation: &TransactionSimulation) -> CraftOutcome {
     if !simulation.is_valid {
         return incomplete(template, simulation.error.clone());
+    }
+    if template.outputs.is_empty() && simulation.change == 0 {
+        return incomplete(template, NOTHING_LEFT.into());
     }
     let fixed = template
         .outputs

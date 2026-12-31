@@ -1,23 +1,27 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
-    sync::Arc,
+    sync::{Arc, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use bitcoin::{consensus::encode::deserialize_hex, Psbt, Transaction, Txid};
-use bwk::{bwk_electrum::tx_store::TxEntry, bwk_tx::bwk_psbt::PsbtV2};
+use bitcoin::{consensus::encode::deserialize_hex, hex::FromHex, Psbt, Transaction, Txid};
+use bwk::bwk_electrum::tx_store::TxEntry;
+use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
+use bwk_sp::{bwk_tx::bwk_psbt::PsbtV2, receiver::RecipientAddress};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     account_recovery::Salvaged,
     account_storage::{AccountStorage, Factory},
     ffi::{
-        MusigCoinPath, MusigSpendLeaf, Output, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry,
-        SavedPsbtInput, SavedPsbtMutation, SavedPsbtRecord, TransactionTemplate,
+        MusigCoinPath, MusigSpendLeaf, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry,
+        SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtRestore,
+        TransactionTemplate,
     },
     keys::musig_sessions::{attempt_id, start_over},
-    musig::decode_psbt,
+    psbt_identity::{parse_hex, view, PsbtIdentity},
+    sp_signing::pays,
 };
 
 #[cfg(test)]
@@ -152,8 +156,9 @@ impl SavedPsbtStore {
             .collect()
     }
 
-    /// The txid of each PSBT saved, changed or deleted since the last call, or since the
-    /// store was loaded. One replaced by another transaction gives both txids.
+    /// The id of each PSBT saved, changed or deleted since the last call, or since the store
+    /// was loaded: its txid, its unique id while an output has no script. One whose id
+    /// changed, replaced by another transaction or its txid known at last, gives both.
     pub(crate) fn take_changed(&mut self) -> BTreeSet<Txid> {
         let now = self.tellable();
         let before = std::mem::replace(&mut self.told, now);
@@ -165,8 +170,8 @@ impl SavedPsbtStore {
             .iter()
             .filter(|(id, told)| before.get(*id) != Some(told));
         gone.chain(new)
-            .filter_map(|(id, told)| match decode_psbt(&told.psbt_v2_hex) {
-                Ok(psbt) => Some(psbt.unsigned_tx.compute_txid()),
+            .filter_map(|(id, told)| match PsbtIdentity::read(&told.psbt_v2_hex) {
+                Ok(identity) => Some(identity.id()),
                 Err(error) => {
                     log::error!("saved PSBT {id} not read: {error}");
                     None
@@ -346,6 +351,42 @@ impl SavedPsbtStore {
         &self.records
     }
 
+    /// The saved PSBT of the transaction of `identity`.
+    pub(crate) fn of_transaction(&self, identity: &PsbtIdentity) -> Option<&SavedPsbtRecord> {
+        self.records.iter().find(|record| {
+            PsbtIdentity::read(&record.current_psbt_v2_hex)
+                .is_ok_and(|saved| saved.same_transaction(identity))
+        })
+    }
+
+    /// The saved PSBT `id` names, its txid or its unique id, None for an empty one. Refused
+    /// once finalized, and while it is the record `open`: a transaction does not change while
+    /// it is signed.
+    pub(crate) fn replaceable(
+        &self,
+        id: &str,
+        open: Option<&str>,
+    ) -> Result<Option<SavedPsbtRecord>, String> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let record = self
+            .records
+            .iter()
+            .find(|record| {
+                PsbtIdentity::read(&record.current_psbt_v2_hex)
+                    .is_ok_and(|saved| saved.is_named(id))
+            })
+            .ok_or("The account saves no PSBT of this transaction")?;
+        if !record.finalized_tx_hex.is_empty() {
+            return Err("This transaction is already finalized".into());
+        }
+        if open == Some(record.id.as_str()) {
+            return Err("This transaction is being signed".into());
+        }
+        Ok(Some(record.clone()))
+    }
+
     pub(crate) fn update(&mut self, id: &str, psbt: &str) -> Result<SavedPsbtMutation, String> {
         let mut next = self.get(id)?.clone();
         if next.reset_pending {
@@ -377,9 +418,9 @@ impl SavedPsbtStore {
             &previous.current_psbt_v2_hex,
             &previous.original_psbt_v2_hex,
         )?;
-        let marker = attempt_id(&decode_psbt(&psbt)?.proprietary)?;
+        let marker = attempt_id(&parse_hex(&psbt)?.proprietary)?;
         if marker.is_none()
-            || marker == attempt_id(&decode_psbt(&previous.current_psbt_v2_hex)?.proprietary)?
+            || marker == attempt_id(&parse_hex(&previous.current_psbt_v2_hex)?.proprietary)?
         {
             return Err("Reset did not create a fresh MuSig signing attempt ID".into());
         }
@@ -463,11 +504,10 @@ impl SavedPsbtStore {
         Ok(())
     }
 
-    /// Marks the saved transaction of `txid` broadcast. The recipients of the records that
-    /// were not yet.
-    pub(crate) fn broadcast(&mut self, txid: Txid) -> Result<Vec<Output>, String> {
+    /// Marks the saved transaction of `txid` broadcast. The records that were not yet.
+    pub(crate) fn broadcast(&mut self, txid: Txid) -> Result<Vec<SavedPsbtRecord>, String> {
         let now = timestamp()?;
-        let mut recipients = Vec::new();
+        let mut sent = Vec::new();
         for record in &mut self.records {
             if record.finalized_tx_hex.is_empty() {
                 continue;
@@ -475,15 +515,16 @@ impl SavedPsbtStore {
             let finalized: Transaction =
                 deserialize_hex(&record.finalized_tx_hex).map_err(|e| e.to_string())?;
             if finalized.compute_txid() == txid {
-                if !record.broadcast {
-                    recipients.extend(record.tx_template.outputs.iter().cloned());
-                }
+                let first = !record.broadcast;
                 record.broadcast = true;
                 record.updated_at = now;
+                if first {
+                    sent.push(record.clone());
+                }
             }
         }
         self.persist();
-        Ok(recipients)
+        Ok(sent)
     }
 }
 
@@ -519,23 +560,29 @@ pub(crate) fn restarted(record: &SavedPsbtRecord) -> Result<SavedPsbtRecord, Str
         ..record.clone()
     };
     if record.finalized_tx_hex.is_empty() {
-        let mut original = decode_psbt(&record.original_psbt_v2_hex)?;
-        let mut current = decode_psbt(&record.current_psbt_v2_hex)?;
-        start_over(&mut [&mut original, &mut current])?;
+        let original = parse_hex(&record.original_psbt_v2_hex)?;
+        let current = parse_hex(&record.current_psbt_v2_hex)?;
+        let mut views = (view(&original)?, view(&current)?);
+        start_over(&mut [&mut views.0, &mut views.1])?;
         next.attempt_id = 0;
-        next.original_psbt_v2_hex = encode_psbt(original)?;
+        next.original_psbt_v2_hex = with_fields(original, views.0)?;
         next.baseline_psbt_v2_hex = next.original_psbt_v2_hex.clone();
-        next.current_psbt_v2_hex = encode_psbt(current)?;
+        next.current_psbt_v2_hex = with_fields(current, views.1)?;
     }
     validate_record(&next)?;
     Ok(next)
 }
 
-fn encode_psbt(psbt: Psbt) -> Result<String, String> {
-    PsbtV2::from_bitcoin_psbt(psbt)
-        .and_then(|psbt| psbt.serialize())
+/// `psbt` with the inputs and proprietary fields of `view`, its v0 view: a v0 PSBT keeps
+/// neither an output without a script nor the timelocks of the inputs.
+pub(crate) fn with_fields(mut psbt: PsbtV2, view: Psbt) -> Result<String, String> {
+    psbt.proprietary = view.proprietary;
+    for (input, fields) in psbt.inputs.iter_mut().zip(view.inputs) {
+        input.psbt = fields;
+    }
+    psbt.serialize()
         .map(hex::encode)
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| format!("Cannot serialize PSBT: {e:?}"))
 }
 
 fn timestamp() -> Result<u64, String> {
@@ -546,17 +593,19 @@ fn timestamp() -> Result<u64, String> {
 }
 
 fn validate_record(record: &SavedPsbtRecord) -> Result<(), String> {
-    let original = decode_psbt(&record.original_psbt_v2_hex)?;
-    let current = decode_psbt(&record.current_psbt_v2_hex)?;
-    if current.unsigned_tx != original.unsigned_tx {
+    let original = parse_hex(&record.original_psbt_v2_hex)?;
+    let current = parse_hex(&record.current_psbt_v2_hex)?;
+    let identity = PsbtIdentity::of(&current)?;
+    let same = |psbt: &PsbtV2| Ok::<_, String>(PsbtIdentity::of(psbt)?.same_transaction(&identity));
+    if !same(&original)? {
         return Err("Updated PSBT names a different transaction".into());
     }
     let baseline = if record.baseline_psbt_v2_hex.is_empty() {
         original.clone()
     } else {
-        decode_psbt(&record.baseline_psbt_v2_hex)?
+        parse_hex(&record.baseline_psbt_v2_hex)?
     };
-    if baseline.unsigned_tx != original.unsigned_tx {
+    if !same(&baseline)? {
         return Err("Attempt baseline names a different transaction".into());
     }
     let active_marker = validate_attempt_marker(&baseline, &current, record.attempt_id)?;
@@ -572,11 +621,9 @@ fn validate_record(record: &SavedPsbtRecord) -> Result<(), String> {
         {
             return Err("Invalid archived signing attempt identity".into());
         }
-        let archived_baseline = decode_psbt(&attempt.baseline_psbt_v2_hex)?;
-        let archived_current = decode_psbt(&attempt.current_psbt_v2_hex)?;
-        if archived_baseline.unsigned_tx != original.unsigned_tx
-            || archived_current.unsigned_tx != original.unsigned_tx
-        {
+        let archived_baseline = parse_hex(&attempt.baseline_psbt_v2_hex)?;
+        let archived_current = parse_hex(&attempt.current_psbt_v2_hex)?;
+        if !same(&archived_baseline)? || !same(&archived_current)? {
             return Err("Archived PSBT names a different transaction".into());
         }
         let marker =
@@ -604,7 +651,7 @@ fn validate_record(record: &SavedPsbtRecord) -> Result<(), String> {
     if !record.finalized_tx_hex.is_empty() {
         let tx: Transaction = deserialize_hex(&record.finalized_tx_hex)
             .map_err(|e| format!("Invalid finalized transaction: {e}"))?;
-        let extracted = current.clone().extract_tx_unchecked_fee_rate();
+        let extracted = view(&current)?.extract_tx_unchecked_fee_rate();
         if extracted != tx {
             return Err("Finalized transaction does not match the saved PSBT".into());
         }
@@ -614,8 +661,8 @@ fn validate_record(record: &SavedPsbtRecord) -> Result<(), String> {
 }
 
 fn validate_attempt_marker(
-    baseline: &Psbt,
-    current: &Psbt,
+    baseline: &PsbtV2,
+    current: &PsbtV2,
     id: u64,
 ) -> Result<Option<[u8; 32]>, String> {
     let marker = attempt_id(&baseline.proprietary)?;
@@ -626,7 +673,8 @@ fn validate_attempt_marker(
 }
 
 pub(crate) fn frozen_entry(record: &SavedPsbtRecord) -> Result<SavedPsbtEntry, String> {
-    let psbt = decode_psbt(&record.original_psbt_v2_hex)?;
+    let original = parse_hex(&record.original_psbt_v2_hex)?;
+    let psbt = view(&original)?;
     let funding = psbt
         .iter_funding_utxos()
         .collect::<Result<Vec<_>, _>>()
@@ -654,10 +702,12 @@ pub(crate) fn frozen_entry(record: &SavedPsbtRecord) -> Result<SavedPsbtEntry, S
         .fee()
         .map_err(|e| format!("Cannot restore fee: {e}"))?
         .to_sat();
-    resolve_outputs(&mut template, &psbt)?;
+    resolve_outputs(&mut template, &original)?;
     Ok(SavedPsbtEntry {
         record: record.clone(),
-        txid: psbt.unsigned_tx.compute_txid().to_string(),
+        txid: PsbtIdentity::read(&record.current_psbt_v2_hex)?
+            .id()
+            .to_string(),
         frozen_template: template,
         input_total: inputs.iter().map(|input| input.value).sum(),
         output_total: psbt
@@ -671,58 +721,97 @@ pub(crate) fn frozen_entry(record: &SavedPsbtRecord) -> Result<SavedPsbtEntry, S
     })
 }
 
-fn resolve_outputs(template: &mut TransactionTemplate, psbt: &Psbt) -> Result<(), String> {
+fn resolve_outputs(template: &mut TransactionTemplate, psbt: &PsbtV2) -> Result<(), String> {
     let mut used = BTreeSet::new();
     // Fixed recipients are matched first because the builder puts MAX last.
     let mut order: Vec<_> = (0..template.outputs.len()).collect();
     order.sort_by_key(|index| template.outputs[*index].max);
     for index in order {
         let output = &mut template.outputs[index];
-        let script = bitcoin::Address::from_str(&output.address)
-            .map_err(|e| e.to_string())?
-            .assume_checked()
-            .script_pubkey();
+        let recipient = recipient(&output.address)?;
         let (vout, resolved) = psbt
-            .unsigned_tx
-            .output
+            .outputs
             .iter()
             .enumerate()
-            .find(|(vout, txout)| {
+            .find(|(vout, paying)| {
                 !used.contains(vout)
-                    && txout.script_pubkey == script
-                    && (output.max || txout.value.to_sat() == output.amount)
+                    && pays(paying, &recipient)
+                    && (output.max || paying.amount.to_sat() == output.amount)
             })
             .ok_or_else(|| format!("Saved recipient '{}' not found in PSBT", output.address))?;
         used.insert(vout);
-        output.amount = resolved.value.to_sat();
+        output.amount = resolved.amount.to_sat();
         output.max = false;
     }
     Ok(())
 }
 
-pub(crate) fn apply_chain_state(entry: &mut SavedPsbtEntry, history: &[TxEntry]) {
+/// The recipient a saved template names, its network checked when it was built.
+fn recipient(address: &str) -> Result<RecipientAddress, String> {
+    if let Ok(address) = SilentPaymentAddress::try_from(address) {
+        return Ok(RecipientAddress::SpAddress(address));
+    }
+    if let Ok(data) = Vec::from_hex(address) {
+        return Ok(RecipientAddress::Data(data));
+    }
+    bitcoin::Address::from_str(address)
+        .map(|address| RecipientAddress::LegacyAddress(address.assume_checked()))
+        .map_err(|e| e.to_string())
+}
+
+/// A transaction of the account's history, for `apply_chain_state`.
+pub(crate) struct KnownTx {
+    pub(crate) txid: Txid,
+    /// None when the account knows of it by its txid alone.
+    pub(crate) tx: Option<Transaction>,
+    pub(crate) height: Option<u32>,
+}
+
+impl From<&TxEntry> for KnownTx {
+    fn from(entry: &TxEntry) -> Self {
+        Self {
+            txid: entry.txid(),
+            tx: Some(entry.tx().clone()),
+            height: entry.height().and_then(|height| u32::try_from(height).ok()),
+        }
+    }
+}
+
+/// Tells where the transaction of `entry` is in `history`, and what else spends its inputs:
+/// a transaction of `history`, or one unknown when `spent` says its coin is.
+pub(crate) fn apply_chain_state(
+    entry: &mut SavedPsbtEntry,
+    history: &[KnownTx],
+    spent: impl Fn(&str) -> bool,
+) {
     entry.confirmed_height = 0;
     entry.in_history = false;
     let mut conflicts = BTreeSet::new();
-    for tx in history {
-        if tx.txid().to_string() == entry.txid {
+    for known in history {
+        let txid = known.txid.to_string();
+        if txid == entry.txid {
             entry.in_history = true;
-            entry.confirmed_height = tx.height().unwrap_or(0) as u32;
-        } else if tx.tx().input.iter().any(|input| {
+            entry.confirmed_height = known.height.unwrap_or(0);
+            continue;
+        }
+        let mut spending = known.tx.iter().flat_map(|tx| &tx.input);
+        if spending.any(|input| {
             entry
                 .inputs
                 .iter()
                 .any(|saved| saved.outpoint == input.previous_output.to_string())
         }) {
-            conflicts.insert(tx.txid().to_string());
+            conflicts.insert(txid);
         }
     }
     entry.conflicting_txids = conflicts.into_iter().collect();
-    entry.warning = if entry.conflicting_txids.is_empty() {
-        String::new()
-    } else {
+    entry.warning = if !entry.conflicting_txids.is_empty() {
         "Inputs are spent by another transaction. Signing and broadcast can still be attempted"
             .into()
+    } else if !entry.in_history && entry.inputs.iter().any(|input| spent(&input.outpoint)) {
+        "Inputs are marked spent. Signing and broadcast can still be attempted".into()
+    } else {
+        String::new()
     };
 }
 
@@ -730,6 +819,94 @@ pub(crate) fn mutation_error(error: String) -> SavedPsbtMutation {
     SavedPsbtMutation {
         error,
         ..SavedPsbtMutation::default()
+    }
+}
+
+// What an account answers of its saved PSBTs, its store locked.
+
+pub(crate) type LockedStore<'a> = Result<MutexGuard<'a, SavedPsbtStore>, String>;
+
+/// The records of `store` as `entry` reads each, newest first.
+pub(crate) fn listed(
+    store: LockedStore<'_>,
+    include_confirmed: bool,
+    entry: impl Fn(&SavedPsbtRecord) -> Result<SavedPsbtEntry, String>,
+) -> SavedPsbtList {
+    let store = match store {
+        Ok(store) => store,
+        Err(error) => {
+            return SavedPsbtList {
+                error,
+                ..SavedPsbtList::default()
+            }
+        }
+    };
+    let mut entries = Vec::new();
+    for record in store.records() {
+        match entry(record) {
+            Ok(entry) if include_confirmed || entry.confirmed_height == 0 => entries.push(entry),
+            Ok(_) => (),
+            Err(error) => {
+                return SavedPsbtList {
+                    error,
+                    save_error: store.error(),
+                    entries,
+                    is_ok: false,
+                }
+            }
+        }
+    }
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.record.created_at));
+    SavedPsbtList {
+        is_ok: store.load_error().is_empty(),
+        error: store.load_error(),
+        save_error: store.error(),
+        entries,
+    }
+}
+
+pub(crate) fn restored(
+    store: LockedStore<'_>,
+    id: &str,
+    entry: impl Fn(&SavedPsbtRecord) -> Result<SavedPsbtEntry, String>,
+) -> SavedPsbtRestore {
+    let restored = store.and_then(|store| {
+        Ok(SavedPsbtRestore {
+            is_ok: true,
+            error: String::new(),
+            save_error: store.error(),
+            entry: entry(store.get(id)?)?,
+        })
+    });
+    restored.unwrap_or_else(|error| SavedPsbtRestore {
+        error,
+        ..SavedPsbtRestore::default()
+    })
+}
+
+pub(crate) fn retried(store: LockedStore<'_>) -> SavedPsbtMutation {
+    match store {
+        Ok(mut store) => SavedPsbtMutation {
+            is_ok: true,
+            save_error: store.persist(),
+            ..SavedPsbtMutation::default()
+        },
+        Err(error) => mutation_error(error),
+    }
+}
+
+/// `take_changed`, as hex.
+pub(crate) fn changed_ids(store: LockedStore<'_>) -> Vec<String> {
+    match store {
+        Ok(mut store) => store
+            .take_changed()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        Err(error) => {
+            log::error!("saved PSBT changes not read: {error}");
+            Vec::new()
+        }
     }
 }
 
@@ -755,6 +932,7 @@ mod tests {
                 set_musig_input_participants, set_musig_input_pub_nonce, MusigPartialSig,
                 MusigPubNonce,
             },
+            sp::set_sp_v0_output,
             PsbtV2,
         },
     };
@@ -764,6 +942,7 @@ mod tests {
         ffi::{MusigSpendLeaf, Output, TransactionTemplate},
         keys::musig_sessions::attempt_id,
         musig::decode_psbt,
+        psbt_identity::PsbtIdentity,
         saved_psbt::{apply_chain_state, frozen_entry, restarted, validate_record, SavedPsbtStore},
         state_crypt,
     };
@@ -882,6 +1061,62 @@ mod tests {
             vec![marker; 32],
         );
         v2(&psbt)
+    }
+
+    #[test]
+    fn a_silent_payment_draft_is_found_by_its_id_until_its_txid_is_known() {
+        let tmp = TempDir::new().expect("temporary state directory");
+        let path = tmp.path().join("saved_psbts.json");
+        let (mut template, spend, psbt) = fixture();
+        // The change is the silent payment output: the template names only the recipient.
+        template.outputs.truncate(1);
+        let mut draft = PsbtV2::from_bitcoin_psbt(psbt).expect("PSBT v2");
+        let script = draft.outputs[1].script_pubkey.take();
+        let key = |byte: u8| {
+            let secret = SecretKey::from_slice(&[byte; 32]).expect("secret key");
+            PublicKey::from_secret_key(&Secp256k1::new(), &secret)
+        };
+        set_sp_v0_output(&mut draft.outputs[1].psbt, key(1), key(2), None);
+        let hex = |psbt: &PsbtV2| hex::encode(psbt.serialize().expect("serialize PSBT"));
+        let unsigned = PsbtIdentity::of(&draft).expect("draft identity");
+
+        let mut store = SavedPsbtStore::load(path.clone());
+        let id = store
+            .create(template, spend, Vec::new(), hex(&draft))
+            .expect("saved draft")
+            .record_id;
+        assert_eq!(store.take_changed(), BTreeSet::from([unsigned.id()]));
+
+        let mut store = SavedPsbtStore::load(path);
+        assert_eq!(store.load_error(), "", "read back");
+        let named = store
+            .replaceable(&unsigned.id().to_string(), None)
+            .expect("the id names it after a restart")
+            .expect("a record");
+        assert_eq!(named.id, id);
+
+        let mut derived = draft;
+        derived.outputs[1].script_pubkey = script;
+        let known = PsbtIdentity::of(&derived).expect("identity with its script");
+        assert_eq!(
+            store.of_transaction(&known).map(|record| record.id.clone()),
+            Some(id.clone()),
+            "a copy with its script is the same transaction"
+        );
+        store.update(&id, &hex(&derived)).expect("script derived");
+        assert_eq!(
+            store.take_changed(),
+            BTreeSet::from([unsigned.id(), known.id()]),
+            "the id it had and its txid"
+        );
+        let entry = frozen_entry(store.get(&id).expect("record")).expect("entry");
+        assert_eq!(entry.txid, known.id().to_string(), "its txid now");
+        assert!(
+            store
+                .replaceable(&unsigned.id().to_string(), Some(&id))
+                .is_err_and(|error| error.contains("being signed")),
+            "the first id still names it, and it is open to sign"
+        );
     }
 
     #[test]
@@ -1920,19 +2155,19 @@ mod tests {
         })
         .expect("confirmed inclusion");
         let confirmed: TxEntry = serde_json::from_value(json).expect("confirmed entry");
-        apply_chain_state(&mut entry, &[confirmed]);
+        apply_chain_state(&mut entry, &[(&confirmed).into()], |_| false);
         assert_eq!(
             entry.confirmed_height, 42,
             "confirmed entry can be hidden from default list"
         );
         assert!(entry.warning.is_empty(), "own spend is not a conflict");
-        apply_chain_state(&mut entry, &[unconfirmed]);
+        apply_chain_state(&mut entry, &[(&unconfirmed).into()], |_| false);
         assert_eq!(
             entry.confirmed_height, 0,
             "reorg makes record visible again"
         );
         assert!(entry.in_history, "unconfirmed transaction remains known");
-        apply_chain_state(&mut entry, &[]);
+        apply_chain_state(&mut entry, &[], |_| false);
         assert!(
             !entry.in_history,
             "removed chain entry is not cached forever"
@@ -1940,7 +2175,11 @@ mod tests {
         let mut conflict = psbt.unsigned_tx;
         conflict.output[0].value = Amount::from_sat(38_000);
         let conflict_id = conflict.compute_txid().to_string();
-        apply_chain_state(&mut entry, &[TxEntry::unconfirmed(conflict)]);
+        apply_chain_state(
+            &mut entry,
+            &[(&TxEntry::unconfirmed(conflict)).into()],
+            |_| false,
+        );
         assert_eq!(
             entry.conflicting_txids,
             vec![conflict_id],
@@ -1950,10 +2189,16 @@ mod tests {
             !entry.warning.is_empty(),
             "conflict is a visible warning, not a signing gate"
         );
-        apply_chain_state(&mut entry, &[]);
+        apply_chain_state(&mut entry, &[], |_| false);
         assert!(
             entry.conflicting_txids.is_empty() && entry.warning.is_empty(),
             "removed conflicts are cleared"
+        );
+        apply_chain_state(&mut entry, &[], |_| true);
+        assert!(
+            entry.warning.contains("marked spent"),
+            "a coin spent by an unknown transaction is told: {}",
+            entry.warning
         );
     }
 }

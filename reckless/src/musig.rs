@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
-    sync::{mpsc, Arc, Mutex, MutexGuard},
+    sync::{mpsc, Arc, Mutex},
 };
 
 use bitcoin::{
@@ -62,8 +62,11 @@ use crate::{
         bridge::musig_session_restart,
         psbt::{forget_signers, ordinary_signature_complete},
     },
+    psbt_identity::PsbtIdentity,
     psbt_transfer::decode_psbt_text,
-    saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
+    saved_psbt::{
+        self, apply_chain_state, frozen_entry, mutation_error, KnownTx, LockedStore, SavedPsbtStore,
+    },
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
     signing_wallets::{self, external_wallets},
     spend_paths::{blocks_left, paths_of_tx},
@@ -1440,7 +1443,7 @@ impl MusigAccount {
         }
     }
 
-    fn saved_store(&self) -> Result<MutexGuard<'_, SavedPsbtStore>, String> {
+    fn saved_store(&self) -> LockedStore<'_> {
         self.inner
             .as_ref()
             .ok_or_else(|| NOT_INITIALIZED.to_string())?
@@ -1487,20 +1490,15 @@ impl MusigAccount {
                 )?,
             });
         }
-        apply_chain_state(&mut entry, &inner.account.scanner().tx_history());
-        let coins = inner.account.scanner().coins();
-        if !entry.in_history
-            && entry.warning.is_empty()
-            && entry.inputs.iter().any(|input| {
-                coins.iter().any(|(outpoint, coin)| {
-                    outpoint.to_string() == input.outpoint
-                        && matches!(coin.status(), CoinStatus::Spent | CoinStatus::BeingSpend)
-                })
+        let scanner = inner.account.scanner();
+        let history: Vec<_> = scanner.tx_history().iter().map(KnownTx::from).collect();
+        let coins = scanner.coins();
+        apply_chain_state(&mut entry, &history, |spent| {
+            coins.iter().any(|(outpoint, coin)| {
+                outpoint.to_string() == spent
+                    && matches!(coin.status(), CoinStatus::Spent | CoinStatus::BeingSpend)
             })
-        {
-            entry.warning =
-                "Inputs are marked spent. Signing and broadcast can still be attempted".into();
-        }
+        });
         Ok(entry)
     }
 
@@ -1554,58 +1552,13 @@ impl MusigAccount {
     }
 
     pub fn saved_psbts(&self, include_confirmed: bool) -> SavedPsbtList {
-        let store = match self.saved_store() {
-            Ok(store) => store,
-            Err(error) => {
-                return SavedPsbtList {
-                    error,
-                    ..SavedPsbtList::default()
-                }
-            }
-        };
-        let mut entries = Vec::new();
-        for record in store.records() {
-            match self.saved_entry(record) {
-                Ok(entry) if include_confirmed || entry.confirmed_height == 0 => {
-                    entries.push(entry)
-                }
-                Ok(_) => (),
-                Err(error) => {
-                    return SavedPsbtList {
-                        error,
-                        save_error: store.error(),
-                        entries,
-                        is_ok: false,
-                    }
-                }
-            }
-        }
-        entries.sort_by_key(|entry| std::cmp::Reverse(entry.record.created_at));
-        SavedPsbtList {
-            is_ok: store.load_error().is_empty(),
-            error: store.load_error(),
-            save_error: store.error(),
-            entries,
-        }
+        saved_psbt::listed(self.saved_store(), include_confirmed, |record| {
+            self.saved_entry(record)
+        })
     }
 
     pub fn restore_saved_psbt(&self, id: &str) -> SavedPsbtRestore {
-        let result = self.saved_store().and_then(|store| {
-            self.saved_entry(store.get(id)?)
-                .map(|entry| SavedPsbtRestore {
-                    is_ok: true,
-                    error: String::new(),
-                    save_error: store.error(),
-                    entry,
-                })
-        });
-        match result {
-            Ok(restored) => restored,
-            Err(error) => SavedPsbtRestore {
-                error,
-                ..SavedPsbtRestore::default()
-            },
-        }
+        saved_psbt::restored(self.saved_store(), id, |record| self.saved_entry(record))
     }
 
     pub fn update_saved_psbt(&self, id: &str, psbt_v2_hex: &str) -> SavedPsbtMutation {
@@ -1683,14 +1636,7 @@ impl MusigAccount {
     }
 
     pub fn retry_saved_psbts(&self) -> SavedPsbtMutation {
-        match self.saved_store() {
-            Ok(mut store) => SavedPsbtMutation {
-                is_ok: true,
-                save_error: store.persist(),
-                ..SavedPsbtMutation::default()
-            },
-            Err(error) => mutation_error(error),
-        }
+        saved_psbt::retried(self.saved_store())
     }
 
     /// Saves the PSBT `text` holds, ready to sign: it must spend at least one of the
@@ -1721,19 +1667,12 @@ impl MusigAccount {
     fn imported_psbt(&self, text: &[u8], create: bool) -> Result<SavedPsbtImport, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let v2 = decode_psbt_text(text)?;
+        let identity = PsbtIdentity::of(&v2)?;
         let mut psbt_v2_hex = hex::encode(v2.serialize().map_err(|e| format!("{e:?}"))?);
         let psbt = v2
             .into_bitcoin_psbt()
             .map_err(|e| format!("Invalid PSBT: {e:?}"))?;
-        let saved = self
-            .saved_store()?
-            .records()
-            .iter()
-            .find(|record| {
-                decode_psbt(&record.original_psbt_v2_hex)
-                    .is_ok_and(|original| original.unsigned_tx == psbt.unsigned_tx)
-            })
-            .cloned();
+        let saved = self.saved_store()?.of_transaction(&identity).cloned();
         let txid = psbt.unsigned_tx.compute_txid().to_string();
         if let Some(record) = saved {
             return self
@@ -1920,32 +1859,14 @@ impl MusigAccount {
         })
     }
 
-    /// The saved PSBT of hex txid `txid`, None for an empty one. Refused once finalized, and
-    /// while it is the `active` attempt: a transaction does not change while it is signed.
+    /// The saved PSBT `id` names, the `active` attempt refused.
     fn replaceable(
         &self,
-        txid: &str,
+        id: &str,
         active: Option<&MusigAttemptSnapshot>,
     ) -> Result<Option<SavedPsbtRecord>, String> {
-        if txid.is_empty() {
-            return Ok(None);
-        }
-        let store = self.saved_store()?;
-        let record = store
-            .records()
-            .iter()
-            .find(|record| {
-                decode_psbt(&record.original_psbt_v2_hex)
-                    .is_ok_and(|psbt| psbt.unsigned_tx.compute_txid().to_string() == txid)
-            })
-            .ok_or("The account saves no PSBT of this transaction")?;
-        if !record.finalized_tx_hex.is_empty() {
-            return Err("This transaction is already finalized".into());
-        }
-        if active.is_some_and(|active| active.record_id == record.id) {
-            return Err("This transaction is being signed".into());
-        }
-        Ok(Some(record.clone()))
+        self.saved_store()?
+            .replaceable(id, active.map(|active| active.record_id.as_str()))
     }
 
     /// Merges the imported `psbt_v2_hex` into `record`, the saved PSBT of its transaction:
@@ -1993,17 +1914,7 @@ impl MusigAccount {
     }
 
     pub fn take_changed_psbts(&self) -> Vec<String> {
-        match self.saved_store() {
-            Ok(mut store) => store
-                .take_changed()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            Err(error) => {
-                log::error!("saved PSBT changes not read: {error}");
-                Vec::new()
-            }
-        }
+        saved_psbt::changed_ids(self.saved_store())
     }
 
     pub fn saved_psbt_error(&self) -> String {
@@ -2577,11 +2488,14 @@ impl MusigAccount {
     /// Marks the saved transaction of `txid` broadcast, and labels the addresses it pays with
     /// the descriptions given to its recipients.
     fn mark_broadcast(&self, txid: bitcoin::Txid) -> Result<(), String> {
-        let (recipients, error) = self.saved_store().and_then(|mut store| {
-            let recipients = store.broadcast(txid)?;
-            Ok((recipients, store.error()))
+        let (sent, error) = self.saved_store().and_then(|mut store| {
+            let sent = store.broadcast(txid)?;
+            Ok((sent, store.error()))
         })?;
-        for recipient in recipients {
+        for recipient in sent
+            .into_iter()
+            .flat_map(|record| record.tx_template.outputs)
+        {
             if recipient.label.is_empty() {
                 continue;
             }
@@ -5855,6 +5769,41 @@ mod tests {
         let draft = account.draft_psbt(replaced, template);
         assert!(draft.is_ok, "draft: {}", draft.error);
         account.save_draft(replaced, draft)
+    }
+
+    #[test]
+    fn a_template_with_no_output_puts_its_coins_together() {
+        let (_directory, account, coin) = policy_account(&liana_wsh(), CHAIN_TIP);
+        let mut template = payment(vec![coin.clone()]);
+        template.outputs.clear();
+        let added = save_template(&account, "", template.clone());
+        assert!(added.is_ok, "added: {}", added.error);
+        let entry = &account.saved_psbts(false).entries[0];
+        let psbt = crate::musig::decode_psbt(&entry.record.current_psbt_v2_hex).expect("PSBT");
+        assert_eq!(psbt.outputs.len(), 1, "one output, the change");
+        assert!(
+            entry.frozen_template.outputs.is_empty(),
+            "which is no recipient"
+        );
+        assert_eq!(
+            entry.output_total + entry.frozen_template.fee,
+            entry.input_total,
+            "all but the fee comes back"
+        );
+
+        template.input_outpoints.clear();
+        let refused = account.draft_psbt("", template.clone());
+        assert!(
+            !refused.is_ok && refused.error.contains("must name the coins"),
+            "no coin to put together: {}",
+            refused.error
+        );
+        template.input_outpoints.push(coin);
+        template.fee_rate = 0.0;
+        template.fee = entry.input_total;
+        let refused = account.draft_psbt("", template);
+        assert!(!refused.is_ok, "nothing is left after the fee");
+        assert_eq!(account.saved_psbts(false).entries.len(), 1, "nothing saved");
     }
 
     #[test]

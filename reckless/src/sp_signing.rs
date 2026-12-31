@@ -227,8 +227,8 @@ pub(crate) fn recipient_labels(
     Ok(labels)
 }
 
-/// Whether `output` pays `recipient`, a silent payment address or data.
-fn pays(output: &Output, recipient: &RecipientAddress) -> bool {
+/// Whether `output` pays `recipient`.
+pub(crate) fn pays(output: &Output, recipient: &RecipientAddress) -> bool {
     match recipient {
         RecipientAddress::SpAddress(address) => {
             sp_v0_output(&output.psbt).ok().flatten().is_some_and(|sp| {
@@ -239,7 +239,9 @@ fn pays(output: &Output, recipient: &RecipientAddress) -> bool {
             .script_pubkey
             .as_ref()
             .is_some_and(|script| script.is_op_return() && script.as_bytes().ends_with(data)),
-        RecipientAddress::LegacyAddress(_) => false,
+        RecipientAddress::LegacyAddress(address) => {
+            output.script_pubkey.as_ref() == Some(&address.script_pubkey())
+        }
     }
 }
 
