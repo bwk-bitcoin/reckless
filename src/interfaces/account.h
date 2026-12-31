@@ -25,9 +25,10 @@ public:
     virtual ReqId balance() = 0;
     virtual ReqId newReceiveAddress() = 0;
     virtual ReqId newChangeAddress() = 0;
-    // The account's full descriptor, answered on descriptor(ReqId, QString). For an sp
-    // account too: whoever holds it can scan the account.
-    virtual ReqId descriptor() = 0;
+    // Every descriptor of the account, answered on descriptors(ReqId, QStringList): the one
+    // of a Multikey account, or the sp() one of an sp account, then its segwit and taproot
+    // ones when it has them. Whoever holds them can scan the account.
+    virtual ReqId descriptors() = 0;
     // How signing devices know the wallets of the account's coins, by their descriptors: what
     // another account spending one of these coins needs to have it signed. Empty when no
     // device registers them, as for an sp account.
@@ -94,7 +95,7 @@ signals:
     void balance(ReqId req_id, plugin::Balance balance);
     void receiveAddress(ReqId req_id, QString address);
     void changeAddress(ReqId req_id, QString address);
-    void descriptor(ReqId req_id, QString descriptor);
+    void descriptors(ReqId req_id, QStringList descriptors);
     void registrations(ReqId req_id, QList<plugin::WalletRegistration> registrations);
     void transactionIds(ReqId req_id, QStringList txids);
     void transaction(ReqId req_id, plugin::TransactionDetails transaction);

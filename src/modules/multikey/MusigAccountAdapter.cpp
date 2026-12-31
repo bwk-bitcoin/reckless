@@ -117,12 +117,12 @@ auto MusigAccountAdapter::newChangeAddress() -> ReqId {
     return reqId;
 }
 
-auto MusigAccountAdapter::descriptor() -> ReqId {
+auto MusigAccountAdapter::descriptors() -> ReqId {
     ReqId reqId = nextReqId();
     if (!accountReady(reqId)) {
         return reqId;
     }
-    emit IAccount::descriptor(reqId, toQString(m_controller->getDescriptor()));
+    emit IAccount::descriptors(reqId, {toQString(m_controller->getDescriptor())});
     return reqId;
 }
 

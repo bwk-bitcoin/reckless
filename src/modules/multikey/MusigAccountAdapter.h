@@ -25,7 +25,7 @@ public:
     auto balance() -> ReqId override;
     auto newReceiveAddress() -> ReqId override;
     auto newChangeAddress() -> ReqId override;
-    auto descriptor() -> ReqId override;
+    auto descriptors() -> ReqId override;
     auto registrations() -> ReqId override;
     // Syncing from a blockchain backend plugin, both answer what that plugin knows.
     auto transactionIds() -> ReqId override;

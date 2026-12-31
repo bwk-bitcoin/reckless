@@ -86,7 +86,7 @@ public:
         return 0;
     }
 
-    auto descriptor() -> ReqId override {
+    auto descriptors() -> ReqId override {
         return 0;
     }
 

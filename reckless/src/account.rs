@@ -859,6 +859,21 @@ impl Account {
         }
     }
 
+    /// The SP descriptor, then those of the segwit and taproot sub-accounts it has.
+    pub fn descriptors(&self) -> Vec<String> {
+        let Some(inner) = &self.inner else {
+            return Vec::new();
+        };
+        let sub_accounts = [SubAccountScript::Segwit, SubAccountScript::Taproot]
+            .into_iter()
+            .filter_map(|script| self.sub_account_index(script))
+            .filter_map(|index| inner.account.scanners().nth(index))
+            .map(|scanner| scanner.descriptor_str());
+        std::iter::once(inner.descriptor.clone())
+            .chain(sub_accounts)
+            .collect()
+    }
+
     /// Descriptor and derivation path to verify `address` on a signing device.
     /// The silent payment address gives the account's sp() descriptor and an empty
     /// path, as it carries no label. Empty when `address` is none of the account's.

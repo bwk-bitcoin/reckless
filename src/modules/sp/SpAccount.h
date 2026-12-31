@@ -22,7 +22,7 @@ public:
     ReqId balance() override;
     ReqId newReceiveAddress() override;
     ReqId newChangeAddress() override;
-    ReqId descriptor() override;
+    ReqId descriptors() override;
     ReqId registrations() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;

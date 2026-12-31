@@ -850,7 +850,7 @@ public:
     virtual ReqId balance() = 0;
     virtual ReqId newReceiveAddress() = 0;
     virtual ReqId newChangeAddress()  = 0;
-    virtual ReqId descriptor() = 0;    // the full descriptor
+    virtual ReqId descriptors() = 0;   // every descriptor of the account
     virtual ReqId registrations() = 0;                       // how devices know its wallets
     virtual ReqId transactionIds() = 0;                      // every txid of the account
     virtual ReqId transaction(const QString &txid) = 0;      // one of them, in full
@@ -1042,11 +1042,11 @@ and balance; it **does not include signing methods** (signing is the separate
 `ISigner` capability, see below). Fine-grained, kind-specific extension capabilities
 can be added later if a real cross-account kind-specific operation appears.
 
-`descriptor()` answers the account's **full** descriptor on `descriptor(ReqId,
-QString)`: the sp() descriptor of an sp account (its scan key and spend public key),
-the tr() / musig() descriptor of a Multikey account. Whoever holds an sp descriptor
-can scan the account, so an external plugin calls it only with the Accounts grant (see
-"Callers and access").
+`descriptors()` answers **every** descriptor of the account on `descriptors(ReqId,
+QStringList)`: the sp() descriptor of an sp account (its scan key and spend public key),
+then its segwit wpkh() and taproot tr() ones when it has them, or the single descriptor of
+a Multikey account. Whoever holds them can scan the account, so an external plugin calls it
+only with the Accounts grant (see "Callers and access").
 
 ### Feeds
 

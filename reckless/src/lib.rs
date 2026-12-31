@@ -2938,6 +2938,8 @@ mod ffi {
 
         /// Get the account SP descriptor.
         fn descriptor(self: &Account) -> String;
+        /// The SP descriptor, then those of the segwit and taproot sub-accounts it has.
+        fn descriptors(self: &Account) -> Vec<String>;
 
         /// Descriptor and derivation path to verify `address` on a signing device.
         fn address_verify_info(self: &Account, address: &str) -> AddressVerifyInfo;

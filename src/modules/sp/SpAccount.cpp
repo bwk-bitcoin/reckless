@@ -2,6 +2,7 @@
 
 #include "AccountController.h"
 #include "account/Spending.h"
+#include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountTransactions.h"
@@ -101,12 +102,13 @@ ReqId SpAccount::newChangeAddress() {
     return reqId;
 }
 
-ReqId SpAccount::descriptor() {
+ReqId SpAccount::descriptors() {
     ReqId reqId = nextReqId();
     if (!accountReady(reqId)) {
         return reqId;
     }
-    emit IAccount::descriptor(reqId, toQString(m_controller->getAccount().value()->descriptor()));
+    emit IAccount::descriptors(
+        reqId, account::services::toQStrings(m_controller->getAccount().value()->descriptors()));
     return reqId;
 }
 

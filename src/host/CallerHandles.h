@@ -203,7 +203,7 @@ public:
     ReqId balance() override;
     ReqId newReceiveAddress() override;
     ReqId newChangeAddress() override;
-    ReqId descriptor() override;
+    ReqId descriptors() override;
     ReqId registrations() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;
@@ -225,7 +225,7 @@ private slots:
     void onBalance(ReqId req_id, plugin::Balance balance);
     void onReceiveAddress(ReqId req_id, const QString &address);
     void onChangeAddress(ReqId req_id, const QString &address);
-    void onDescriptor(ReqId req_id, const QString &descriptor);
+    void onDescriptors(ReqId req_id, const QStringList &descriptors);
     void onRegistrations(ReqId req_id, const QList<plugin::WalletRegistration> &registrations);
     void onTransactionIds(ReqId req_id, const QStringList &txids);
     void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction);

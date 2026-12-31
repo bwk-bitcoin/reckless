@@ -713,8 +713,8 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
             qontrol::UNIQUE);
     connect(target, &IAccount::changeAddress, this, &AccountHandle::onChangeAddress,
             qontrol::UNIQUE);
-    connect(target, qOverload<ReqId, QString>(&IAccount::descriptor), this,
-            &AccountHandle::onDescriptor, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, QStringList>(&IAccount::descriptors), this,
+            &AccountHandle::onDescriptors, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QList<plugin::WalletRegistration>>(&IAccount::registrations),
             this, &AccountHandle::onRegistrations, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QStringList>(&IAccount::transactionIds), this,
@@ -874,8 +874,8 @@ ReqId AccountHandle::newChangeAddress() {
     return forward([](IAccount *account) { return account->newChangeAddress(); });
 }
 
-ReqId AccountHandle::descriptor() {
-    return forward([](IAccount *account) { return account->descriptor(); });
+ReqId AccountHandle::descriptors() {
+    return forward([](IAccount *account) { return account->descriptors(); });
 }
 
 ReqId AccountHandle::transactionIds() {
@@ -946,8 +946,9 @@ void AccountHandle::onChangeAddress(ReqId req_id, const QString &address) {
     relay(req_id, [this, req_id, address]() { emit changeAddress(req_id, address); });
 }
 
-void AccountHandle::onDescriptor(ReqId req_id, const QString &descriptor) {
-    relay(req_id, [this, req_id, descriptor]() { emit IAccount::descriptor(req_id, descriptor); });
+void AccountHandle::onDescriptors(ReqId req_id, const QStringList &descriptors) {
+    relay(req_id,
+          [this, req_id, descriptors]() { emit IAccount::descriptors(req_id, descriptors); });
 }
 
 void AccountHandle::onRegistrations(ReqId req_id,

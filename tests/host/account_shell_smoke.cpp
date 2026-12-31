@@ -1023,7 +1023,7 @@ public:
         return ++m_next;
     }
 
-    auto descriptor() -> ReqId override {
+    auto descriptors() -> ReqId override {
         return ++m_next;
     }
 

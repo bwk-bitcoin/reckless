@@ -75,6 +75,14 @@ fn test_sub_accounts_from_the_key_xpubs() {
     assert!(!account.has_taproot());
     assert!(account.new_segwit_addr().starts_with("bcrt1q"));
     assert!(account.new_taproot_addr().is_empty());
+    let descriptors = account.descriptors();
+    assert_eq!(descriptors.len(), 2, "the sp() and the segwit descriptors");
+    assert_eq!(
+        descriptors[0],
+        account.descriptor(),
+        "the sp() one comes first"
+    );
+    assert!(descriptors[1].starts_with("wpkh("), "then the segwit one");
     drop(account);
     cleanup_test_account(&account_name);
 
@@ -96,6 +104,12 @@ fn test_sub_accounts_from_the_key_xpubs() {
     assert!(account.has_taproot());
     assert!(account.new_segwit_addr().starts_with("bcrt1q"));
     assert!(account.new_taproot_addr().starts_with("bcrt1p"));
+    let descriptors = account.descriptors();
+    let kinds: Vec<_> = descriptors
+        .iter()
+        .filter_map(|descriptor| descriptor.split('(').next())
+        .collect();
+    assert_eq!(kinds, ["sp", "wpkh", "tr"], "every descriptor, in order");
     drop(account);
     cleanup_test_account(&account_name);
 }
