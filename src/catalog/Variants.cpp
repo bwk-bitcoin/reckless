@@ -690,6 +690,11 @@ auto btnRestoreAccount() -> Button * {
         {.role = ButtonRole::Primary, .label = TR("btn-restore-account"), .width = BtnWidth::L});
 }
 
+auto btnRecreateAccount() -> Button * {
+    return make(
+        {.role = ButtonRole::Primary, .label = TR("btn-recreate-account"), .width = BtnWidth::L});
+}
+
 auto btnRegisterDescriptor() -> Button * {
     return make({.role = ButtonRole::Default,
                  .label = TR("btn-register-descriptor"),

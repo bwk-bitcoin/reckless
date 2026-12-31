@@ -2184,3 +2184,30 @@ coin-lock-after-confirm-and-height
 coin-lock-from-height => "Unlocks from block %1"
 
 coin-lock-unknown => "Timelock unknown"
+
+account-load-failed-title
+=> "Account Not Opened";;
+
+account-too-new-message
+=> "This account was saved by a newer version of Reckless. Update Reckless to open it.";;
+
+btn-recreate-account
+=> "Recreate Account";;
+
+recreate-text
+=> "The saved state of %1 can no longer be read: its format changed, or a file is damaged.\n\nReckless can recreate the account from its descriptors, settings, labels and any saved PSBTs, then scan for its coins and transactions again. The old state stays on disk, flagged as corrupted.";;
+
+recreate-busy
+=> "Recreating the account";;
+
+recreate-failed
+=> "The account was not recreated: %1";;
+
+recreate-done
+=> "The account is recreated.";;
+
+recreate-labels-lost
+=> "Some labels could not be read and are left out.";;
+
+recreate-psbts-lost
+=> "Some saved PSBTs could not be read and are left out.";;

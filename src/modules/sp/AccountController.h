@@ -110,6 +110,7 @@ protected:
     // Hands the account to an endpoint change, an operation already begun or not.
     void startEndpointChange(uint64_t req_id, Endpoint endpoint, bool connected, bool retry,
                              bool startup);
+    void loadAccount(const QString &name) override;
     void connectElectrum(bool retry) override;
     void electrumProbeFailed(bool retry, const EndpointResult &result) override;
 

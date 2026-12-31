@@ -384,7 +384,9 @@ moves the account's directory to `corrupted/<sha256 of stable account ID>-<unix 
 and writes a new one holding only that, in one tree publication. It refuses, changing
 nothing, without a readable network and descriptors. `corrupted/` is never listed or
 opened, and deleting the account leaves it. State written by a newer version is `TooNew`:
-it is not recreated.
+it is not recreated. The account controllers tell these failures once the account is loaded
+(`AccountLifecycle::warnLoadFailure()`), offer the recreation of a corrupted one
+(`account::view::RecreateAccount`) and load the account again after it.
 
 This is a whole-file adapter, not a database filesystem or completed external
 SP/MuSig plugin deployment. The built-in workers' fixed caller contexts are not held

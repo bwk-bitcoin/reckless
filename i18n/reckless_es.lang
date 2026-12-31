@@ -13,6 +13,7 @@ account-deletion-pending
 account-deletion-unknown
 => "Unknown module/account identity"
 => "Identidad de módulo o cuenta desconocida";;
+account-load-failed-title => "Account Not Opened" => "Cuenta no abierta"
 account-network-fixed
 => "The network of this account cannot change"
 => "La red de esta cuenta no puede cambiar";;
@@ -45,6 +46,9 @@ account-signing-busy
 => "Account is unavailable or signing is in progress"
 => "La cuenta no está disponible o hay una firma en curso";;
 account-stopping => "Account is stopping" => "La cuenta se está deteniendo"
+account-too-new-message
+=> "This account was saved by a newer version of Reckless. Update Reckless to open it."
+=> "Una versión más reciente de Reckless guardó esta cuenta. Actualice Reckless para abrirla.";;
 account-type-choice-title => "Account Type · %1" => "Tipo de cuenta · %1"
 account-type-create => "Create" => "Crear"
 account-type-create-sub
@@ -240,6 +244,7 @@ btn-plugin-access => "Access" => "Acceso"
 btn-prepare-nonces => "Prepare Nonces" => "Preparar nonces"
 btn-qr-settings => "QR Settings" => "Ajustes del QR"
 btn-read-backup => "Read Backup" => "Leer copia"
+btn-recreate-account => "Recreate Account" => "Recrear cuenta"
 btn-register => "Register" => "Registrar"
 btn-register-descriptor => "Register Descriptor" => "Registrar descriptor"
 btn-remove-key => "Remove Key" => "Quitar clave"
@@ -1721,6 +1726,20 @@ receive-verify-tooltip
 receive-verify-unavailable
 => "No signing device is available for address verification in this build."
 => "No hay ningún dispositivo de firma disponible para verificar direcciones en esta versión.";;
+recreate-busy => "Recreating the account" => "Recreando la cuenta"
+recreate-done => "The account is recreated." => "La cuenta se ha recreado."
+recreate-failed
+=> "The account was not recreated: %1"
+=> "La cuenta no se ha recreado: %1";;
+recreate-labels-lost
+=> "Some labels could not be read and are left out."
+=> "Algunas etiquetas no se han podido leer y se han omitido.";;
+recreate-psbts-lost
+=> "Some saved PSBTs could not be read and are left out."
+=> "Algunos PSBT guardados no se han podido leer y se han omitido.";;
+recreate-text
+=> "The saved state of %1 can no longer be read: its format changed, or a file is damaged.\n\nReckless can recreate the account from its descriptors, settings, labels and any saved PSBTs, then scan for its coins and transactions again. The old state stays on disk, flagged as corrupted."
+=> "El estado guardado de %1 ya no se puede leer: su formato cambió o un archivo está dañado.\n\nReckless puede recrear la cuenta a partir de sus descriptores, ajustes, etiquetas y los PSBT guardados que haya, y luego volver a escanear sus monedas y transacciones. El estado antiguo permanece en el disco, marcado como dañado.";;
 restore-airgap-help
 => "Using an air-gapped device? Export the xpub from your device, then paste it or import its file. If you do not know its derivation path, try the following:"
 => "¿Usa un dispositivo aislado? Exporte el xpub desde su dispositivo y péguelo o importe su archivo. Si no conoce su ruta de derivación, pruebe las siguientes:";;

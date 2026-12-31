@@ -356,6 +356,8 @@ set(RECKLESS_APP_SOURCES
     src/account/views/Settings.cpp
     src/account/views/BackupAccount.h
     src/account/views/BackupAccount.cpp
+    src/account/views/RecreateAccount.h
+    src/account/views/RecreateAccount.cpp
     src/account/views/RestoreAccount.h
     src/account/views/RestoreAccount.cpp
     src/account/SendSigning.h

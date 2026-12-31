@@ -1,6 +1,7 @@
 #include "modules/shared/AccountLifecycle.h"
 
 #include "AppController.h"
+#include "account/views/RecreateAccount.h"
 #include "catalog/feedback/MessageModal.h"
 #include "i18n/Tr.h"
 #include "metatypes.h"
@@ -11,6 +12,8 @@
 
 AccountLifecycle::AccountLifecycle(QObject *parent) : QObject(parent) {
     connect(this, &AccountLifecycle::shutdownDrained, this, &AccountLifecycle::onShutdownDrained,
+            qontrol::UNIQUE);
+    connect(this, &AccountLifecycle::accountRecreated, this, &AccountLifecycle::onAccountRecreated,
             qontrol::UNIQUE);
     connect(this, &AccountLifecycle::endpointTipFetched, this,
             &AccountLifecycle::onEndpointTipFetched, qontrol::UNIQUE);
@@ -99,6 +102,38 @@ auto AccountLifecycle::installLoadedConfig() -> QString {
     }
     auto error = m_config.value()->get_error();
     return QString::fromUtf8(error.data(), error.size());
+}
+
+auto AccountLifecycle::configFailure() const -> AccountLoadFailure {
+    return m_config.has_value() ? m_config.value()->load_failure() : AccountLoadFailure::None;
+}
+
+void AccountLifecycle::warnLoadFailure(AccountLoadFailure failure) {
+    if (failure == AccountLoadFailure::Corrupted) {
+        auto *modal = new account::view::RecreateAccount(m_account_name);
+        connect(modal, &account::view::RecreateAccount::recreateRequested, this,
+                &AccountLifecycle::onRecreateRequested, qontrol::UNIQUE);
+        connect(this, &AccountLifecycle::accountRecreated, modal,
+                &account::view::RecreateAccount::onRecreated, qontrol::UNIQUE);
+        AppController::execModal(modal);
+        return;
+    }
+    AppController::execModal(new catalog::MessageModal(TR("account-load-failed-title"),
+                                                       failure == AccountLoadFailure::TooNew
+                                                           ? TR("account-too-new-message")
+                                                           : m_account_load_error));
+}
+
+void AccountLifecycle::onRecreateRequested() {
+    startWorker(QThread::create([this, name = m_account_name.toStdString()] {
+        emit accountRecreated(::recreate_account(rust::String(name)));
+    }));
+}
+
+void AccountLifecycle::onAccountRecreated(const AccountRecreation &result) {
+    if (result.is_ok && !endpointsStopping()) {
+        loadAccount(m_account_name);
+    }
 }
 
 void AccountLifecycle::finishAccountLoad(const QString &error) {

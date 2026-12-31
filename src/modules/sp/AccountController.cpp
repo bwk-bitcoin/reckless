@@ -47,8 +47,12 @@ auto AccountController::init(const QString &account) -> void {
             &AccountController::onNotificationReceived, qontrol::UNIQUE);
     connect(this, &AccountController::coinsPolled, this, &AccountController::onCoinsPolled,
             qontrol::UNIQUE);
+    loadAccount(account);
+}
+
+void AccountController::loadAccount(const QString &name) {
     m_loading_account = std::make_shared<std::optional<rust::Box<Account>>>();
-    auto *worker = accountLoadWorker(account, m_loading_account, ::new_account_offline);
+    auto *worker = accountLoadWorker(name, m_loading_account, ::new_account_offline);
     connect(worker, &QThread::finished, this, &AccountController::onAccountLoaded, qontrol::UNIQUE);
     startWorker(worker);
 }
@@ -57,9 +61,11 @@ void AccountController::onAccountLoaded() {
     auto error = installLoadedConfig();
     m_account = std::move(*m_loading_account);
     m_loading_account = nullptr;
+    auto failure = configFailure();
     if (m_account.has_value() && !m_account.value()->is_ok()) {
-        auto failure = m_account.value()->get_error();
-        error = QString::fromUtf8(failure.data(), failure.size());
+        failure = m_account.value()->load_failure();
+        auto message = m_account.value()->get_error();
+        error = QString::fromUtf8(message.data(), message.size());
     }
     if (endpointsStopping()) {
         finishAccountLoad(error);
@@ -89,6 +95,10 @@ void AccountController::onAccountLoaded() {
         } else {
             changeEndpoint(0, Endpoint::Electrum, true, false, true);
         }
+    }
+    // Last: the controller may be gone once the window closes.
+    if (m_widget != nullptr && failure != AccountLoadFailure::None) {
+        warnLoadFailure(failure);
     }
 }
 

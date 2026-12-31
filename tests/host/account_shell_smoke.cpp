@@ -8,11 +8,14 @@
 // warns of what another wallet's document holds and a restore drops. The launcher's Account
 // Type picker lists the account types only, and offers Create or Restore for SP and Multikey,
 // each opening that type's flow; a type with a create entry only starts it.
+// An account whose saved state is unreadable opens a window offering to recreate it: Close
+// changes nothing, Recreate opens it. State from a newer version is told, with no offer.
 // Also the labels shown on the coins of a blockchain backend plugin.
 
 #include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -51,6 +54,7 @@
 #include "account/services/ServiceAdapters.h"
 #include "account/views/BackupAccount.h"
 #include "account/views/ExternalCoins.h"
+#include "account/views/RecreateAccount.h"
 #include "account/views/RestoreAccount.h"
 #include "account/views/Settings.h"
 #include "catalog/Button.h"
@@ -58,6 +62,7 @@
 #include "catalog/containers/ModalActions.h"
 #include "catalog/display/Label.h"
 #include "catalog/feedback/EmptyState.h"
+#include "catalog/feedback/MessageModal.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/form/FieldGroup.h"
 #include "catalog/form/FieldNote.h"
@@ -160,6 +165,57 @@ public slots:
         failed = request_id;
         error = message;
     }
+};
+
+// Answers the windows of an account that does not open, and records what they show.
+class LoadFailures final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit LoadFailures(bool recreate) : m_recreate(recreate) {
+        connect(&m_poll, &QTimer::timeout, this, &LoadFailures::onPoll, qontrol::UNIQUE);
+        m_poll.start(10);
+    }
+
+    int offers = 0;
+    bool labels_lost = false;
+    bool psbts_lost = false;
+    QStringList messages;
+
+public slots:
+
+    void onPoll() {
+        auto *active = QApplication::activeModalWidget();
+        if (auto *message = qobject_cast<catalog::MessageModal *>(active); message != nullptr) {
+            for (auto *label : message->findChildren<QLabel *>()) {
+                messages.append(label->text());
+            }
+            message->reject();
+            return;
+        }
+        auto *modal = qobject_cast<account::view::RecreateAccount *>(active);
+        if (modal == nullptr) {
+            return;
+        }
+        switch (modal->m_view) {
+        case account::view::RecreateAccount::View::Offer:
+            require(modal->m_offer_error->isHidden(), "the account is recreated");
+            ++offers;
+            (m_recreate ? modal->m_recreate : modal->m_close)->click();
+            break;
+        case account::view::RecreateAccount::View::Busy:
+            break;
+        case account::view::RecreateAccount::View::Done:
+            labels_lost = !modal->m_labels_notice->isHidden();
+            psbts_lost = !modal->m_psbts_notice->isHidden();
+            modal->m_done_button->click();
+            break;
+        }
+    }
+
+private:
+    QTimer m_poll;
+    bool m_recreate;
 };
 
 // A plugin's creator that lists a create entry only, "plugin.create", and records the
@@ -1222,6 +1278,81 @@ void externalCoinPicked(IModule *owner) {
     QCoreApplication::processEvents();
 }
 
+auto storageRequest(uint64_t session, QJsonObject request) -> QJsonObject {
+    request.insert(QStringLiteral("id"), QStringLiteral("account-file"));
+    auto json = QJsonDocument(request).toJson(QJsonDocument::Compact).toStdString();
+    auto answer = ::storage_request(session, rust::String(json));
+    auto object =
+        QJsonDocument::fromJson(QByteArray(answer.data(), static_cast<qsizetype>(answer.size())))
+            .object();
+    require(object.value(QStringLiteral("error")).toString().isEmpty(),
+            "the account's storage answers");
+    return object;
+}
+
+// Replaces the file `file` of the closed account `id` of `plugin_id` with `bytes`.
+void replaceAccountFile(const QString &plugin_id, const QString &id, const QString &file,
+                        const QByteArray &bytes) {
+    auto session =
+        ::storage_session_open(rust::String(plugin_id.toStdString()), rust::String(""), false);
+    auto storage = storageRequest(session, {{QStringLiteral("op"), QStringLiteral("discover")}})
+                       .value(QStringLiteral("storages"))
+                       .toArray()
+                       .first()
+                       .toObject()
+                       .value(QStringLiteral("id"));
+    auto handle = storageRequest(session, {{QStringLiteral("op"), QStringLiteral("open")},
+                                           {QStringLiteral("storage"), storage}})
+                      .value(QStringLiteral("storage"));
+    auto account = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+    storageRequest(session,
+                   {{QStringLiteral("op"), QStringLiteral("write")},
+                    {QStringLiteral("storage"), handle},
+                    {QStringLiteral("path"),
+                     QStringLiteral("accounts/%1/%2").arg(QString::fromLatin1(account), file)},
+                    {QStringLiteral("data"), QString::fromLatin1(bytes.toBase64())},
+                    {QStringLiteral("mode"), QStringLiteral("upsert")}});
+    ::storage_session_revoke(session);
+}
+
+auto lifecycleOf(QWidget &window, const QString &id) -> AccountLifecycle * {
+    for (auto *lifecycle : window.findChildren<AccountLifecycle *>()) {
+        if (lifecycle->property("logicalAccountId").toString() == id) {
+            return lifecycle;
+        }
+    }
+    return nullptr;
+}
+
+// The closed account `id`, its file `file` unreadable: closing the window leaves it as it
+// was, recreating it opens it. Its labels are told lost when they were in that file.
+void unreadableStateRecreated(account::AccountModule *module, QWidget &window,
+                              const QString &plugin_id, const QString &id, const QString &file,
+                              bool labels_lost) {
+    replaceAccountFile(plugin_id, id, file, "not json");
+    for (auto recreate : {false, true}) {
+        LoadFailures failures(recreate);
+        openAccount(module, window, id);
+        waitFor([&failures] { return failures.offers == 1; },
+                "an unreadable state offers to recreate the account");
+        waitFor([&] { return !lifecycleOf(window, id)->endpointOperationsBusy(); },
+                "the account is loaded");
+        require(lifecycleOf(window, id)->accountLoadError().isEmpty() == recreate,
+                "the account opens once recreated, and stays unreadable without");
+        require(failures.labels_lost == (recreate && labels_lost) && !failures.psbts_lost &&
+                    failures.messages.isEmpty(),
+                "the window tells what is left out only");
+        closeAccount(module, id);
+    }
+    replaceAccountFile(plugin_id, id, file, R"({"version":99,"rows":{}})");
+    LoadFailures failures(true);
+    openAccount(module, window, id);
+    waitFor([&failures] { return !failures.messages.isEmpty(); }, "a newer state is told");
+    require(failures.messages.contains(TR("account-too-new-message")) && failures.offers == 0,
+            "an account saved by a newer version is not recreated");
+    closeAccount(module, id);
+}
+
 void builtinBackups() {
     for (const auto &[name, descriptor, plugin] :
          {std::tuple{SP_ACCOUNT, SP_DESCRIPTOR, "sp"},
@@ -1279,6 +1410,10 @@ void builtinBackups() {
                 spBackup, {.mnemonic = SP_MNEMONIC});
     restoreFlow(multikeyModule, window, QStringLiteral("musig"), QStringLiteral("sp"),
                 MULTIKEY_ACCOUNT, multikeyBackup, {.xpub = MULTIKEY_XPUB});
+    unreadableStateRecreated(spModule, window, QStringLiteral("sp"), SP_ACCOUNT,
+                             QStringLiteral("sp/coins.json"), false);
+    unreadableStateRecreated(multikeyModule, window, QStringLiteral("musig"), MULTIKEY_ACCOUNT,
+                             QStringLiteral("wallet/labels.json"), true);
     controller->start(nullptr);
 }
 

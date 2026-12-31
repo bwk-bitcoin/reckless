@@ -80,6 +80,8 @@ signals:
     void shutdownFinished(QString error);
     void shutdownDrained(QString error);
     void accountLoadFinished();
+    // recreate_account() answered, from its worker.
+    void accountRecreated(AccountRecreation result);
     void scanProgress(uint32_t height, uint32_t tip);
     // `endpoint` started or stopped.
     void endpointStateChanged(Endpoint endpoint);
@@ -95,6 +97,9 @@ signals:
 
 public slots:
     void onShutdownDrained(const QString &error);
+    // Recreates the account on a worker, answered by accountRecreated().
+    void onRecreateRequested();
+    void onAccountRecreated(const AccountRecreation &result);
     void onEndpointTipFetched(uint64_t req_id, uint64_t generation, Endpoint endpoint,
                               const ElectrumTipResult &result);
     void onEndpointInfoFetched(uint64_t req_id, uint64_t generation, Endpoint endpoint,
@@ -158,7 +163,14 @@ protected:
     void warnSpendRefuted(const rust::String &outpoint);
     [[nodiscard]] auto savedEndpointUrl(Endpoint endpoint) const -> QString;
     [[nodiscard]] auto savedEndpointVerify() const -> bool;
+    // Opens the account `name` on a worker, over one that did not open.
+    virtual void loadAccount(const QString &name) = 0;
+    // Tells why the account did not open, `failure`, and offers to recreate a corrupted one.
+    // Returns once the window is closed: the account may be gone by then.
+    void warnLoadFailure(AccountLoadFailure failure);
     auto installLoadedConfig() -> QString;
+    // Why the config was not loaded.
+    [[nodiscard]] auto configFailure() const -> AccountLoadFailure;
     void finishAccountLoad(const QString &error);
     [[nodiscard]] auto accountConfig() const -> const Config &;
     void setAccountDescriptor(const rust::String &descriptor);
@@ -168,8 +180,10 @@ protected:
     auto accountLoadWorker(const QString &name,
                            std::shared_ptr<std::optional<rust::Box<T>>> account, Open open)
         -> QThread * {
+        m_account_name = name;
         m_account_loading = true;
         m_account_load_error.clear();
+        m_endpoint_failures.clear();
         m_loading_config = std::make_shared<std::optional<rust::Box<Config>>>();
         return QThread::create([config = m_loading_config, account = std::move(account), open,
                                 name = name.toStdString()] {
@@ -218,6 +232,7 @@ private:
         BackendErrorKind kind = BackendErrorKind::None;
     };
 
+    QString m_account_name;
     QHash<Endpoint, EndpointFailure> m_endpoint_failures;
     // Endpoints to disconnect for false data, with what they gave.
     QHash<Endpoint, QString> m_refuted;

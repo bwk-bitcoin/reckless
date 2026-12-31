@@ -367,6 +367,7 @@ protected:
     void probeChosenElectrum();
     void changeEndpoint(uint64_t req_id, Endpoint endpoint, bool connected, bool retry = false);
     void startEndpointChange();
+    void loadAccount(const QString &name) override;
     void connectElectrum(bool retry) override;
     void electrumProbeFailed(bool retry, const EndpointResult &result) override;
 

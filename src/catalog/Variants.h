@@ -126,6 +126,8 @@ auto btnSaveBackup() -> Button *;
 auto btnChooseFile() -> Button *;
 auto btnReadBackup() -> Button *;
 auto btnRestoreAccount() -> Button *;
+// The window of an account whose saved state is unreadable.
+auto btnRecreateAccount() -> Button *;
 auto btnRegisterDescriptor() -> Button *;
 auto btnScanAddress() -> Button *;
 auto btnRemoveRoute() -> Button *;

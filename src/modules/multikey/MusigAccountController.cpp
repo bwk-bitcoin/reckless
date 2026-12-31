@@ -86,8 +86,12 @@ void MusigAccountController::init(const QString &account) {
             &MusigAccountController::onNotificationReceived, qontrol::UNIQUE);
     connect(this, &MusigAccountController::coinsPolled, this,
             &MusigAccountController::onCoinsPolled, qontrol::UNIQUE);
+    loadAccount(account);
+}
+
+void MusigAccountController::loadAccount(const QString &name) {
     m_loading_account = std::make_shared<std::optional<rust::Box<MusigAccount>>>();
-    auto *worker = accountLoadWorker(account, m_loading_account, ::new_musig_account_offline);
+    auto *worker = accountLoadWorker(name, m_loading_account, ::new_musig_account_offline);
     connect(worker, &QThread::finished, this, &MusigAccountController::onAccountLoaded,
             qontrol::UNIQUE);
     startWorker(worker);
@@ -102,9 +106,11 @@ void MusigAccountController::onAccountLoaded() {
     }
     m_account = std::move(*m_loading_account);
     m_loading_account = nullptr;
+    auto failure = configFailure();
     if (m_account.has_value() && !m_account.value()->is_ok()) {
-        auto failure = m_account.value()->get_error();
-        error = QString::fromUtf8(failure.data(), failure.size());
+        failure = m_account.value()->load_failure();
+        auto message = m_account.value()->get_error();
+        error = QString::fromUtf8(message.data(), message.size());
     }
     if (endpointsStopping()) {
         finishAccountLoad(error);
@@ -126,6 +132,10 @@ void MusigAccountController::onAccountLoaded() {
                               BackendErrorKind::Other);
     } else {
         probeChosenElectrum();
+    }
+    // Last: the controller may be gone once the window closes.
+    if (m_widget != nullptr && failure != AccountLoadFailure::None) {
+        warnLoadFailure(failure);
     }
 }
 
