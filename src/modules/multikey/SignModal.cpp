@@ -81,6 +81,13 @@ auto anyAt(const MusigRoundStatus &own, const QList<MusigExternalWallet> &extern
     return at(own) || std::ranges::any_of(external, at, &MusigExternalWallet::round);
 }
 
+auto waitsForPreimage(const QList<MusigExternalWallet> &external) -> bool {
+    auto waits = [](const MusigExternalWallet &wallet) {
+        return !std::ranges::all_of(wallet.preimages, &MusigPreimage::known);
+    };
+    return std::ranges::any_of(external, waits);
+}
+
 } // namespace
 
 ConfirmSigningReset::ConfirmSigningReset() {
@@ -338,6 +345,8 @@ void SignModal::render(const MusigRoundStatus &status) {
         reason = TR("musig-sign-reason").arg(progress.left);
     } else if (elsewhere && partial) {
         reason = TR("musig-sign-reason-elsewhere");
+    } else if (partial && waitsForPreimage(external)) {
+        reason = TR("sign-preimage-left");
     }
     m_actions->setReason(reason);
     auto busy = m_controller->signingKeys();

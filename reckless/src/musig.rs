@@ -1526,7 +1526,7 @@ impl MusigAccount {
                 }
             }
             if reset.is_ok {
-                Ok(reset.psbt_v2_hex)
+                signing_wallets::merge_preimages(&reset.psbt_v2_hex, current)
             } else {
                 Err(reset.error)
             }
@@ -1992,6 +1992,10 @@ impl MusigAccount {
         if let Some(failed) = rounds.iter().find(|status| !status.is_ok) {
             active.error = failed.error.clone();
             active.is_ok = false;
+            return;
+        }
+        // The signatures may all be in: the transaction stays open for the preimage.
+        if signing_wallets::waits_for_preimage(&active.external_wallets) {
             return;
         }
         let at = |round: MusigRound| rounds.iter().any(|status| status.round == round);
@@ -4442,6 +4446,70 @@ mod tests {
                 "the saved PSBT counts the signatures of both wallets"
             );
         }
+    }
+
+    #[test]
+    fn a_signed_transaction_waits_for_the_preimage_of_a_path() {
+        use bitcoin::hashes::{sha256, Hash};
+        let own = format!("tr({})", chain_key(CHAIN_SEED, 0));
+        let preimage = vec![9; 32];
+        let hash = sha256::Hash::hash(&preimage);
+        let descriptor = format!("wsh(and_v(v:pk({}),sha256({hash})))", chain_key(93, 0));
+        let (_directory, account, coin) = policy_account(&own, CHAIN_TIP);
+        let external = external_coin(&descriptor, 0);
+        let outpoint = external.outpoint.clone();
+        assert_eq!(
+            external.variant.required_preimages,
+            [format!("sha256:{hash}")],
+            "the path tells the preimage it needs"
+        );
+        adopt_joint(&account, coin, external);
+        let request = account.active_attempt().request_psbt_v2_hex;
+        sign_request(&account, &hot_signer(CHAIN_SEED), &request, &own);
+        let request = account.active_attempt().external_wallets[0]
+            .psbt_v2_hex
+            .clone();
+        let signed = sign_request(&account, &hot_signer(93), &request, &descriptor);
+        assert!(
+            signed.tx_hex.is_empty() && !signed.external_wallets[0].preimages[0].known,
+            "signed, the transaction waits for the preimage"
+        );
+        assert_eq!(
+            signed.external_wallets[0].signers_done,
+            [fingerprint_of_seed(93)],
+            "the key has nothing left to sign"
+        );
+
+        let with_preimage = |preimage: &[u8]| {
+            let bytes = hex::decode(&signed.psbt_v2_hex).expect("hex");
+            let mut psbt = PsbtV2::deserialize(&bytes).expect("PSBT");
+            let input = psbt
+                .inputs
+                .iter_mut()
+                .find(|input| input.previous_output.to_string() == outpoint)
+                .expect("the other account's coin");
+            input
+                .psbt
+                .sha256_preimages
+                .insert(sha256::Hash::hash(preimage), preimage.to_vec());
+            hex::encode(psbt.serialize().expect("PSBT with a preimage"))
+        };
+        let other = account.accept_signed_progress(&with_preimage(&[8; 32]));
+        assert!(
+            other.is_ok && other.psbt_v2_hex == signed.psbt_v2_hex,
+            "the preimage of a hash the script does not check is left out: {}",
+            other.error
+        );
+        let merged = account.merge_psbt(&hex::decode(with_preimage(&preimage)).expect("hex"));
+        assert!(merged.is_ok, "the preimage is merged: {}", merged.error);
+        let tx: Transaction =
+            deserialize_hex(&account.active_attempt().tx_hex).expect("finalized transaction");
+        assert!(
+            tx.input
+                .iter()
+                .any(|input| input.witness.iter().any(|item| item == preimage)),
+            "the preimage is in the witness"
+        );
     }
 
     fn external_signers(external: &RustExternalInput) -> Vec<String> {

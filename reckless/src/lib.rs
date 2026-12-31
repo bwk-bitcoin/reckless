@@ -983,6 +983,17 @@ mod ffi {
         pub save_error: String,
     }
 
+    /// A hash preimage the spend path of an input needs.
+    #[derive(Debug, Clone, Default)]
+    pub struct MusigPreimage {
+        /// The input that needs it.
+        pub outpoint: String,
+        /// As `RustSpendVariant::required_preimages` spells it.
+        pub requirement: String,
+        /// The PSBT holds it.
+        pub known: bool,
+    }
+
     /// Coins of a wallet not the account's own that a signing attempt spends, signed apart
     /// from the others.
     #[derive(Debug, Clone)]
@@ -999,6 +1010,8 @@ mod ffi {
         /// The transaction as its signers are asked to sign it.
         pub psbt_v2_hex: String,
         pub round: MusigRoundStatus,
+        /// The hash preimages its spend paths need. No key gives them: they come merged in.
+        pub preimages: Vec<MusigPreimage>,
         /// How devices know the wallet, for Keys to record.
         pub registrations: Vec<RustWalletRegistration>,
     }
@@ -1164,6 +1177,8 @@ mod ffi {
         pub requests: Vec<SpSignRequest>,
         /// Some input waits for the signature of a key nothing here knows.
         pub elsewhere: bool,
+        /// Some input waits for a hash preimage.
+        pub preimages: bool,
         /// The transaction spends coins of other wallets.
         pub several: bool,
         /// How devices know the other wallets.

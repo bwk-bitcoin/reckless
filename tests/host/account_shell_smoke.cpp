@@ -1196,6 +1196,25 @@ void externalCoinPicked(IModule *owner) {
         external.clear();
     }
 
+    account.held = {lentCoin(onePath, {SpendAvailability::Available})};
+    account.held.first().variants.first().requiredPreimages = {QStringLiteral("sha256:") +
+                                                               QString(64, QLatin1Char('1'))};
+    account.push();
+    {
+        account::view::ExternalCoinPicker picker(fakes.services(), owner, {});
+        QObject::connect(&picker, &account::view::ExternalCoinPicker::picked, &external,
+                         &account::view::ExternalCoins::onPicked, qontrol::UNIQUE);
+        emit pickerRows(picker).first()->clicked();
+        auto coins = pickerRows(picker);
+        require(coins.size() == 1 && coins.first()->isEnabled(),
+                "a path that needs a hash preimage can be picked");
+        emit coins.first()->clicked();
+        require(external.inputs().size() == 1 &&
+                    external.inputs().first().variant.requiredPreimages.size() == 1,
+                "the coin is spent with the preimage its path needs told");
+        external.clear();
+    }
+
     fakes.blockchain.model.coins = {{.outpoint = onePath}};
     account::view::ExternalCoinPicker own(fakes.services(), owner, {});
     require(pickerRows(own).isEmpty(), "the account that sends is not offered");

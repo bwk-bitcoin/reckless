@@ -399,6 +399,7 @@ external-coin-pick-coin
 external-coin-pick-path
 => "Choose how to spend it."
 => "Wählen Sie, wie er ausgegeben wird.";;
+external-coin-preimage => "Needs a hash preimage" => "Benötigt ein Hash-Urbild"
 external-coins => "Coins of other accounts" => "Coins anderer Konten"
 fee-default => "Default" => "Standard"
 fee-fast => "Fast" => "Schnell"
@@ -2109,6 +2110,9 @@ settings-theme-dark => "Dark" => "Dunkel"
 settings-theme-light => "Light" => "Hell"
 settings-theme-provided-by => "Provided by %1." => "Bereitgestellt von %1."
 settings-title => "Settings" => "Einstellungen"
+sign-preimage-left
+=> "Signed, but a hash preimage is still missing: a plugin can add it, or export the PSBT, then import it once it holds the preimage."
+=> "Signiert, aber ein Hash-Urbild fehlt noch: Ein Plugin kann es hinzufügen, oder exportieren Sie die PSBT und importieren Sie sie, sobald sie das Urbild enthält.";;
 sp-account-restore
 => "Restore Silent Payment Wallet"
 => "Silent-Payment-Wallet wiederherstellen";;

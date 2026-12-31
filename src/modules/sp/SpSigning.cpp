@@ -157,7 +157,11 @@ void SpSigning::showSignerStep() {
     }
     m_several = state.several;
     if (state.requests.empty() && !state.elsewhere) {
-        finalizeSigned();
+        if (state.preimages) {
+            pauseSigning(TR("sign-preimage-left"));
+        } else {
+            finalizeSigned();
+        }
         return;
     }
 
@@ -187,7 +191,7 @@ void SpSigning::showSignerStep() {
         }
     }
     if (next == nullptr) {
-        pauseSigning();
+        pauseSigning(TR("send-signatures-left"));
         return;
     }
     requestSignature(keys, *next);
@@ -222,11 +226,11 @@ void SpSigning::finalizeSigned() {
     m_controller->startWorker(thread);
 }
 
-void SpSigning::pauseSigning() {
+void SpSigning::pauseSigning(const QString &status) {
     disconnectSigner();
     m_sign_req_id = 0;
     m_paused = true;
-    m_status_label->setText(TR("send-signatures-left"));
+    m_status_label->setText(status);
     m_status_label->setVisible(true);
     updateButtons();
 }
@@ -248,7 +252,7 @@ auto SpSigning::mergeAnswer(const QByteArray &answer) -> QString {
 
 void SpSigning::failSigning(const QString &error) {
     if (m_several) {
-        pauseSigning();
+        pauseSigning(TR("send-signatures-left"));
     } else {
         dropTransaction();
     }
@@ -529,7 +533,7 @@ void SpSigning::onSignerCancelled(ReqId req_id) {
     }
     if (m_several) {
         m_skipped_keys.append(m_asked_key);
-        pauseSigning();
+        pauseSigning(TR("send-signatures-left"));
         return;
     }
     dropTransaction();

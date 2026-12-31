@@ -1631,10 +1631,10 @@ titles, endpoints and their presentation), and the amount and fee rules from
 - Send also spends coins of other accounts (`account::view::ExternalCoins`). Its picker lists
   what `Host::instances()` gives the account's module: the accounts holding an unspent coin
   on the same network, the coins, then the spend path when a coin has several. A path still
-  timelocked (unless Settings allows it), or one needing a preimage, cannot be picked. The coin goes in
-  `externalInputs` with its account's `registrations()`, whatever the selection mode: the
-  account's own coins complete the amount. A coin its account pushes as spent leaves the
-  transaction, with a message.
+  timelocked cannot be picked, unless Settings allows it. One that needs a hash preimage can:
+  the transaction then waits for it once signed. The coin goes in `externalInputs` with its
+  account's `registrations()`, whatever the selection mode: the account's own coins complete
+  the amount. A coin its account pushes as spent leaves the transaction, with a message.
 - Settings ends with Backup, which opens `account::view::BackupAccount` over
   `IAccountBackend` (see Backup and restore).
 - History, Coins and the transaction details keep their rows while a label is being edited
@@ -2084,8 +2084,12 @@ does in Reckless.
   signatures. The other inputs may be of other wallets: each must carry the output it spends,
   and the transaction is complete once their owners' signatures are merged too. A PSBT whose
   transaction is already saved is merged into it.
-- `updatePsbt()` merges the signatures and MuSig2 data of a PSBT into the saved PSBT of the
-  same transaction and changes nothing else of it. An input finalized elsewhere is not taken:
+- `updatePsbt()` merges the signatures, the MuSig2 data and the hash preimages of a PSBT into
+  the saved PSBT of the same transaction and changes nothing else of it. A preimage is taken
+  when it matches a hash the script of its input checks: a plugin that knows it reads
+  `requiredPreimages` in the `externalInputs` of `savedPsbts()`, puts it in the input's
+  PSBT field of its hash and hands the PSBT back. A script of the account that checks a hash
+  takes its preimage the same way. An input finalized elsewhere is not taken:
   hand its signatures.
 - `setPsbtTemplate(txid, transaction)` builds a transaction from recipients, inputs and a fee,
   the account picking its coins when no input is named, and saves its PSBT. With an empty
@@ -2095,7 +2099,8 @@ does in Reckless.
   sign. `inputs` are coins of the account, one at least, and `externalInputs` coins of other
   accounts: each names a path its account exports in `Coin::variants`, which the account
   checks against its descriptor. They are spent whatever inputs are picked, and the change
-  goes to the account. A path that needs a hash preimage is refused.
+  goes to the account. A path may need hash preimages, its variant's
+  `requiredPreimages`: the transaction waits for them once signed.
 
 Nothing is emitted when a saved PSBT changes: ask again.
 

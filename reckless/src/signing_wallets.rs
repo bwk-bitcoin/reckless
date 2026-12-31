@@ -1,6 +1,12 @@
 //! The wallets a signing attempt spends, each signed on its own.
 
-use bitcoin::{OutPoint, Psbt};
+use std::collections::BTreeMap;
+
+use bitcoin::{
+    hashes::Hash,
+    psbt::{Input, Psbt},
+    OutPoint,
+};
 use bwk::{
     bwk_descriptor::wallet::WalletDescriptorExt,
     bwk_sign::musig::{aggregate_partial_sigs, musig_status, MusigRound as BwkMusigRound},
@@ -10,14 +16,17 @@ use bwk::{
 use crate::{
     coordination::variant_signers,
     ffi::{
-        MusigCosignerStatus, MusigExternalWallet, MusigRound, MusigRoundStatus, RustExternalInput,
-        RustWalletRegistration, TransactionTemplate,
+        MusigCosignerStatus, MusigExternalWallet, MusigPreimage, MusigRound, MusigRoundStatus,
+        RustExternalInput, RustWalletRegistration, TransactionTemplate,
     },
     keys::{
         bridge::merge_signed_psbt, musig_sessions::descriptor, psbt::ordinary_signature_complete,
     },
     musig::decode_psbt,
 };
+
+/// The size of a hash preimage a Miniscript policy takes.
+const PREIMAGE_SIZE: usize = 32;
 
 /// The wallets other than the account's own that `psbt`, the transaction of `template`,
 /// spends, the coins of one wallet together. Inputs neither the account nor `template` knows,
@@ -49,6 +58,13 @@ pub(crate) fn external_wallets(
             });
         let wallet = &mut wallets[index];
         wallet.outpoints.push(input.outpoint.clone());
+        for requirement in &input.variant.required_preimages {
+            wallet.preimages.push(MusigPreimage {
+                outpoint: input.outpoint.clone(),
+                requirement: requirement.clone(),
+                known: false,
+            });
+        }
         for signer in variant_signers(&input.variant)? {
             let signer = signer.to_string();
             if !wallet.signers.contains(&signer) {
@@ -89,6 +105,7 @@ fn unknown_wallet() -> MusigExternalWallet {
         signers_done: Vec::new(),
         psbt_v2_hex: String::new(),
         round: round_status(Ok(None)),
+        preimages: Vec::new(),
         registrations: Vec::new(),
     }
 }
@@ -152,8 +169,8 @@ fn request(psbt: &PsbtV2, signed: impl Fn(&OutPoint) -> bool) -> Result<String, 
         .map_err(|e| format!("Cannot serialize PSBT: {e:?}"))
 }
 
-/// `psbt_v2_hex` with the signatures of `answer`, checked one wallet at a time: each has its
-/// own MuSig2 round.
+/// `psbt_v2_hex` with the signatures and the hash preimages of `answer`, the signatures checked
+/// one wallet at a time: each has its own MuSig2 round.
 pub(crate) fn merge_answer(
     psbt_v2_hex: &str,
     wallets: &[MusigExternalWallet],
@@ -166,7 +183,7 @@ pub(crate) fn merge_answer(
             return Err(signed.error);
         }
         if wallets.is_empty() {
-            return Ok(signed.psbt_v2_hex);
+            return merge_preimages(&signed.psbt_v2_hex, answer);
         }
         let all = merge_signed_psbt(&merged, &signed.psbt_v2_hex);
         if !all.is_ok {
@@ -174,7 +191,113 @@ pub(crate) fn merge_answer(
         }
         merged = all.psbt_v2_hex;
     }
-    Ok(merged)
+    merge_preimages(&merged, answer)
+}
+
+/// `psbt_v2_hex` with the hash preimages `answer`, a PSBT of the same transaction, holds for
+/// the scripts it spends.
+pub(crate) fn merge_preimages(psbt_v2_hex: &str, answer: &str) -> Result<String, String> {
+    let bytes = |text: &str| hex::decode(text).map_err(|e| format!("Invalid PSBT hex: {e}"));
+    let parse =
+        |bytes: &[u8]| crate::keys::psbt::parse_v2(bytes).map_err(|e| format!("Invalid PSBT: {e}"));
+    let answer = bytes(answer)?;
+    let given: Vec<Input> = match Psbt::deserialize(&answer) {
+        Ok(psbt) => psbt.inputs,
+        Err(_) => parse(&answer)?
+            .inputs
+            .into_iter()
+            .map(|input| input.psbt)
+            .collect(),
+    };
+    let mut psbt = parse(&bytes(psbt_v2_hex)?)?;
+    let mut added = false;
+    for (input, given) in psbt.inputs.iter_mut().zip(&given) {
+        added |= take_preimages(&mut input.psbt, given);
+    }
+    if !added {
+        return Ok(psbt_v2_hex.to_string());
+    }
+    psbt.serialize()
+        .map(hex::encode)
+        .map_err(|e| format!("Cannot serialize PSBT: {e:?}"))
+}
+
+/// Whether `input` gained a preimage of `given`.
+fn take_preimages(input: &mut Input, given: &Input) -> bool {
+    let scripts: Vec<Vec<u8>> = input
+        .witness_script
+        .iter()
+        .chain(input.tap_scripts.values().map(|(script, _)| script))
+        .map(|script| script.to_bytes())
+        .collect();
+    let mut added = take(
+        &mut input.sha256_preimages,
+        &given.sha256_preimages,
+        &scripts,
+    );
+    added |= take(
+        &mut input.hash256_preimages,
+        &given.hash256_preimages,
+        &scripts,
+    );
+    added |= take(
+        &mut input.hash160_preimages,
+        &given.hash160_preimages,
+        &scripts,
+    );
+    added |= take(
+        &mut input.ripemd160_preimages,
+        &given.ripemd160_preimages,
+        &scripts,
+    );
+    added
+}
+
+/// Adds to `into` those of `given` that match their hash, one `scripts` checks.
+fn take<H: Hash + Ord>(
+    into: &mut BTreeMap<H, Vec<u8>>,
+    given: &BTreeMap<H, Vec<u8>>,
+    scripts: &[Vec<u8>],
+) -> bool {
+    let mut added = false;
+    for (hash, preimage) in given {
+        let digest = &hash[..];
+        let checked = scripts
+            .iter()
+            .any(|script| script.windows(digest.len()).any(|bytes| bytes == digest));
+        if checked
+            && preimage.len() == PREIMAGE_SIZE
+            && <H as Hash>::hash(preimage) == *hash
+            && !into.contains_key::<H>(hash)
+        {
+            into.insert(*hash, preimage.clone());
+            added = true;
+        }
+    }
+    added
+}
+
+/// The hashes `input` holds a preimage of, as `RustSpendVariant::required_preimages` spells
+/// them.
+fn preimages_in(input: &Input) -> Vec<String> {
+    fn of<H: Hash + Ord>(kind: &str, preimages: &BTreeMap<H, Vec<u8>>) -> Vec<String> {
+        preimages
+            .keys()
+            .map(|hash| format!("{kind}:{}", hex::encode(&hash[..])))
+            .collect()
+    }
+    let mut held = of("sha256", &input.sha256_preimages);
+    held.append(&mut of("hash256", &input.hash256_preimages));
+    held.append(&mut of("hash160", &input.hash160_preimages));
+    held.append(&mut of("ripemd160", &input.ripemd160_preimages));
+    held
+}
+
+/// Whether an input of `wallets` waits for a hash preimage, as `update` last read it.
+pub(crate) fn waits_for_preimage(wallets: &[MusigExternalWallet]) -> bool {
+    wallets
+        .iter()
+        .any(|wallet| wallet.preimages.iter().any(|preimage| !preimage.known))
 }
 
 /// Writes what the signers of each of `wallets` are asked to sign of `psbt_v2_hex`, and where
@@ -188,9 +311,27 @@ pub(crate) fn update(
     for (wallet, request) in wallets.iter_mut().zip(requests) {
         wallet.round = external_round(wallet, &request);
         wallet.signers_done = signed_by(&wallet.signers, &request, &wallet.round)?;
+        if !wallet.preimages.is_empty() {
+            read_preimages(wallet, &request)?;
+        }
         wallet.psbt_v2_hex = request;
     }
     Ok(own)
+}
+
+/// Tells which of the preimages `wallet` needs `psbt_v2_hex` holds.
+fn read_preimages(wallet: &mut MusigExternalWallet, psbt_v2_hex: &str) -> Result<(), String> {
+    let psbt = decode_psbt(psbt_v2_hex)?;
+    for (txin, input) in psbt.unsigned_tx.input.iter().zip(&psbt.inputs) {
+        let outpoint = txin.previous_output.to_string();
+        let held = preimages_in(input);
+        for preimage in &mut wallet.preimages {
+            if preimage.outpoint == outpoint {
+                preimage.known = held.contains(&preimage.requirement);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn external_round(wallet: &MusigExternalWallet, psbt_v2_hex: &str) -> MusigRoundStatus {

@@ -41,6 +41,14 @@ auto isLocked(const plugin::SpendVariant &path) -> bool {
     return path.availability == plugin::SpendAvailability::Immature;
 }
 
+// What `path` still waits for, empty for nothing.
+auto pathNote(const plugin::SpendVariant &path) -> QString {
+    if (isLocked(path)) {
+        return TR("external-coin-locked");
+    }
+    return path.requiredPreimages.isEmpty() ? QString() : TR("external-coin-preimage");
+}
+
 } // namespace
 
 // ===== ExternalCoinPicker =====
@@ -168,18 +176,19 @@ auto ExternalCoinPicker::coinRows() -> QList<QWidget *> {
             row->setTitle(toBitcoin(coin.value));
             row->setSub(coin.label.isEmpty() ? shortenOutpoint(coin.outpoint) : coin.label);
             row->setProperty(K_OUTPOINT, coin.outpoint);
-            bool pickable = false;
-            bool open = false;
+            // The path closest to a spend tells what the coin waits for.
+            const plugin::SpendVariant *best = nullptr;
             for (const auto &path : coin.variants) {
-                pickable = pickable || usable(path);
-                open = open || (usable(path) && !isLocked(path));
+                if (usable(path) && (best == nullptr || pathNote(path).isEmpty())) {
+                    best = &path;
+                }
             }
-            row->setClickable(pickable);
-            row->setEnabled(pickable);
+            row->setClickable(best != nullptr);
+            row->setEnabled(best != nullptr);
             if (coin.variants.isEmpty()) {
                 row->setNote(TR("external-coin-no-path"));
-            } else if (!open) {
-                row->setNote(TR("external-coin-locked"));
+            } else {
+                row->setNote(best == nullptr ? TR("external-coin-locked") : pathNote(*best));
             }
             connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onCoinClicked,
                     qontrol::UNIQUE);
@@ -202,9 +211,7 @@ auto ExternalCoinPicker::pathRows() -> QList<QWidget *> {
         row->setProperty(K_INDEX, i);
         row->setClickable(usable(path));
         row->setEnabled(usable(path));
-        if (!usable(path) || isLocked(path)) {
-            row->setNote(TR("external-coin-locked"));
-        }
+        row->setNote(pathNote(path));
         connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onPathClicked,
                 qontrol::UNIQUE);
         rows.append(row);
@@ -255,7 +262,7 @@ auto ExternalCoinPicker::source() -> Source * {
 
 // An unknown chain blocks nothing: the network has the last word.
 auto ExternalCoinPicker::usable(const plugin::SpendVariant &path) const -> bool {
-    return path.requiredPreimages.isEmpty() && (m_allow_locked || !isLocked(path)) &&
+    return (m_allow_locked || !isLocked(path)) &&
            path.availability != plugin::SpendAvailability::Spent;
 }
 

@@ -2152,6 +2152,10 @@ btn-add-external-coin
 => "Add external coin";;
 external-coins
 => "Coins of other accounts";;
+external-coin-preimage
+=> "Needs a hash preimage";;
+sign-preimage-left
+=> "Signed, but a hash preimage is still missing: a plugin can add it, or export the PSBT, then import it once it holds the preimage.";;
 external-coin-pick-account
 => "Choose the account the coin is from.";;
 external-coin-pick-coin

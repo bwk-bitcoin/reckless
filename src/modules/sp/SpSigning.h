@@ -77,7 +77,8 @@ protected:
     void finalizeSigned();
     // Keeps the shares and signatures got so far, when other wallets sign too: Sign goes on
     // with the keys left, Export and Import have the others sign elsewhere.
-    void pauseSigning();
+    // `status` says what is missing.
+    void pauseSigning(const QString &status);
     // Adds the signatures of `answer` to the PSBT being signed. Its error, empty when done.
     auto mergeAnswer(const QByteArray &answer) -> QString;
     void failSigning(const QString &error);

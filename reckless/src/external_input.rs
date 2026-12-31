@@ -187,9 +187,6 @@ fn missing(outpoint: &OutPoint) -> String {
 fn external_coin(input: &RustExternalInput) -> Result<ExternalCoin, String> {
     let variant = &input.variant;
     let envelope = construction_envelope(variant).map_err(|(_, error)| error)?;
-    if !variant.required_preimages.is_empty() {
-        return Err("its spend path needs a hash preimage".into());
-    }
     let exported = &envelope.inputs[0];
     let outpoint = parse_outpoint(&input.outpoint).map_err(|e| e.to_string())?;
     if exported.previous_output != outpoint {

@@ -16,7 +16,9 @@ use crate::{
         psbt::{missing_shares, parse_v2, sp_outputs_pending},
     },
     psbt_transfer::decode_psbt_text,
-    signing_wallets::{aggregate, external_wallets, merge_answer, update},
+    signing_wallets::{
+        aggregate, external_wallets, merge_answer, merge_preimages, update, waits_for_preimage,
+    },
 };
 
 /// See the bridge declaration of `Account::signing_state`.
@@ -80,6 +82,7 @@ pub(crate) fn state(
     }
 
     let own_request = update(&psbt_v2_hex, &mut wallets)?;
+    state.preimages = waits_for_preimage(&wallets);
     let v0 = psbt.into_bitcoin_psbt().map_err(|e| e.to_string())?;
     if !signed(&v0, |outpoint| {
         !wallets
@@ -148,7 +151,7 @@ pub(crate) fn merge(
         if !merged.is_ok {
             return Err(merged.error);
         }
-        merged.psbt_v2_hex
+        merge_preimages(&merged.psbt_v2_hex, &answer)?
     } else {
         merge_answer(&current, &wallets_of(template, &psbt)?, &answer)?
     };
@@ -205,7 +208,7 @@ mod tests {
 
     use bitcoin::{
         bip32::{ChildNumber, DerivationPath, Fingerprint},
-        hashes::Hash,
+        hashes::{sha256, Hash},
         key::TweakedPublicKey,
         secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey},
         Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxOut, Txid,
@@ -566,6 +569,61 @@ mod tests {
             tx.input[1].witness.len(),
             1,
             "the MuSig2 coin is spent with one aggregated signature"
+        );
+    }
+
+    #[test]
+    fn a_signed_transaction_waits_for_the_preimage_of_a_path() {
+        let own = Holder::new(FIRST);
+        let mut other = Holder::new(SECOND);
+        let preimage = vec![9; 32];
+        let hash = sha256::Hash::hash(&preimage);
+        let text = format!(
+            "wsh(and_v(v:pk({}/<0;1>/*),sha256({hash})))",
+            other.account_key
+        );
+        other.knows(&text);
+        let (template, unsigned) = joint(&own.sp_coin(0), &wallet_coin(&text, 1), plain_output());
+        let (signed, asked) = sign_all(&template, unsigned, &own, |key, request| {
+            let holder = if key == own.fingerprint() {
+                &own
+            } else {
+                &other
+            };
+            sign_hot(
+                &holder.record,
+                Network::Regtest,
+                password(),
+                &hex::decode(&request.psbt_v2_hex).expect("request"),
+                &BTreeMap::new(),
+            )
+            .expect("hot signature")
+        });
+        assert_eq!(
+            asked,
+            [own.fingerprint(), other.fingerprint()],
+            "each key signs once"
+        );
+        let descriptor = own.sp_descriptor.to_string();
+        let left = state(&template, &signed, &descriptor).expect("signing state");
+        assert!(left.preimages, "signed, the preimage is missing");
+
+        let mut answer = PsbtV2::deserialize(&signed).expect("PSBT");
+        answer.inputs[1]
+            .psbt
+            .sha256_preimages
+            .insert(hash, preimage.clone());
+        let answer = answer.serialize().expect("PSBT with the preimage");
+        let psbt = merge(&template, &signed, &answer).expect("the preimage is merged");
+        let left = state(&template, &psbt, &descriptor).expect("signing state");
+        assert!(
+            !left.preimages && left.requests.is_empty(),
+            "nothing is missing"
+        );
+        let tx = finalized(&template, &psbt);
+        assert!(
+            tx.input[1].witness.iter().any(|item| item == preimage),
+            "the preimage is in the witness"
         );
     }
 
