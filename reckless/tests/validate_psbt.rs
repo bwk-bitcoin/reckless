@@ -3,7 +3,6 @@
 
 mod common;
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use bitcoin::{consensus::encode::deserialize, Transaction};
 use blindbitd::BlindbitD;
 use bwk_sp::bwk_tx::bwk_psbt::PsbtV2;
@@ -48,6 +47,17 @@ fn funded() -> Funded {
         account,
         node,
         bbd,
+    }
+}
+
+/// A transaction of no other wallet's coins.
+fn spent_by_the_account() -> TransactionTemplate {
+    TransactionTemplate {
+        outputs: Vec::new(),
+        fee_rate: 1.0,
+        fee: 0,
+        input_outpoints: Vec::new(),
+        external_inputs: Vec::new(),
     }
 }
 
@@ -160,7 +170,9 @@ fn test_prepared_psbt_signs_with_the_hot_key_and_finalizes() {
     );
 
     let signed = hex::decode(&signed.psbt_v2_hex).expect("signed PSBT hex");
-    let finalized = funded.account.finalize_psbt(STANDARD.encode(signed));
+    let finalized = funded
+        .account
+        .finalize_psbt(&spent_by_the_account(), &signed);
     assert!(
         finalized.is_ok,
         "the account finalizes the signed PSBT: {}",

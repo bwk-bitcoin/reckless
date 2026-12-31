@@ -127,6 +127,9 @@ send-placeholder-label => "Label"
 send-prepare-failed => "Prepare Failed"
 send-proceed-anyway => "Proceed anyway?"
 send-recipients => "Payments"
+send-signatures-left
+=> "Signatures are still missing: Sign goes on with the keys here. For the others, export the PSBT, then import it once signed.";;
+send-no-new-signature => "This PSBT brings no new signature."
 send-signing-failed => "Signing failed."
 send-summary-change => "Change"
 send-summary-fee => "Network fee"

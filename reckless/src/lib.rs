@@ -34,6 +34,7 @@ mod removal_process_tests;
 pub mod saved_psbt;
 mod services;
 mod signing_wallets;
+mod sp_signing;
 mod spend_paths;
 pub mod spending;
 pub mod state_crypt;
@@ -1138,6 +1139,41 @@ mod ffi {
         pub psbt: Vec<u8>,
         /// Its recipients, absolute fee and inputs.
         pub tx_template: TransactionTemplate,
+    }
+
+    /// What a key is asked to sign of a silent payment account's transaction.
+    #[derive(Debug, Clone, Default)]
+    pub struct SpSignRequest {
+        /// Empty for the account's own key, the keys module finding it.
+        pub fingerprint: String,
+        /// The account whose coins it signs for, empty for this one.
+        pub account: String,
+        /// Of the wallet it signs for, empty for the silent payment coins of another account.
+        pub descriptor: String,
+        pub psbt_v2_hex: String,
+    }
+
+    /// What is left to sign of a silent payment account's transaction.
+    #[derive(Debug, Clone, Default)]
+    pub struct SpSigningState {
+        pub is_ok: bool,
+        pub error: String,
+        /// In the order the keys sign; empty once every known key did.
+        pub requests: Vec<SpSignRequest>,
+        /// Some input waits for the signature of a key nothing here knows.
+        pub elsewhere: bool,
+        /// The transaction spends coins of other wallets.
+        pub several: bool,
+        /// How devices know the other wallets.
+        pub registrations: Vec<RustWalletRegistration>,
+    }
+
+    /// A PSBTv2 with the signatures of another one.
+    #[derive(Debug, Clone, Default)]
+    pub struct SpMerge {
+        pub is_ok: bool,
+        pub error: String,
+        pub psbt: Vec<u8>,
     }
 
     /// An imported PSBT saved, or merged into the saved PSBT of the same transaction.
@@ -2887,8 +2923,27 @@ mod ffi {
             tx_template: TransactionTemplate,
         ) -> TransactionSimulation;
 
-        /// Finalize a signed PSBT and return transaction hex.
-        fn finalize_psbt(self: &Account, signed_psbt_base64: String) -> TxResult;
+        /// What is left to sign of `psbt`, a PSBTv2 of `tx_template`: while silent payment
+        /// outputs wait for their script, each key gives its shares first.
+        fn signing_state(
+            self: &Account,
+            tx_template: &TransactionTemplate,
+            psbt: &[u8],
+        ) -> SpSigningState;
+        /// `psbt`, a PSBTv2 of `tx_template`, with the shares and signatures the PSBT
+        /// `answer` (base64, or binary) adds.
+        fn merge_signed(
+            self: &Account,
+            tx_template: &TransactionTemplate,
+            psbt: &[u8],
+            answer: &[u8],
+        ) -> SpMerge;
+        /// Finalize `psbt`, the signed PSBTv2 of `tx_template`, and return transaction hex.
+        fn finalize_psbt(
+            self: &Account,
+            tx_template: &TransactionTemplate,
+            psbt: &[u8],
+        ) -> TxResult;
 
         /// Log all details of a failed broadcast for debugging/reproduction.
         /// Called after a broadcast is not accepted.
@@ -2901,8 +2956,9 @@ mod ffi {
         /// Validates an unsigned PSBTv2, a finalize_transaction answer, via Electrum before
         /// signing: output address reuse and already-spent inputs. Blocking.
         fn validate_unsigned_psbt(self: &Account, psbt: &[u8]) -> PsbtValidation;
-        /// The PSBT `text` (base64, or binary) holds, spending only the account's unspent
-        /// coins, with the transaction it states. Pure: changes no account state.
+        /// The PSBT `text` (base64, or binary) holds, spending at least one of the account's
+        /// unspent coins, with the transaction it states: its `input_outpoints` are the
+        /// account's. Pure: changes no account state.
         fn import_psbt(self: &Account, text: &[u8]) -> PsbtImport;
 
         /// Coins, balance and history for the published account read model.

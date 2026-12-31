@@ -1428,10 +1428,10 @@ musig-sign-lead-single
 => "Click the cosigner to add its signature."
 => "Cliquez sur le cosignataire pour ajouter sa signature.";;
 musig-sign-reason => "%1 cosigners still to go." => "Encore %1 cosignataires."
-musig-sign-reason-on-device => "On the device…" => "Sur l'appareil…"
 musig-sign-reason-elsewhere
 => "Other inputs are signed elsewhere: export the PSBT, then import it once signed."
 => "D'autres entrées se signent ailleurs : exportez la PSBT, puis importez-la une fois signée.";;
+musig-sign-reason-on-device => "On the device…" => "Sur l'appareil…"
 musig-sign-reason-one => "1 cosigner still to go." => "Encore 1 cosignataire."
 musig-sign-reason-signing => "Signing…" => "Signature…"
 musig-sign-session-lost-title
@@ -1854,6 +1854,9 @@ send-invalid-transaction-template
 send-label => "Description:" => "Description :"
 send-max => "MAX" => "MAX"
 send-no-account-loaded => "No account loaded." => "Aucun compte chargé."
+send-no-new-signature
+=> "This PSBT brings no new signature."
+=> "Cette PSBT n'apporte aucune nouvelle signature.";;
 send-placeholder-address => "Address" => "Adresse"
 send-placeholder-amount => "0.002" => "0.002"
 send-placeholder-label => "Label" => "Libellé"
@@ -1868,6 +1871,9 @@ send-sent-message
 => "The transaction was broadcast."
 => "La transaction a été diffusée.";;
 send-sent-title => "Transaction Sent" => "Transaction envoyée"
+send-signatures-left
+=> "Signatures are still missing: Sign goes on with the keys here. For the others, export the PSBT, then import it once signed."
+=> "Il manque encore des signatures : Signer continue avec les clés présentes ici. Pour les autres, exportez la PSBT, puis importez-la une fois signée.";;
 send-signing-failed => "Signing failed." => "Échec de la signature."
 send-summary-change => "Change" => "Monnaie"
 send-summary-fee => "Network fee" => "Frais de réseau"

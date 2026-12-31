@@ -124,9 +124,9 @@ impl From<&ChainSnapshot> for RustChainTip {
 /// Where the funding tx of a descriptor coin sits on the chain an export reads.
 pub(crate) struct Funding {
     /// `None` without a validated chain.
-    context: Option<ChainContext>,
+    pub(crate) context: Option<ChainContext>,
     /// `None` when the funding tx is not in the account history.
-    coinbase: Option<bool>,
+    pub(crate) coinbase: Option<bool>,
 }
 
 impl Funding {

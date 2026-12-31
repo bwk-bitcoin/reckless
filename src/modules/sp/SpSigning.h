@@ -13,6 +13,7 @@
 #include <reckless.h>
 
 class AccountController;
+class IKeys;
 
 namespace account {
 class ImportPsbt;
@@ -69,15 +70,24 @@ protected:
     // Warns about address reuse and asks to go on. false when the user cancelled
     // (the transaction is dropped).
     static auto showReuseWarning(PsbtValidation result) -> bool;
-    // Hands the PSBT to the keys module, once it is reachable.
+    // Has the keys module ask the next key for its shares or signatures, one after the
+    // other, then finalizes. Stops with what is left when only keys Reckless has not remain.
     void showSignerStep();
+    void requestSignature(IKeys *keys, const SpSignRequest &request);
+    void finalizeSigned();
+    // Keeps the shares and signatures got so far, when other wallets sign too: Sign goes on
+    // with the keys left, Export and Import have the others sign elsewhere.
+    void pauseSigning();
+    // Adds the signatures of `answer` to the PSBT being signed. Its error, empty when done.
+    auto mergeAnswer(const QByteArray &answer) -> QString;
+    void failSigning(const QString &error);
     // Stops listening to the keys module once the signing request has its answer.
     void disconnectSigner() const;
     // Sign, Export and Import before signing, the signed pill, Cancel and Broadcast
-    // after. Cancel also lets go of an imported PSBT.
+    // after. Cancel also lets go of an imported PSBT, or of a paused transaction.
     void updateButtons();
-    // The PSBT Sign would sign: the imported one, else the crafted transaction finalized
-    // (its reason, on failure, in m_finalize_error).
+    // The PSBT Sign would sign: the paused one, the imported one, else the crafted transaction
+    // finalized (its reason, on failure, in m_finalize_error).
     auto unsignedPsbt() -> std::optional<QByteArray>;
     // Shows the imported transaction in Send, frozen.
     void restoreImported();
@@ -104,10 +114,16 @@ private:
     QByteArray m_imported_psbt;
     // The transaction Send forms now.
     std::optional<backend::TransactionTemplate> m_tx = std::nullopt;
-    // The transaction being signed or held signed, and its unsigned PSBTv2 until it is
-    // signed.
+    // The transaction being signed or held signed, and its PSBTv2 with the signatures got so
+    // far, until it is finalized.
     std::optional<backend::TransactionTemplate> m_tx_template = std::nullopt;
     QByteArray m_psbt;
+    // Coins of other wallets are spent too.
+    bool m_several = false;
+    bool m_paused = false;
+    // The key asked now, and those that did not sign when asked: asked again last.
+    QString m_asked_key;
+    QStringList m_skipped_keys;
     QString m_signed_tx_hex;
     ReqId m_sign_req_id = 0;
     backend::RequestId m_broadcast_req = 0;

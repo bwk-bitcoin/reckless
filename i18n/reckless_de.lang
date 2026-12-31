@@ -1430,10 +1430,10 @@ musig-sign-lead-single
 musig-sign-reason
 => "%1 cosigners still to go."
 => "Noch %1 Mitunterzeichner ausstehend.";;
-musig-sign-reason-on-device => "On the device…" => "Auf dem Gerät…"
 musig-sign-reason-elsewhere
 => "Other inputs are signed elsewhere: export the PSBT, then import it once signed."
 => "Andere Eingänge werden anderswo signiert: Exportieren Sie die PSBT und importieren Sie sie signiert wieder.";;
+musig-sign-reason-on-device => "On the device…" => "Auf dem Gerät…"
 musig-sign-reason-one
 => "1 cosigner still to go."
 => "Noch 1 Mitunterzeichner ausstehend.";;
@@ -1854,6 +1854,9 @@ send-invalid-transaction-template
 send-label => "Description:" => "Beschreibung:"
 send-max => "MAX" => "MAX"
 send-no-account-loaded => "No account loaded." => "Kein Konto geladen."
+send-no-new-signature
+=> "This PSBT brings no new signature."
+=> "Diese PSBT enthält keine neue Signatur.";;
 send-placeholder-address => "Address" => "Adresse"
 send-placeholder-amount => "0.002" => "0.002"
 send-placeholder-label => "Label" => "Bezeichnung"
@@ -1868,6 +1871,9 @@ send-sent-message
 => "The transaction was broadcast."
 => "Die Transaktion wurde übertragen.";;
 send-sent-title => "Transaction Sent" => "Transaktion gesendet"
+send-signatures-left
+=> "Signatures are still missing: Sign goes on with the keys here. For the others, export the PSBT, then import it once signed."
+=> "Es fehlen noch Signaturen: Signieren fährt mit den Schlüsseln hier fort. Für die anderen exportieren Sie die PSBT und importieren sie, sobald sie signiert ist.";;
 send-signing-failed => "Signing failed." => "Signierung fehlgeschlagen."
 send-summary-change => "Change" => "Wechselgeld"
 send-summary-fee => "Network fee" => "Netzwerkgebühr"

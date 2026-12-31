@@ -915,9 +915,12 @@ impl KeyManager {
         artifacts: &PsbtArtifacts,
     ) -> SigningCandidate {
         // With inputs of several keys, each owing its shares signs first
-        // (ws-plaude/silent#123).
-        let is_sp = artifacts.sp_fingerprint == Some(fingerprint)
-            || artifacts.sp_share_owners.contains(&fingerprint);
+        // (ws-plaude/silent#123), and waits for the others once they are in.
+        let is_sp = if artifacts.sp_share_owners.is_empty() {
+            artifacts.sp_fingerprint == Some(fingerprint)
+        } else {
+            artifacts.sp_share_owners.contains(&fingerprint)
+        };
         let record = self.records.get(&fingerprint);
         let mut candidate = SigningCandidate {
             fingerprint,
@@ -1000,13 +1003,7 @@ impl KeyManager {
             .map(|fingerprint| self.candidate_for(*fingerprint, artifacts))
             .collect();
 
-        if let Some(index) = candidates
-            .iter()
-            .position(|candidate| candidate.must_sign_first)
-        {
-            let sp_candidate = candidates.remove(index);
-            candidates.insert(0, sp_candidate);
-        }
+        candidates.sort_by_key(|candidate| !candidate.must_sign_first);
 
         let unrelated_live = self
             .live

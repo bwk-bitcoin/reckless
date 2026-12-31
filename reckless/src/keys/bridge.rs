@@ -865,8 +865,13 @@ impl KeysModule {
             .iter()
             .find(|entry| {
                 SpDescriptor::from_str(&entry.descriptor).is_ok_and(|descriptor| {
-                    psbt::inspect_bytes(&bytes, &[descriptor], &Secp256k1::new())
-                        .is_ok_and(|artifacts| artifacts.sp_fingerprint == Some(fp))
+                    psbt::inspect_bytes(&bytes, &[descriptor], &Secp256k1::new()).is_ok_and(
+                        |artifacts| match artifacts.sp_fingerprint {
+                            Some(owner) => owner == fp,
+                            // Several keys: one of them is this descriptor's.
+                            None => artifacts.sp_inputs,
+                        },
+                    )
                 })
             })
             .map(|entry| entry.descriptor.clone())

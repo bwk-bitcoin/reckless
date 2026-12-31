@@ -2,6 +2,7 @@
 #include "account/InterfaceEnums.h"
 #include "account/PsbtTransfer.h"
 #include "account/RequestId.h"
+#include "account/Spending.h"
 #include "account/services/Conversions.h"
 #include "account/views/Send.h"
 
@@ -29,6 +30,7 @@
 #include <QDebug>
 #include <QDialog>
 #include <QPushButton>
+#include <QSet>
 #include <QThread>
 #include <Qontrol>
 #include <common.h>
@@ -145,16 +147,112 @@ void SpSigning::showSignerStep() {
         return;
     }
 
+    m_paused = false;
+    m_status_label->setVisible(false);
+    auto state = account.value()->signing_state(account::services::toTemplate(*m_tx_template),
+                                                account::services::toSlice(m_psbt));
+    if (!state.is_ok) {
+        failSigning(account::services::toQString(state.error));
+        return;
+    }
+    m_several = state.several;
+    if (state.requests.empty() && !state.elsewhere) {
+        finalizeSigned();
+        return;
+    }
+
+    auto network = account::toPublic<plugin::Network>(m_controller->network());
+    if (!state.registrations.empty()) {
+        keys->recordRegistrations(network, account::fromRust(state.registrations));
+    }
+    // The account's own key is asked even when missing: the keys module says why it cannot.
+    QSet<QString> known{QString()};
+    if (m_several) {
+        for (const auto &entry : keys->keys(network).entries) {
+            known.insert(entry.fingerprint.toLower());
+        }
+    }
+    const SpSignRequest *next = nullptr;
+    for (const auto &request : state.requests) {
+        auto fingerprint = account::services::toQString(request.fingerprint).toLower();
+        if (!known.contains(fingerprint)) {
+            continue;
+        }
+        if (!m_skipped_keys.contains(fingerprint)) {
+            next = &request;
+            break;
+        }
+        if (next == nullptr) {
+            next = &request;
+        }
+    }
+    if (next == nullptr) {
+        pauseSigning();
+        return;
+    }
+    requestSignature(keys, *next);
+}
+
+void SpSigning::requestSignature(IKeys *keys, const SpSignRequest &request) {
     connect(keys, &IKeys::signed_, this, &SpSigning::onSignerSigned, qontrol::UNIQUE);
     connect(keys, &IKeys::error, this, &SpSigning::onSignerError, qontrol::UNIQUE);
     connect(keys, &IKeys::cancelled, this, &SpSigning::onSignerCancelled, qontrol::UNIQUE);
 
-    auto psbtV2Hex = QString::fromLatin1(m_psbt.toHex());
-    auto descriptor = QString::fromStdString(std::string(m_controller->getDescriptor().c_str()));
-    auto walletName = QString::fromStdString(std::string(account.value()->name()));
+    auto walletName = account::services::toQString(
+        request.account.empty() ? m_controller->getAccount().value()->name() : request.account);
+    QStringList descriptors;
+    if (!request.descriptor.empty()) {
+        descriptors.append(account::services::toQString(request.descriptor));
+    }
+    m_asked_key = account::services::toQString(request.fingerprint).toLower();
     m_sign_req_id = keys->newRequest();
+    updateButtons();
     keys->sign(m_sign_req_id, account::toPublic<plugin::Network>(m_controller->network()),
-               psbtV2Hex, QStringList{descriptor}, walletName, QString());
+               account::services::toQString(request.psbt_v2_hex), descriptors, walletName,
+               account::services::toQString(request.fingerprint));
+}
+
+void SpSigning::finalizeSigned() {
+    const Account *workerAccount = &*m_controller->getAccount().value();
+    auto *thread = QThread::create(
+        [this, workerAccount, tx = account::services::toTemplate(*m_tx_template), psbt = m_psbt]() {
+            auto result = workerAccount->finalize_psbt(tx, account::services::toSlice(psbt));
+            emit signReady(result);
+        });
+    m_controller->startWorker(thread);
+}
+
+void SpSigning::pauseSigning() {
+    disconnectSigner();
+    m_sign_req_id = 0;
+    m_paused = true;
+    m_status_label->setText(TR("send-signatures-left"));
+    m_status_label->setVisible(true);
+    updateButtons();
+}
+
+auto SpSigning::mergeAnswer(const QByteArray &answer) -> QString {
+    auto merged = m_controller->getAccount().value()->merge_signed(
+        account::services::toTemplate(*m_tx_template), account::services::toSlice(m_psbt),
+        account::services::toSlice(answer));
+    if (!merged.is_ok) {
+        return account::services::toQString(merged.error);
+    }
+    auto psbt = account::services::toBytes(merged.psbt);
+    if (psbt == m_psbt) {
+        return TR("send-no-new-signature");
+    }
+    m_psbt = psbt;
+    return {};
+}
+
+void SpSigning::failSigning(const QString &error) {
+    if (m_several) {
+        pauseSigning();
+    } else {
+        dropTransaction();
+    }
+    AppController::execModal(new catalog::MessageModal(TR("send-signing-failed"), error));
 }
 
 void SpSigning::disconnectSigner() const {
@@ -170,17 +268,20 @@ void SpSigning::updateButtons() {
     bool imported = !m_imported_psbt.isEmpty();
     bool signable = !m_tx_template.has_value() && m_tx.has_value();
     m_signed_pill->setVisible(isSigned);
-    m_cancel_btn->setVisible(isSigned || imported);
+    m_cancel_btn->setVisible(isSigned || imported || m_paused);
     m_sign_btn->setVisible(!isSigned);
     m_broadcast_btn->setVisible(isSigned);
     m_export_btn->setVisible(!isSigned);
-    m_import_btn->setVisible(!isSigned && !imported);
-    m_sign_btn->setEnabled(signable);
-    m_export_btn->setEnabled(signable);
-    m_import_btn->setEnabled(!m_tx_template.has_value());
+    m_import_btn->setVisible(!isSigned && (!imported || m_paused));
+    m_sign_btn->setEnabled(signable || m_paused);
+    m_export_btn->setEnabled(signable || m_paused);
+    m_import_btn->setEnabled(!m_tx_template.has_value() || m_paused);
 }
 
 auto SpSigning::unsignedPsbt() -> std::optional<QByteArray> {
+    if (m_paused) {
+        return m_psbt;
+    }
     if (!m_imported_psbt.isEmpty()) {
         return m_imported_psbt;
     }
@@ -212,6 +313,10 @@ void SpSigning::dropTransaction() {
     m_imported_psbt.clear();
     m_psbt.clear();
     m_tx_template = std::nullopt;
+    m_several = false;
+    m_paused = false;
+    m_skipped_keys.clear();
+    m_status_label->setVisible(false);
     m_sign_req_id = 0;
     m_broadcast_req = 0;
     updateButtons();
@@ -222,6 +327,10 @@ void SpSigning::dropTransaction() {
 
 void SpSigning::onSignClicked() {
     qDebug() << "SpSigning::onSignClicked()";
+    if (m_paused) {
+        showSignerStep();
+        return;
+    }
     if (m_tx_template.has_value()) {
         return;
     }
@@ -274,7 +383,7 @@ void SpSigning::onBroadcastClicked() {
 }
 
 void SpSigning::onCancelClicked() {
-    if (!m_signed_tx_hex.isEmpty() || !m_imported_psbt.isEmpty()) {
+    if (!m_signed_tx_hex.isEmpty() || !m_imported_psbt.isEmpty() || m_paused) {
         dropTransaction();
     }
 }
@@ -311,6 +420,16 @@ void SpSigning::onImportText(const QByteArray &text) {
     auto &wallet = m_controller->getAccount();
     if (!wallet.has_value()) {
         m_import->showError(TR("send-no-account-loaded"));
+        return;
+    }
+    if (m_paused) {
+        auto error = mergeAnswer(text);
+        if (!error.isEmpty()) {
+            m_import->showError(error);
+            return;
+        }
+        m_import->accept();
+        showSignerStep();
         return;
     }
     auto result = wallet.value()->import_psbt(account::services::toSlice(text));
@@ -369,21 +488,25 @@ void SpSigning::onSignerSigned(ReqId req_id, const QString &psbt_v2_hex) {
         return;
     }
 
-    // finalize_psbt() still takes base64: convert the v2 hex the keys module
-    // handed back, exactly as prepare_transaction's own bytes_hex() used to.
-    auto signedPsbtBase64 =
-        QString::fromLatin1(QByteArray::fromHex(psbt_v2_hex.toLatin1()).toBase64()).toStdString();
-    auto &account = m_controller->getAccount();
-    if (!account.has_value()) {
+    if (!m_controller->getAccount().has_value()) {
         dropTransaction();
         return;
     }
-    const Account *workerAccount = &*account.value();
-    auto *thread = QThread::create([this, workerAccount, signedPsbtBase64]() {
-        auto result = workerAccount->finalize_psbt(rust::String(signedPsbtBase64));
-        emit signReady(result);
-    });
-    m_controller->startWorker(thread);
+    auto answer = QByteArray::fromHex(psbt_v2_hex.toLatin1());
+    if (!m_several) {
+        m_psbt = answer;
+        finalizeSigned();
+        return;
+    }
+    m_sign_req_id = 0;
+    auto error = mergeAnswer(answer);
+    if (!error.isEmpty()) {
+        m_skipped_keys.append(m_asked_key);
+        failSigning(error);
+        return;
+    }
+    m_skipped_keys.removeAll(m_asked_key);
+    showSignerStep();
 }
 
 void SpSigning::onSignerError(std::optional<ReqId> req_id, const QString &message) {
@@ -392,16 +515,17 @@ void SpSigning::onSignerError(std::optional<ReqId> req_id, const QString &messag
     }
 
     disconnectSigner();
-    TxResult result{};
-    result.kind = BackendErrorKind::Signing;
-    result.is_ok = false;
-    result.error = rust::String(message.toStdString());
-    result.value = rust::String();
-    onSignResult(result);
+    m_skipped_keys.append(m_asked_key);
+    failSigning(message);
 }
 
 void SpSigning::onSignerCancelled(ReqId req_id) {
     if (m_sign_req_id == 0 || req_id != m_sign_req_id) {
+        return;
+    }
+    if (m_several) {
+        m_skipped_keys.append(m_asked_key);
+        pauseSigning();
         return;
     }
     dropTransaction();
@@ -412,9 +536,7 @@ void SpSigning::onSignResult(TxResult result) {
     disconnectSigner();
 
     if (!result.is_ok) {
-        auto error = QString::fromStdString(std::string(result.error.c_str()));
-        dropTransaction();
-        AppController::execModal(new catalog::MessageModal(TR("send-signing-failed"), error));
+        failSigning(QString::fromStdString(std::string(result.error.c_str())));
         return;
     }
 

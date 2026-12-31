@@ -1,0 +1,618 @@
+//! Who is left to sign a transaction of a silent payment account.
+
+use std::{collections::BTreeSet, str::FromStr};
+
+use bitcoin::{secp256k1::Secp256k1, Psbt, TxOut};
+use bwk::miniscript::psbt::PsbtExt;
+use bwk_sp::{
+    bwk_sign::bwk_descriptor::sp_descriptor::SpDescriptor,
+    bwk_tx::bwk_psbt::{Input, PsbtV2},
+};
+
+use crate::{
+    ffi::{MusigExternalWallet, MusigRound, SpSignRequest, SpSigningState, TransactionTemplate},
+    keys::{
+        bridge::merge_signed_psbt,
+        psbt::{missing_shares, parse_v2, sp_outputs_pending},
+    },
+    psbt_transfer::decode_psbt_text,
+    signing_wallets::{aggregate, external_wallets, merge_answer, update},
+};
+
+/// See the bridge declaration of `Account::signing_state`.
+pub(crate) fn state(
+    template: &TransactionTemplate,
+    bytes: &[u8],
+    descriptor: &str,
+) -> Result<SpSigningState, String> {
+    let psbt = parse(bytes)?;
+    let mut wallets = wallets_of(template, &psbt)?;
+    let mut state = SpSigningState {
+        is_ok: true,
+        several: !wallets.is_empty(),
+        registrations: wallets
+            .iter()
+            .flat_map(|wallet| wallet.registrations.iter().cloned())
+            .collect(),
+        ..SpSigningState::default()
+    };
+    let own = |fingerprint: String, psbt_v2_hex: String| SpSignRequest {
+        fingerprint,
+        account: String::new(),
+        descriptor: descriptor.to_string(),
+        psbt_v2_hex,
+    };
+    let psbt_v2_hex = hex::encode(bytes);
+    if sp_outputs_pending(&psbt).map_err(|e| e.to_string())? {
+        if wallets.is_empty() {
+            state.requests.push(own(String::new(), psbt_v2_hex));
+            return Ok(state);
+        }
+        let own_key = SpDescriptor::from_str(descriptor)
+            .ok()
+            .and_then(|descriptor| descriptor.fingerprint());
+        // The account's own keys last: the one that completes the shares signs at once.
+        let mut own_requests = Vec::new();
+        let mut asked = BTreeSet::new();
+        for (outpoint, owners) in missing_shares(&psbt, own_key).map_err(|e| e.to_string())? {
+            state.elsewhere |= owners.is_empty();
+            let wallet = wallets
+                .iter()
+                .find(|wallet| wallet.outpoints.contains(&outpoint.to_string()));
+            for fingerprint in owners {
+                if !asked.insert(fingerprint) {
+                    continue;
+                }
+                let fingerprint = fingerprint.to_string();
+                match wallet {
+                    Some(wallet) => state.requests.push(SpSignRequest {
+                        fingerprint,
+                        account: wallet.account.clone(),
+                        descriptor: wallet.descriptor.clone(),
+                        psbt_v2_hex: psbt_v2_hex.clone(),
+                    }),
+                    None => own_requests.push(own(fingerprint, psbt_v2_hex.clone())),
+                }
+            }
+        }
+        state.requests.append(&mut own_requests);
+        return Ok(state);
+    }
+
+    let own_request = update(&psbt_v2_hex, &mut wallets)?;
+    let v0 = psbt.into_bitcoin_psbt().map_err(|e| e.to_string())?;
+    if !signed(&v0, |outpoint| {
+        !wallets
+            .iter()
+            .any(|wallet| wallet.outpoints.contains(outpoint))
+    }) {
+        state.requests.push(own(String::new(), own_request));
+    }
+    for wallet in &wallets {
+        if wallet.signers.is_empty() {
+            state.elsewhere |= !signed(&v0, |outpoint| wallet.outpoints.contains(outpoint));
+            continue;
+        }
+        for fingerprint in wallet.signers.iter().filter(|signer| owes(wallet, signer)) {
+            state.requests.push(SpSignRequest {
+                fingerprint: fingerprint.clone(),
+                account: wallet.account.clone(),
+                descriptor: wallet.descriptor.clone(),
+                psbt_v2_hex: wallet.psbt_v2_hex.clone(),
+            });
+        }
+    }
+    Ok(state)
+}
+
+/// Whether `signer` has something to give in the current round of `wallet`.
+fn owes(wallet: &MusigExternalWallet, signer: &str) -> bool {
+    let cosigner = wallet
+        .round
+        .cosigners
+        .iter()
+        .find(|cosigner| cosigner.fingerprint.eq_ignore_ascii_case(signer));
+    match (cosigner, wallet.round.round) {
+        (Some(cosigner), MusigRound::Nonces) => cosigner.nonces < cosigner.expected,
+        _ => !wallet.signers_done.iter().any(|done| done == signer),
+    }
+}
+
+/// Whether the inputs of `psbt` spending the outpoints `chosen` picks have every signature.
+fn signed(psbt: &Psbt, chosen: impl Fn(&String) -> bool) -> bool {
+    let secp = Secp256k1::verification_only();
+    let mut trial = psbt.clone();
+    (0..psbt.inputs.len()).all(|index| {
+        let input = &psbt.inputs[index];
+        !chosen(&psbt.unsigned_tx.input[index].previous_output.to_string())
+            || input.final_script_witness.is_some()
+            || input.final_script_sig.is_some()
+            || trial.finalize_inp_mut(&secp, index).is_ok()
+    })
+}
+
+/// See the bridge declaration of `Account::merge_signed`.
+pub(crate) fn merge(
+    template: &TransactionTemplate,
+    bytes: &[u8],
+    answer: &[u8],
+) -> Result<Vec<u8>, String> {
+    let psbt = parse(bytes)?;
+    let answer = decode_psbt_text(answer)?
+        .serialize()
+        .map(hex::encode)
+        .map_err(|e| e.to_string())?;
+    let current = hex::encode(bytes);
+    let merged = if sp_outputs_pending(&psbt).map_err(|e| e.to_string())? {
+        let merged = merge_signed_psbt(&current, &answer);
+        if !merged.is_ok {
+            return Err(merged.error);
+        }
+        merged.psbt_v2_hex
+    } else {
+        merge_answer(&current, &wallets_of(template, &psbt)?, &answer)?
+    };
+    hex::decode(merged).map_err(|e| e.to_string())
+}
+
+/// `bytes`, a signed PSBTv2 of `template`, with the MuSig2 signatures of the other wallets
+/// aggregated: an account only finalizes plain ones.
+pub(crate) fn aggregated(template: &TransactionTemplate, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut psbt = parse(bytes)?;
+    let wallets = wallets_of(template, &psbt)?;
+    if wallets.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    let mut v0 = psbt
+        .clone()
+        .into_bitcoin_psbt()
+        .map_err(|e| e.to_string())?;
+    aggregate(&mut v0, &wallets)?;
+    for (input, aggregated) in psbt.inputs.iter_mut().zip(v0.inputs) {
+        input.psbt = aggregated;
+    }
+    psbt.serialize().map_err(|e| e.to_string())
+}
+
+/// The output `input` spends, when the PSBT tells it.
+pub(crate) fn previous_output(input: &Input) -> Option<TxOut> {
+    input.psbt.witness_utxo.clone().or_else(|| {
+        let tx = input.psbt.non_witness_utxo.as_ref()?;
+        tx.output.get(input.previous_output.vout as usize).cloned()
+    })
+}
+
+fn parse(bytes: &[u8]) -> Result<PsbtV2, String> {
+    parse_v2(bytes).map_err(|e| e.to_string())
+}
+
+fn wallets_of(
+    template: &TransactionTemplate,
+    psbt: &PsbtV2,
+) -> Result<Vec<MusigExternalWallet>, String> {
+    let v0 = psbt
+        .to_bitcoin_psbt_with_empty_sp_outputs()
+        .map_err(|e| e.to_string())?;
+    external_wallets(template, &v0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        str::FromStr,
+    };
+
+    use bitcoin::{
+        bip32::{ChildNumber, DerivationPath, Fingerprint},
+        hashes::Hash,
+        key::TweakedPublicKey,
+        secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey},
+        Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxOut, Txid,
+    };
+    use bwk::{
+        bwk_coin::{derive_descriptor, Coin, CoinSpendInfo, CoinStatus, KeyChain},
+        bwk_descriptor::wallet::WalletDescriptor,
+        miniscript::psbt::PsbtExt,
+    };
+    use bwk_sp::{
+        account::bip375,
+        bwk_sign::{
+            bwk_descriptor::{descriptor::wpkh, sp_descriptor::SpDescriptor},
+            hot_signer::HotSigner,
+        },
+        bwk_tx::bwk_psbt::{sp::set_sp_v0_output, Output as PsbtOutput, PsbtV2},
+        receiver::{bip352_base_derivation, spend_path},
+    };
+
+    use crate::{
+        ffi::{self, RustExternalInput, RustSpendVariant, TransactionTemplate},
+        keys::{
+            hot::{seal_mnemonic, sign_hot, sp_descriptor},
+            psbt::inspect_bytes,
+            DescriptorEntry, KeyRecord, Password,
+        },
+        sp_signing::{aggregated, merge, state},
+        spending::{descriptor_coin, sp_coin, Funding},
+    };
+
+    const FIRST: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon \
+                         abandon abandon about";
+    const SECOND: &str =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    const COIN_SATS: u64 = 100_000;
+    const PAID_SATS: u64 = 150_000;
+    /// More answers than any of these transactions needs.
+    const MAX_ANSWERS: usize = 8;
+
+    fn password() -> Password {
+        Password::new("password".into())
+    }
+
+    /// A seed whose key Reckless holds.
+    struct Holder {
+        signer: HotSigner,
+        record: KeyRecord,
+        /// `[origin]xpub` of its BIP32 account.
+        account_key: String,
+        sp_descriptor: SpDescriptor,
+    }
+
+    impl Holder {
+        fn new(mnemonic: &str) -> Self {
+            let signer =
+                HotSigner::new_from_mnemonics(Network::Regtest, mnemonic).expect("hot signer");
+            let path = DerivationPath::from_str("m/86'/1'/0'").expect("account path");
+            let wpkh = wpkh(signer.xpub(&path)).to_string();
+            let account_key = wpkh
+                .strip_prefix("wpkh(")
+                .and_then(|text| text.split_once("/<0;1>/*)"))
+                .expect("a multipath wpkh descriptor")
+                .0
+                .to_string();
+            let (fingerprint, secret) =
+                seal_mnemonic(mnemonic, Network::Regtest, password()).expect("sealed seed");
+            let mut record = KeyRecord::new(fingerprint, Network::Regtest, "key".into());
+            record.secret = Some(secret);
+            let sp_descriptor =
+                sp_descriptor(&record, Network::Regtest, password()).expect("sp() descriptor");
+            let mut holder = Self {
+                signer,
+                record,
+                account_key,
+                sp_descriptor,
+            };
+            holder.knows(&holder.sp_descriptor.to_string());
+            holder
+        }
+
+        fn fingerprint(&self) -> Fingerprint {
+            self.signer.fingerprint()
+        }
+
+        fn knows(&mut self, descriptor: &str) {
+            self.record.descriptors.push(DescriptorEntry {
+                alias: "wallet".into(),
+                descriptor: descriptor.into(),
+                hmac: None,
+                stored: false,
+                proof: None,
+            });
+        }
+
+        /// The silent payment coin of its seed at `vout`.
+        fn sp_coin(&self, vout: u32) -> ffi::RustSpendCoin {
+            let secp = Secp256k1::new();
+            let account = ChildNumber::from_hardened_idx(0).expect("account");
+            let spend_key = self
+                .signer
+                .public_key_at(&spend_path(Network::Regtest, account));
+            let tweak = [vout as u8 + 3; 32];
+            let output_key = spend_key
+                .add_exp_tweak(&secp, &Scalar::from_be_bytes(tweak).expect("tweak"))
+                .expect("output key")
+                .x_only_public_key()
+                .0;
+            let coin = coin(
+                vout,
+                ScriptBuf::new_p2tr_tweaked(TweakedPublicKey::dangerous_assume_tweaked(output_key)),
+                CoinSpendInfo::Sp { tweak },
+            );
+            let source = (
+                self.fingerprint(),
+                DerivationPath::from(bip352_base_derivation(Network::Regtest, account)),
+            );
+            sp_coin(&coin, ffi::Network::Regtest, spend_key, Some(source)).expect("exported coin")
+        }
+    }
+
+    fn coin(vout: u32, script_pubkey: ScriptBuf, spend_info: CoinSpendInfo) -> Coin {
+        Coin {
+            txout: TxOut {
+                value: Amount::from_sat(COIN_SATS),
+                script_pubkey,
+            },
+            outpoint: OutPoint::new(Txid::from_byte_array([1; 32]), vout),
+            height: Some(100),
+            sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+            status: CoinStatus::Confirmed,
+            label: None,
+            satisfaction_size: 0,
+            spend_info,
+        }
+    }
+
+    /// The coin at `vout` of the wallet of `text`, as its account exports it.
+    fn wallet_coin(text: &str, vout: u32) -> ffi::RustSpendCoin {
+        let descriptor = WalletDescriptor::from_str(text).expect("descriptor");
+        let derived = derive_descriptor(&descriptor, KeyChain::Receive, 0).expect("derived");
+        let coin = coin(
+            vout,
+            derived.script_pubkey(),
+            CoinSpendInfo::Bip32 {
+                coin_path: (KeyChain::Receive, 0),
+                descriptor,
+            },
+        );
+        let funding = Funding {
+            context: None,
+            coinbase: Some(false),
+        };
+        descriptor_coin(&coin, ffi::Network::Regtest, &funding).expect("exported coin")
+    }
+
+    fn envelope(variant: &RustSpendVariant) -> PsbtV2 {
+        PsbtV2::deserialize(&hex::decode(&variant.psbt_v2_hex).expect("hex")).expect("envelope")
+    }
+
+    /// The template and the unsigned PSBT spending `own`, a coin of the account, and
+    /// `external`, one of another account, to `output`.
+    fn joint(
+        own: &ffi::RustSpendCoin,
+        external: &ffi::RustSpendCoin,
+        output: PsbtOutput,
+    ) -> (TransactionTemplate, Vec<u8>) {
+        let mut psbt = envelope(&own.variants[0]);
+        psbt.inputs.extend(envelope(&external.variants[0]).inputs);
+        psbt.outputs.push(output);
+        let template = TransactionTemplate {
+            input_outpoints: vec![own.outpoint.clone()],
+            external_inputs: vec![RustExternalInput {
+                outpoint: external.outpoint.clone(),
+                amount: external.value,
+                account: "Savings".into(),
+                variant: external.variants[0].clone(),
+                registrations: Vec::new(),
+            }],
+            ..TransactionTemplate::default()
+        };
+        (template, psbt.serialize().expect("unsigned PSBT"))
+    }
+
+    fn plain_output() -> PsbtOutput {
+        PsbtOutput {
+            amount: Amount::from_sat(PAID_SATS),
+            script_pubkey: Some(ScriptBuf::new_p2tr_tweaked(
+                TweakedPublicKey::dangerous_assume_tweaked(public_key(0x33).x_only_public_key().0),
+            )),
+            psbt: bitcoin::psbt::Output::default(),
+        }
+    }
+
+    fn sp_output() -> PsbtOutput {
+        let mut output = PsbtOutput {
+            script_pubkey: None,
+            ..plain_output()
+        };
+        set_sp_v0_output(&mut output.psbt, public_key(0x11), public_key(0x22), None);
+        output
+    }
+
+    fn public_key(byte: u8) -> PublicKey {
+        let secret = SecretKey::from_slice(&[byte; 32]).expect("secret key");
+        PublicKey::from_secret_key(&Secp256k1::new(), &secret)
+    }
+
+    /// Has the keys `state` asks sign, each through `sign`, until none is left. The signed
+    /// PSBT and the keys asked, in order, `own` standing for the account's.
+    fn sign_all(
+        template: &TransactionTemplate,
+        mut psbt: Vec<u8>,
+        own: &Holder,
+        sign: impl Fn(Fingerprint, &ffi::SpSignRequest) -> Vec<u8>,
+    ) -> (Vec<u8>, Vec<Fingerprint>) {
+        let mut asked = Vec::new();
+        for _ in 0..MAX_ANSWERS {
+            let left =
+                state(template, &psbt, &own.sp_descriptor.to_string()).expect("signing state");
+            assert!(!left.elsewhere, "every key is known");
+            let Some(request) = left.requests.first() else {
+                return (psbt, asked);
+            };
+            let fingerprint = if request.fingerprint.is_empty() {
+                own.fingerprint()
+            } else {
+                request.fingerprint.parse().expect("fingerprint")
+            };
+            asked.push(fingerprint);
+            let answer = sign(fingerprint, request);
+            psbt = merge(template, &psbt, &answer).expect("the answer is merged");
+        }
+        panic!("still signing after {asked:?}");
+    }
+
+    /// The transaction of `psbt`, finalized as the account does.
+    fn finalized(template: &TransactionTemplate, psbt: &[u8]) -> Transaction {
+        let bytes = aggregated(template, psbt).expect("aggregated signatures");
+        let psbt = PsbtV2::deserialize(&bytes).expect("PSBT");
+        bip375::verify_signed(&psbt).expect("shares, proofs and scripts agree");
+        let mut v0 = psbt
+            .into_bitcoin_psbt()
+            .expect("every output has its script");
+        PsbtExt::finalize_mut(&mut v0, &Secp256k1::verification_only())
+            .expect("every input has its signatures");
+        v0.extract_tx_unchecked_fee_rate()
+    }
+
+    #[test]
+    fn each_wallet_gives_its_shares_then_signs() {
+        let own = Holder::new(FIRST);
+        let (first, second) = (own.fingerprint(), Holder::new(SECOND).fingerprint());
+        for (wallet, asked_for_sp, asked_for_plain) in [
+            ("wpkh", vec![second, first, second], vec![first, second]),
+            ("tr", vec![second, first, second], vec![first, second]),
+            ("sp", vec![second, first, second], vec![first, second]),
+            // BIP-352 counts no wsh input: the account's key owes the only share.
+            ("wsh", vec![first, second], vec![first, second]),
+        ] {
+            let mut other = Holder::new(SECOND);
+            let key = format!("{}/<0;1>/*", other.account_key);
+            let external = match wallet {
+                "sp" => other.sp_coin(1),
+                "wsh" => wallet_coin(&format!("wsh(pk({key}))"), 1),
+                script => wallet_coin(&format!("{script}({key})"), 1),
+            };
+            let descriptor = external.variants[0].descriptor.clone();
+            if !descriptor.is_empty() {
+                other.knows(&descriptor);
+            }
+            for (output, expected) in [
+                (sp_output(), &asked_for_sp),
+                (plain_output(), &asked_for_plain),
+            ] {
+                let pays_sp = output.script_pubkey.is_none();
+                let (template, unsigned) = joint(&own.sp_coin(0), &external, output);
+                if pays_sp {
+                    let descriptors = [own.sp_descriptor.clone(), other.sp_descriptor.clone()];
+                    let artifacts = inspect_bytes(&unsigned, &descriptors, &Secp256k1::new())
+                        .expect("the keys module reads the PSBT");
+                    let owners = if wallet == "wsh" {
+                        BTreeSet::new()
+                    } else {
+                        BTreeSet::from([first, second])
+                    };
+                    assert_eq!(
+                        artifacts.sp_share_owners, owners,
+                        "the keys module asks the shares of the {wallet} spend to their owners"
+                    );
+                }
+                let (signed, asked) = sign_all(&template, unsigned, &own, |key, request| {
+                    let holder = if key == first { &own } else { &other };
+                    sign_hot(
+                        &holder.record,
+                        Network::Regtest,
+                        password(),
+                        &hex::decode(&request.psbt_v2_hex).expect("request"),
+                        &BTreeMap::new(),
+                    )
+                    .expect("hot signature")
+                });
+                assert_eq!(
+                    asked, *expected,
+                    "keys asked for a {wallet} coin, silent payment output: {pays_sp}"
+                );
+                let tx = finalized(&template, &signed);
+                assert!(
+                    tx.input.len() == 2 && tx.input.iter().all(|input| !input.witness.is_empty()),
+                    "both inputs are signed next to a {wallet} coin"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_musig2_coin_goes_through_its_rounds_next_to_the_accounts() {
+        let own = Holder::new(FIRST);
+        let other = Holder::new(SECOND);
+        let text = format!(
+            "tr(musig({},{})/<0;1>/*)",
+            own.account_key, other.account_key
+        );
+        let (template, unsigned) = joint(&own.sp_coin(0), &wallet_coin(&text, 1), plain_output());
+        let descriptor = WalletDescriptor::from_str(&text).expect("descriptor");
+        // Each signer keeps its nonces from the first round to the second.
+        let (signed, asked) = sign_all(&template, unsigned, &own, |key, request| {
+            let bytes = hex::decode(&request.psbt_v2_hex).expect("request");
+            if request.account.is_empty() {
+                return sign_hot(
+                    &own.record,
+                    Network::Regtest,
+                    password(),
+                    &bytes,
+                    &BTreeMap::new(),
+                )
+                .expect("the account's signature");
+            }
+            let holder = if key == own.fingerprint() {
+                &own
+            } else {
+                &other
+            };
+            let mut psbt = PsbtV2::deserialize(&bytes).expect("request");
+            holder
+                .signer
+                .sign_v2(&mut psbt, &descriptor)
+                .expect("MuSig2 round");
+            psbt.serialize().expect("answer")
+        });
+        assert_eq!(
+            asked.len(),
+            5,
+            "the account's signature, then two rounds of two keys: {asked:?}"
+        );
+        assert_eq!(asked[0], own.fingerprint(), "the account signs first");
+        let tx = finalized(&template, &signed);
+        assert_eq!(
+            tx.input[1].witness.len(),
+            1,
+            "the MuSig2 coin is spent with one aggregated signature"
+        );
+    }
+
+    #[test]
+    fn an_input_of_an_unknown_wallet_waits_for_its_signature_from_elsewhere() {
+        let own = Holder::new(FIRST);
+        let mut other = Holder::new(SECOND);
+        let text = format!("wpkh({}/<0;1>/*)", other.account_key);
+        other.knows(&text);
+        let (mut template, unsigned) =
+            joint(&own.sp_coin(0), &wallet_coin(&text, 1), plain_output());
+        // As an imported PSBT states it.
+        template.external_inputs.clear();
+        let sign = |holder: &Holder, psbt: &[u8]| {
+            sign_hot(
+                &holder.record,
+                Network::Regtest,
+                password(),
+                psbt,
+                &BTreeMap::new(),
+            )
+            .expect("hot signature")
+        };
+        let descriptor = own.sp_descriptor.to_string();
+
+        let left = state(&template, &unsigned, &descriptor).expect("signing state");
+        assert!(
+            left.several && left.elsewhere && left.requests.len() == 1,
+            "only the account's key is asked"
+        );
+        let request = hex::decode(&left.requests[0].psbt_v2_hex).expect("request");
+        let psbt = merge(&template, &unsigned, &sign(&own, &request)).expect("own signature");
+        let left = state(&template, &psbt, &descriptor).expect("signing state");
+        assert!(
+            left.elsewhere && left.requests.is_empty(),
+            "the other input still waits"
+        );
+        let psbt = merge(&template, &psbt, &sign(&other, &unsigned)).expect("imported signature");
+        let left = state(&template, &psbt, &descriptor).expect("signing state");
+        assert!(
+            !left.elsewhere && left.requests.is_empty(),
+            "the transaction is signed"
+        );
+        assert_eq!(
+            finalized(&template, &psbt).input.len(),
+            2,
+            "the transaction is finalized"
+        );
+    }
+}

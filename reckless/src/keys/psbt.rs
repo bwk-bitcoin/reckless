@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::{
-    bip32::Fingerprint,
+    bip32::{DerivationPath, Fingerprint},
     hashes::{hash160, Hash},
     secp256k1::{All, PublicKey, Scalar, Secp256k1},
-    Psbt, ScriptBuf,
+    OutPoint, Psbt, ScriptBuf,
 };
 use bwk_sp::{
     account::bip375,
@@ -82,7 +82,10 @@ fn scan(psbt: &PsbtV2) -> Result<Scan, Error> {
             synthetic.insert(synthetic_fingerprint(&entry.aggregate));
         }
         for (fingerprint, _) in input.psbt.bip32_derivation.values() {
-            required.insert(*fingerprint);
+            // All zeroes: the key's signer is not told.
+            if *fingerprint != Fingerprint::default() {
+                required.insert(*fingerprint);
+            }
         }
         // A PSBT restricted to one leaf keeps every key origin (bwk_descriptor::restrict),
         // the keys outside the leaf with no leaf hash: only the leaf's keys sign it.
@@ -177,35 +180,66 @@ struct SpendDerivation {
     spend_pubkey: PublicKey,
 }
 
-/// Every SP spend derivation found on any input. `scan` only reads the fingerprint
-/// out of the value; this walks the same `unknown` entries again to also recover
-/// the spend public key carried in the raw key's own bytes.
-fn spend_derivations(psbt: &PsbtV2) -> Result<Vec<SpendDerivation>, Error> {
+/// Every SP spend derivation of `input`. `scan` only reads the fingerprint out of the
+/// value; this walks the same `unknown` entries again to also recover the spend public
+/// key carried in the raw key's own bytes.
+fn spend_derivations(input: &bitcoin::psbt::Input) -> Result<Vec<SpendDerivation>, Error> {
     let mut found = Vec::new();
-    for input in &psbt.inputs {
-        for (raw_key, value) in &input.psbt.unknown {
-            if raw_key.type_value != PSBT_IN_SP_SPEND_BIP32_DERIVATION {
-                continue;
-            }
-            let spend_pubkey = PublicKey::from_slice(&raw_key.key).map_err(|e| {
-                Error::SpField(format!("sp spend derivation key is not a public key: {e}"))
-            })?;
-            let fingerprint_bytes: [u8; FINGERPRINT_LEN] = value
-                .get(..FINGERPRINT_LEN)
-                .and_then(|slice| slice.try_into().ok())
-                .ok_or_else(|| {
-                    Error::SpField(format!(
-                        "sp spend derivation value is {} bytes, expected at least {FINGERPRINT_LEN}",
-                        value.len()
-                    ))
-                })?;
-            found.push(SpendDerivation {
-                fingerprint: Fingerprint::from(fingerprint_bytes),
-                spend_pubkey,
-            });
+    for (raw_key, value) in &input.unknown {
+        if raw_key.type_value != PSBT_IN_SP_SPEND_BIP32_DERIVATION {
+            continue;
         }
+        let spend_pubkey = PublicKey::from_slice(&raw_key.key).map_err(|e| {
+            Error::SpField(format!("sp spend derivation key is not a public key: {e}"))
+        })?;
+        let fingerprint_bytes: [u8; FINGERPRINT_LEN] = value
+            .get(..FINGERPRINT_LEN)
+            .and_then(|slice| slice.try_into().ok())
+            .ok_or_else(|| {
+                Error::SpField(format!(
+                    "sp spend derivation value is {} bytes, expected at least {FINGERPRINT_LEN}",
+                    value.len()
+                ))
+            })?;
+        found.push(SpendDerivation {
+            fingerprint: Fingerprint::from(fingerprint_bytes),
+            spend_pubkey,
+        });
     }
     Ok(found)
+}
+
+/// Checks a PSBT spending coins of several silent payment accounts: each tweak must
+/// resolve the spend key its own input names, and one of those keys must be registered.
+fn check_spend_keys(
+    psbt: &PsbtV2,
+    sp_descriptors: &[SpDescriptor],
+    secp: &Secp256k1<All>,
+) -> Result<(), Error> {
+    let mut known = false;
+    let mut unknown = None;
+    for input in &psbt.inputs {
+        for derivation in spend_derivations(&input.psbt)? {
+            let SpendDerivation {
+                fingerprint,
+                spend_pubkey,
+            } = derivation;
+            if tweak_matches(&input.psbt, spend_pubkey, secp)? == Some(false) {
+                return Err(Error::SpKeyUnknown(Some(fingerprint)));
+            }
+            if find_matching_descriptor(sp_descriptors, fingerprint, spend_pubkey, secp)?.is_some()
+            {
+                known = true;
+            } else {
+                unknown = Some(fingerprint);
+            }
+        }
+    }
+    if known {
+        Ok(())
+    } else {
+        Err(Error::SpKeyUnknown(unknown))
+    }
 }
 
 /// The registered descriptor whose origin fingerprint is `fingerprint` and whose
@@ -318,9 +352,9 @@ fn resolve_by_tweak_only(
 
 /// Resolves the fingerprint of the sp() key that must sign `psbt` first, from the
 /// PSBT's own SP fields cross-checked against `sp_descriptors`:
-/// 1. every SP input's spend derivation must name the same fingerprint, else
-///    `Error::SpInputsDisagree`;
-/// 2. that fingerprint must match a registered descriptor whose spend public key is
+/// 1. SP inputs whose spend derivations name several fingerprints resolve to none: each
+///    key signs its own, once `check_spend_keys` passes;
+/// 2. a single fingerprint must match a registered descriptor whose spend public key is
 ///    the one named in the derivation, else `Error::SpKeyUnknown`;
 /// 3. every input carrying an SP tweak must resolve that descriptor's spend key to
 ///    its own P2TR prevout, else `Error::SpKeyUnknown`;
@@ -337,13 +371,17 @@ fn resolve_sp_fingerprint(
     secp: &Secp256k1<All>,
     sp_outputs_pending: bool,
 ) -> Result<Option<Fingerprint>, Error> {
-    let derivations = spend_derivations(psbt)?;
+    let mut derivations = Vec::new();
+    for input in &psbt.inputs {
+        derivations.extend(spend_derivations(&input.psbt)?);
+    }
 
     if !derivations.is_empty() {
         let fingerprints: BTreeSet<Fingerprint> =
             derivations.iter().map(|d| d.fingerprint).collect();
         if fingerprints.len() > 1 {
-            return Err(Error::SpInputsDisagree);
+            check_spend_keys(psbt, sp_descriptors, secp)?;
+            return Ok(None);
         }
         let fingerprint = derivations[0].fingerprint;
         let spend_pubkey = derivations[0].spend_pubkey;
@@ -398,11 +436,15 @@ fn resolve_by_input_owner(psbt: &PsbtV2) -> Result<Option<Fingerprint>, Error> {
     }
 }
 
-/// The keys of the eligible inputs (BIP-352) whose ECDH share is still missing for
-/// some recipient scan key, by the fingerprints of their key origins.
-fn share_owners(psbt: &PsbtV2) -> Result<BTreeSet<Fingerprint>, Error> {
+/// The eligible inputs (BIP-352) whose ECDH share is still missing for some recipient
+/// scan key, each with the keys that can give it. `sp_fingerprint` is the key of the silent
+/// payment inputs that name none.
+pub(crate) fn missing_shares(
+    psbt: &PsbtV2,
+    sp_fingerprint: Option<Fingerprint>,
+) -> Result<Vec<(OutPoint, BTreeSet<Fingerprint>)>, Error> {
     let scan_keys = bip375::scan_keys(psbt).map_err(|e| Error::PsbtParse(e.to_string()))?;
-    let mut owners = BTreeSet::new();
+    let mut inputs = Vec::new();
     for input in &psbt.inputs {
         if bip375::eligible_input_pubkey(input)
             .map_err(|e| Error::PsbtParse(e.to_string()))?
@@ -420,10 +462,51 @@ fn share_owners(psbt: &PsbtV2) -> Result<BTreeSet<Fingerprint>, Error> {
                     .is_none();
         }
         if missing {
-            owners.extend(input.psbt.bip32_derivation.values().map(|(fp, _)| *fp));
-            owners.extend(input.psbt.tap_key_origins.values().map(|(_, (fp, _))| *fp));
+            inputs.push((
+                input.previous_output,
+                share_owners(&input.psbt, sp_fingerprint)?,
+            ));
         }
     }
+    Ok(inputs)
+}
+
+/// The keys that can give the ECDH share of `input`: a taproot output counts by its output
+/// key, which only the holder of its internal key can, whichever path spends it.
+fn share_owners(
+    input: &bitcoin::psbt::Input,
+    sp_fingerprint: Option<Fingerprint>,
+) -> Result<BTreeSet<Fingerprint>, Error> {
+    let mut owners: BTreeSet<_> = spend_derivations(input)?
+        .into_iter()
+        .map(|derivation| derivation.fingerprint)
+        .collect();
+    let tweaked = sp_input_tweak(input)
+        .map_err(|e| Error::SpField(e.to_string()))?
+        .is_some();
+    if !owners.is_empty() || tweaked {
+        if owners.is_empty() {
+            owners.extend(sp_fingerprint);
+        }
+        return Ok(owners);
+    }
+    owners.extend(input.bip32_derivation.values().map(|(fp, _)| *fp));
+    let aggregates = musig_input_participants_all(input).map_err(musig_field_error)?;
+    let internal = input
+        .tap_internal_key
+        .filter(|key| {
+            !aggregates
+                .iter()
+                .any(|entry| entry.aggregate.x_only_public_key().0 == *key)
+        })
+        .and_then(|key| input.tap_key_origins.get(&key));
+    match internal {
+        Some((_, (fingerprint, _))) => {
+            owners.insert(*fingerprint);
+        }
+        None => owners.extend(input.tap_key_origins.values().map(|(_, (fp, _))| *fp)),
+    }
+    owners.remove(&Fingerprint::default());
     Ok(owners)
 }
 
@@ -484,6 +567,9 @@ fn signing_capabilities(
             .witness_utxo
             .as_ref()
             .is_some_and(|utxo| utxo.script_pubkey.is_p2tr());
+        for derivation in spend_derivations(&input.psbt)? {
+            *required.entry(derivation.fingerprint).or_default() |= CAPABILITY_SP_ACCOUNTS;
+        }
         for (fingerprint, _) in input.psbt.bip32_derivation.values() {
             *required.entry(*fingerprint).or_default() |= if taproot {
                 CAPABILITY_TAPROOT
@@ -527,19 +613,34 @@ pub fn inspect(
         required.insert(fingerprint);
     }
 
-    let sp_share_owners = if sp_outputs_pending && sp_fingerprint.is_none() {
-        let owners = share_owners(psbt)?;
+    let sp_share_owners = if sp_outputs_pending && (sp_fingerprint.is_none() || required.len() > 1)
+    {
+        let owners: BTreeSet<_> = missing_shares(psbt, sp_fingerprint)?
+            .into_iter()
+            .flat_map(|(_, owners)| owners)
+            .collect();
         // No key owes a share, yet no output is derived: nobody can go on.
-        if owners.is_empty() {
+        if owners.is_empty() && sp_fingerprint.is_none() {
             return Err(Error::SpOutputsUnresolvable);
         }
-        owners
+        // The key that derives the outputs alone owes them to no other.
+        if sp_fingerprint.is_some_and(|fingerprint| owners == BTreeSet::from([fingerprint])) {
+            BTreeSet::new()
+        } else {
+            owners
+        }
     } else {
         BTreeSet::new()
     };
+    // The internal key of a coin spent on a leaf gives a share, though it signs nothing.
+    required.extend(&sp_share_owners);
     let mut required_capabilities = signing_capabilities(psbt, sp_fingerprint)?;
     // Deriving a silent payment output, or giving a share of it, is a send.
-    if let (true, Some(fingerprint)) = (sp_outputs_pending, sp_fingerprint) {
+    if let (true, true, Some(fingerprint)) = (
+        sp_outputs_pending,
+        sp_share_owners.is_empty(),
+        sp_fingerprint,
+    ) {
         *required_capabilities.entry(fingerprint).or_default() |= CAPABILITY_SP_SENDS;
     }
     for fingerprint in &sp_share_owners {
@@ -696,9 +797,12 @@ pub fn musig_completed_fingerprints(
 }
 
 /// Takes what names a signer out of `input`, its MuSig2 round included. Its previous output
-/// and its signatures stay.
+/// and its signatures stay, and its ECDSA keys with no signer: BIP-352 reads the public key
+/// of an input there.
 pub(crate) fn forget_signers(input: &mut bitcoin::psbt::Input) {
-    input.bip32_derivation.clear();
+    for origin in input.bip32_derivation.values_mut() {
+        *origin = (Fingerprint::default(), DerivationPath::master());
+    }
     input.tap_key_origins.clear();
     input.unknown.retain(|key, _| {
         !matches!(
@@ -1468,7 +1572,7 @@ mod tests {
     }
 
     #[test]
-    fn two_sp_inputs_naming_different_fingerprints_disagree() {
+    fn two_sp_inputs_of_unregistered_keys_are_refused() {
         let secp = secp();
         let fp1 = fingerprint(0x0c);
         let fp2 = fingerprint(0x0d);
@@ -1490,8 +1594,8 @@ mod tests {
 
         let result = inspect(&psbt, &[], &secp);
         assert!(
-            matches!(result, Err(Error::SpInputsDisagree)),
-            "expected SpInputsDisagree for two sp inputs naming different fingerprints, got {result:?}"
+            matches!(result, Err(Error::SpKeyUnknown(Some(_)))),
+            "expected SpKeyUnknown when no spend key is registered, got {result:?}"
         );
     }
 

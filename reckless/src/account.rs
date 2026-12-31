@@ -43,11 +43,12 @@ use crate::{
         AccountBackup, AccountTxids, AddressVerifyInfo, BackendErrorKind, BackupBackend,
         BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
         LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress,
-        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
-        TransactionSimulation, TransactionTemplate, TxResult, UnsignedPsbt,
+        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, SpMerge,
+        SpSigningState, TransactionSimulation, TransactionTemplate, TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
+    sp_signing,
     spending::{spenders, with_spender},
     tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
 };
@@ -1076,31 +1077,50 @@ impl Account {
         Ok(psbt)
     }
 
-    /// Finalize a signed PSBT and return transaction hex.
-    pub fn finalize_psbt(&self, signed_psbt_base64: String) -> TxResult {
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        use bitcoin::consensus::encode::serialize_hex;
-
-        let Some(inner) = &self.inner else {
-            return TxResult::failed(BackendErrorKind::Other, "Account not initialized".into());
-        };
-
-        let psbt = match STANDARD.decode(signed_psbt_base64.trim()) {
-            Ok(psbt) => psbt,
-            Err(e) => {
-                return TxResult::failed(
-                    BackendErrorKind::InvalidInput,
-                    format!("Invalid PSBT base64: {e}"),
-                );
+    /// See the bridge declaration.
+    pub fn signing_state(&self, tx_template: &TransactionTemplate, psbt: &[u8]) -> SpSigningState {
+        sp_signing::state(tx_template, psbt, &self.descriptor()).unwrap_or_else(|error| {
+            SpSigningState {
+                error,
+                ..SpSigningState::default()
             }
-        };
+        })
+    }
 
-        match inner.account.finalize(&psbt) {
-            Ok(tx) => TxResult::succeeded(serialize_hex(&tx)),
-            Err(e) => TxResult::failed(
-                BackendErrorKind::Signing,
-                format!("Failed to finalize PSBT: {e}"),
-            ),
+    /// See the bridge declaration.
+    pub fn merge_signed(
+        &self,
+        tx_template: &TransactionTemplate,
+        psbt: &[u8],
+        answer: &[u8],
+    ) -> SpMerge {
+        match sp_signing::merge(tx_template, psbt, answer) {
+            Ok(psbt) => SpMerge {
+                is_ok: true,
+                error: String::new(),
+                psbt,
+            },
+            Err(error) => SpMerge {
+                error,
+                ..SpMerge::default()
+            },
+        }
+    }
+
+    /// See the bridge declaration.
+    pub fn finalize_psbt(&self, tx_template: &TransactionTemplate, psbt: &[u8]) -> TxResult {
+        let Some(inner) = &self.inner else {
+            return TxResult::failed(BackendErrorKind::Other, NOT_INITIALIZED.into());
+        };
+        let finalized = sp_signing::aggregated(tx_template, psbt).and_then(|psbt| {
+            inner
+                .account
+                .finalize(&psbt)
+                .map_err(|e| format!("Failed to finalize PSBT: {e}"))
+        });
+        match finalized {
+            Ok(tx) => TxResult::succeeded(bitcoin::consensus::encode::serialize_hex(&tx)),
+            Err(e) => TxResult::failed(BackendErrorKind::Signing, e),
         }
     }
 
@@ -1120,7 +1140,7 @@ impl Account {
         }
     }
 
-    /// The PSBT `text` holds, spending only the account's unspent coins, with the
+    /// The PSBT `text` holds, spending at least one of the account's unspent coins, with the
     /// transaction it states: a recipient per output, the silent payment change left out,
     /// and the absolute fee. Pure: changes no account state.
     pub fn import_psbt(&self, text: &[u8]) -> PsbtImport {
@@ -1138,17 +1158,21 @@ impl Account {
         let mut input_total: u64 = 0;
         for input in &psbt.inputs {
             let outpoint = input.previous_output.to_string();
-            let coin = coins
-                .iter()
-                .find(|coin| coin.outpoint == outpoint)
-                .ok_or_else(|| {
-                    format!("The PSBT spends {outpoint}, a coin this account does not hold")
-                })?;
+            let Some(coin) = coins.iter().find(|coin| coin.outpoint == outpoint) else {
+                input_total += sp_signing::previous_output(input)
+                    .ok_or_else(|| format!("The PSBT does not tell the amount of {outpoint}"))?
+                    .value
+                    .to_sat();
+                continue;
+            };
             if coin.spent {
                 return Err(format!("The PSBT spends {outpoint}, a coin already spent"));
             }
             input_total += coin.value;
             input_outpoints.push(outpoint);
+        }
+        if input_outpoints.is_empty() {
+            return Err("The PSBT spends no coin of this account".into());
         }
         let change = inner.account.sp_receiver().receiver.get_change_address();
         let mut outputs = Vec::new();
