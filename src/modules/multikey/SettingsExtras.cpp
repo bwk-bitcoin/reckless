@@ -10,6 +10,7 @@
 #include "catalog/display/Label.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/inputs/ComboBox.h"
+#include "catalog/inputs/Toggle.h"
 #include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
@@ -21,6 +22,7 @@
 #include "modules/multikey/RegisterDescriptor.h"
 #include "theme/Palette.h"
 
+#include <QCheckBox>
 #include <QIntValidator>
 #include <QList>
 #include <QRegularExpression>
@@ -237,6 +239,7 @@ void SettingsExtras::init() {
 
     initBackend();
     initRescan();
+    initLockedPaths();
 }
 
 void SettingsExtras::initBackend() {
@@ -307,7 +310,20 @@ void SettingsExtras::initRescan() {
     m_rescan->setVisible(m_backend != nullptr);
 }
 
+void SettingsExtras::initLockedPaths() {
+    m_locked_paths = new catalog::Toggle;
+    m_locked_paths->setChecked(m_controller->lockedPathsAllowed());
+    m_locked_paths_error = new catalog::Label;
+    m_locked_paths_error->setTone(catalog::LabelTone::Error);
+    m_locked_paths_error->setWordWrap(true);
+    m_locked_paths_error->setVisible(false);
+}
+
 void SettingsExtras::doConnect() {
+    connect(m_locked_paths, &QCheckBox::clicked, this, &SettingsExtras::onLockedPathsClicked,
+            qontrol::UNIQUE);
+    connect(m_controller, &MusigAccountController::lockedPathsSaved, this,
+            &SettingsExtras::onLockedPathsSaved, qontrol::UNIQUE);
     connect(m_register_btn, &QPushButton::clicked, this, &SettingsExtras::onRegisterClicked,
             qontrol::UNIQUE);
     connect(m_backend_picker, qOverload<int>(&QComboBox::activated), this,
@@ -344,6 +360,21 @@ void SettingsExtras::view() {
     policy->setContent(
         (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_policy)->push(registerRow));
 
+    auto *lockedText = new catalog::Label(TR("musig-locked-paths-text"));
+    lockedText->setTone(catalog::LabelTone::Secondary);
+    lockedText->setWordWrap(true);
+    auto *lockedRow = (new qontrol::Row)
+                          ->spacing(resolve(Spacing::S))
+                          ->push(m_locked_paths)
+                          ->push(new catalog::Label(TR("musig-locked-paths-allow")))
+                          ->pushSpacer();
+    auto *locked = new catalog::Section(TR("musig-locked-paths"));
+    locked->setContent((new qontrol::Column)
+                           ->spacing(resolve(Spacing::S))
+                           ->push(lockedText)
+                           ->push(lockedRow)
+                           ->push(m_locked_paths_error));
+
     auto *descriptorCard = new catalog::Card(catalog::Card::Role::Inset);
     descriptorCard->setPad(catalog::Card::Pad::M);
     descriptorCard->setContent(m_descriptor);
@@ -354,6 +385,7 @@ void SettingsExtras::view() {
                     ->spacing(resolve(Spacing::L))
                     ->push(backend)
                     ->push(policy)
+                    ->push(locked)
                     ->push(descriptor);
     setLayout(col->layout());
 }
@@ -388,6 +420,19 @@ void SettingsExtras::onBackendActivated(int index) {
     m_backend_picker->setEnabled(false);
     m_backend_error->setVisible(false);
     m_controller->chooseBlockchainBackend(moduleId);
+}
+
+void SettingsExtras::onLockedPathsClicked(bool checked) {
+    m_locked_paths->setEnabled(false);
+    m_locked_paths_error->setVisible(false);
+    m_controller->allowLockedPaths(checked);
+}
+
+void SettingsExtras::onLockedPathsSaved(const QString &error) {
+    m_locked_paths->setEnabled(true);
+    m_locked_paths->setChecked(m_controller->lockedPathsAllowed());
+    m_locked_paths_error->setText(error);
+    m_locked_paths_error->setVisible(!error.isEmpty());
 }
 
 void SettingsExtras::onPluginsChanged() {

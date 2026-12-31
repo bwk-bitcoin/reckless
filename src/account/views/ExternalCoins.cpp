@@ -1,5 +1,6 @@
 #include "account/views/ExternalCoins.h"
 
+#include "account/SendSigning.h"
 #include "catalog/Button.h"
 #include "catalog/SelectRow.h"
 #include "catalog/Variants.h"
@@ -36,11 +37,8 @@ namespace {
 const char *const K_INDEX = "index";
 const char *const K_OUTPOINT = "outpoint";
 
-// An unknown chain blocks nothing: the network has the last word.
-auto usable(const plugin::SpendVariant &path) -> bool {
-    return path.requiredPreimages.isEmpty() &&
-           path.availability != plugin::SpendAvailability::Immature &&
-           path.availability != plugin::SpendAvailability::Spent;
+auto isLocked(const plugin::SpendVariant &path) -> bool {
+    return path.availability == plugin::SpendAvailability::Immature;
 }
 
 } // namespace
@@ -48,9 +46,10 @@ auto usable(const plugin::SpendVariant &path) -> bool {
 // ===== ExternalCoinPicker =====
 
 ExternalCoinPicker::ExternalCoinPicker(const Services &services, IModule *caller,
-                                       const QSet<QString> &taken)
+                                       const QSet<QString> &taken, bool allow_locked)
     : m_services(services),
-      m_taken(taken) {
+      m_taken(taken),
+      m_allow_locked(allow_locked) {
     setWindowTitle(TR("btn-add-external-coin"));
     setWidth(ModalWidth::M);
     m_actions = new catalog::ModalActions;
@@ -169,9 +168,14 @@ auto ExternalCoinPicker::coinRows() -> QList<QWidget *> {
             row->setTitle(toBitcoin(coin.value));
             row->setSub(coin.label.isEmpty() ? shortenOutpoint(coin.outpoint) : coin.label);
             row->setProperty(K_OUTPOINT, coin.outpoint);
-            bool open = std::ranges::any_of(coin.variants, usable);
-            row->setClickable(open);
-            row->setEnabled(open);
+            bool pickable = false;
+            bool open = false;
+            for (const auto &path : coin.variants) {
+                pickable = pickable || usable(path);
+                open = open || (usable(path) && !isLocked(path));
+            }
+            row->setClickable(pickable);
+            row->setEnabled(pickable);
             if (coin.variants.isEmpty()) {
                 row->setNote(TR("external-coin-no-path"));
             } else if (!open) {
@@ -198,7 +202,7 @@ auto ExternalCoinPicker::pathRows() -> QList<QWidget *> {
         row->setProperty(K_INDEX, i);
         row->setClickable(usable(path));
         row->setEnabled(usable(path));
-        if (!usable(path)) {
+        if (!usable(path) || isLocked(path)) {
             row->setNote(TR("external-coin-locked"));
         }
         connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onPathClicked,
@@ -247,6 +251,12 @@ auto ExternalCoinPicker::source() -> Source * {
         }
     }
     return nullptr;
+}
+
+// An unknown chain blocks nothing: the network has the last word.
+auto ExternalCoinPicker::usable(const plugin::SpendVariant &path) const -> bool {
+    return path.requiredPreimages.isEmpty() && (m_allow_locked || !isLocked(path)) &&
+           path.availability != plugin::SpendAvailability::Spent;
 }
 
 void ExternalCoinPicker::pick(const plugin::Coin &coin, const plugin::SpendVariant &path) {
@@ -327,9 +337,10 @@ void ExternalCoinPicker::onBackClicked() {
 
 // ===== ExternalCoins =====
 
-ExternalCoins::ExternalCoins(const Services &services, IModule *caller)
+ExternalCoins::ExternalCoins(const Services &services, IModule *caller, const SendSigning *signing)
     : m_services(services),
-      m_caller(caller) {
+      m_caller(caller),
+      m_signing(signing) {
     m_add_btn = catalog::btnAddExternalCoin();
     m_add_btn->setVisible(m_caller != nullptr);
     connect(m_add_btn, &QPushButton::clicked, this, &ExternalCoins::onAddClicked, qontrol::UNIQUE);
@@ -425,7 +436,8 @@ void ExternalCoins::onAddClicked() {
     for (const auto &entry : m_entries) {
         taken.insert(entry.input.outpoint);
     }
-    auto *picker = new ExternalCoinPicker(m_services, m_caller, taken);
+    auto *picker = new ExternalCoinPicker(m_services, m_caller, taken,
+                                          m_signing != nullptr && m_signing->allowsLockedPaths());
     connect(picker, &ExternalCoinPicker::picked, this, &ExternalCoins::onPicked, qontrol::UNIQUE);
     qontrol::Controller::execModal(picker);
 }

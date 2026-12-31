@@ -2718,6 +2718,10 @@ mod ffi {
             plugin_id: String,
         ) -> bool;
 
+        /// Saves whether a Multikey account lets a spend path still timelocked be picked in
+        /// Send. False, logged, when the config cannot be read or written. Blocks on I/O.
+        fn save_allow_locked_paths(account_name: String, allowed: bool) -> bool;
+
         /// List all existing configs.
         fn list_configs() -> Vec<String>;
         fn list_module_configs(plugin_id: &str) -> Vec<String>;
@@ -2817,6 +2821,9 @@ mod ffi {
         /// The names typed for a Multikey account's spend paths, in the order
         /// `review_policy` lists them: an empty one was not named.
         fn get_path_names(self: &Config) -> Vec<String>;
+
+        /// Whether a spend path still timelocked can be picked in Send.
+        fn get_allow_locked_paths(self: &Config) -> bool;
     }
 
     // ===== Account Methods =====
@@ -4395,8 +4402,9 @@ pub use bbqr::{bbqr_frames, bbqr_scanner_new, bbqr_text_scanner_new, BbqrFrames,
 pub use camera::{camera_list, camera_open, CameraHandle};
 pub use config::{
     app_datadir_migration_error, config_from_file, create_musig_account, create_sp_account,
-    delete_config, list_configs, list_module_configs, new_config, save_blockchain_backend,
-    segwit_descriptor_for, set_datadir, taproot_descriptor_for, Config, CONFIG_FILE,
+    delete_config, list_configs, list_module_configs, new_config, save_allow_locked_paths,
+    save_blockchain_backend, segwit_descriptor_for, set_datadir, taproot_descriptor_for, Config,
+    CONFIG_FILE,
 };
 pub use coordination::{
     coordination_accept, coordination_prepare, coordination_release, transaction_broadcast,

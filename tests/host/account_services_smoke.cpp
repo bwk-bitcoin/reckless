@@ -25,6 +25,7 @@
 #include "catalog/form/LabelCell.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/inputs/ComboBox.h"
+#include "catalog/inputs/Toggle.h"
 #include "host/Host.h"
 #include "host/PluginRegistry.h"
 #include "host/ServiceAssembly.h"
@@ -1540,6 +1541,36 @@ void keepsPickedPath(MusigAccountWidget *widget) {
     combo->setCurrentIndex(0);
 }
 
+// A locked path can be picked, and signed in advance, only while Settings allows it.
+void picksLockedPathOnceAllowed(MusigAccountWidget *widget) {
+    auto *section = widget->findChild<musig::SigningSection *>();
+    auto *combo = section->m_leaf_combo;
+    auto *toggle = backendExtras(widget)->m_locked_paths;
+    const auto last = combo->count() - 1;
+    auto locked = section->m_leaves;
+    locked.leaves[last].spendable = false;
+    auto listLocked = [section, combo, last, &locked] {
+        waitFor([section] { return section->m_leaves_req == 0; }, "no path listing is under way");
+        section->m_refill = true;
+        section->showLeaves(locked);
+        return combo->model()->index(last, 0).flags().testFlag(Qt::ItemIsEnabled);
+    };
+    require(!toggle->isChecked() && !listLocked(), "a locked path cannot be picked by default");
+    toggle->click();
+    waitFor([toggle] { return toggle->isEnabled(); }, "the setting is saved");
+    require(toggle->isChecked() && section->allowsLockedPaths() && listLocked(),
+            "once allowed, it can be picked");
+    combo->setCurrentIndex(last);
+    require(listLocked() && section->m_leaf_index == last, "it stays picked when listed again");
+    toggle->click();
+    waitFor([toggle] { return toggle->isEnabled(); }, "the setting is saved again");
+    require(!listLocked() && section->m_leaf_index != last,
+            "no longer allowed, a path open now is picked instead");
+    section->m_refill = true;
+    section->listLeaves();
+    waitFor([section] { return section->m_leaves_req == 0; }, "the paths are listed again");
+}
+
 auto publicAccount() -> IAccount * {
     for (auto *instance : dynamic_cast<HostImpl *>(Host::get())->liveInstances()) {
         if (instance->id() == MULTIKEY) {
@@ -1832,6 +1863,7 @@ void chainSpendSmoke() {
     reportChainCoin(services.blockchain, key.descriptor);
     unlocksOnNewBlock(widget, services.blockchain);
     keepsPickedPath(widget);
+    picksLockedPathOnceAllowed(widget);
     backendTransactions(services.blockchain, key.descriptor);
     ChainReplies replies;
     QObject::connect(services.transaction, &backend::ITransaction::coinsSelected, &replies,

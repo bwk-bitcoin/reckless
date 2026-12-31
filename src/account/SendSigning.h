@@ -38,6 +38,11 @@ public:
     // Whether Send can show a fee estimate yet.
     [[nodiscard]] virtual auto estimatesFee() const -> bool = 0;
 
+    // Whether the coins of other accounts can be spent through a path still timelocked.
+    [[nodiscard]] virtual auto allowsLockedPaths() const -> bool {
+        return false;
+    }
+
 signals:
     // Send freezes its payments, fee and coins while the step holds a transaction.
     void lockedChanged(bool locked);

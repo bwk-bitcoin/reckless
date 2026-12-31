@@ -1520,6 +1520,10 @@ account's `account::ServiceContext`, which the account controller owns:
 - A coin is spendable when a spend path can spend it now: a Multikey coin whose only paths
   are timelocked is not, until the validated tip meets the lock. Send's spend path picker
   follows the tip too: a block that meets a lock unlocks its path, no coin changing.
+  Settings' "Timelocked spend paths" toggle, off by default and saved in the account's config
+  as `allow_locked_paths`, lets a path still locked be picked there and for a coin of another
+  account, to sign in advance: the network refuses the transaction until the lock is met, so
+  it waits in the PSBT tab. An SP account, which keeps no signed transaction, has no toggle.
 - A coin may be published before the transaction funding it is written (the pinned bwk SP
   scanner notifies coins first). Such a read is not taken as complete: the context reads the
   funds again every second, for up to two minutes or until the history covers every coin,
@@ -1627,7 +1631,7 @@ titles, endpoints and their presentation), and the amount and fee rules from
 - Send also spends coins of other accounts (`account::view::ExternalCoins`). Its picker lists
   what `Host::instances()` gives the account's module: the accounts holding an unspent coin
   on the same network, the coins, then the spend path when a coin has several. A path still
-  timelocked, or one needing a preimage, cannot be picked. The coin goes in
+  timelocked (unless Settings allows it), or one needing a preimage, cannot be picked. The coin goes in
   `externalInputs` with its account's `registrations()`, whatever the selection mode: the
   account's own coins complete the amount. A coin its account pushes as spent leaves the
   transaction, with a message.
@@ -1865,7 +1869,7 @@ payments. The document holds:
 | Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
 | Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
 | Signing devices          | `signers`: the devices of each of the account's keys; with its descriptors, their aliases and registrations in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
-| Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit |
+| Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit, spend path names, `allow_locked_paths` |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
 and leave out, as `BackupInfo` says:

@@ -93,6 +93,10 @@ public:
     // services again over it, the old ones handed back. blockchainBackendFailed() answers a
     // refusal or a failed save.
     void chooseBlockchainBackend(const QString &module_id);
+    // Whether Send lets a spend path still timelocked be picked, off until the user allows it.
+    [[nodiscard]] auto lockedPathsAllowed() const -> bool;
+    // Saves it, answered by lockedPathsSaved().
+    void allowLockedPaths(bool allowed);
     // Adds to `entries`, the keys in Keys by lowercase fingerprint, an entry holding its name
     // alone for each key of the policy not in Keys that has one, a restored backup's.
     void nameAbsentKeys(QHash<QString, KeyEntry> &entries);
@@ -203,6 +207,8 @@ signals:
     void sessionCleared();
     // chooseBlockchainBackend() was refused or could not save: the backend is unchanged.
     void blockchainBackendFailed(QString message);
+    // Answers allowLockedPaths(): why nothing changed, empty once saved.
+    void lockedPathsSaved(QString error);
     // The services were assembled again: blockchainBackendService() may have changed.
     void blockchainBackendChanged();
 
@@ -435,4 +441,5 @@ private:
     // The module the assembled blockchain comes from, null for Electrum or a missing one.
     QPointer<IModule> m_chain_module;
     bool m_backend_saving = false;
+    bool m_allow_locked_paths = false;
 };

@@ -374,7 +374,7 @@ void Send::onFeeToggled() {
 Send::Send(const Services &services, SendSigning *signing, IModule *caller)
     : m_services(services),
       m_signing(signing),
-      m_external(new ExternalCoins(services, caller)) {
+      m_external(new ExternalCoins(services, caller, signing)) {
     qDebug() << "Send::Send()";
     this->init();
     this->doConnect();

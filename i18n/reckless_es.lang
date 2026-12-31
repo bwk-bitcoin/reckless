@@ -1262,6 +1262,18 @@ musig-lock-reason-relative-max
 musig-lock-reason-tip
 => "The chain tip is not known yet: this timelock is counted from it."
 => "Aún no se conoce la altura actual de la cadena: este bloqueo temporal se cuenta desde ella.";;
+musig-locked-paths
+=> "Timelocked spend paths"
+=> "Rutas de gasto con bloqueo temporal";;
+musig-locked-paths-allow
+=> "Allow picking a path still locked"
+=> "Permitir elegir una ruta aún bloqueada";;
+musig-locked-paths-save-failed
+=> "Could not save this setting"
+=> "No se pudo guardar este ajuste";;
+musig-locked-paths-text
+=> "To sign a transaction before its timelock ends. The network refuses it until then: it waits in the PSBT tab."
+=> "Para firmar una transacción antes de que termine su bloqueo temporal. Hasta entonces la red la rechaza: espera en la pestaña PSBT.";;
 musig-locktime-absolute => "From a block height" => "Desde una altura de bloque"
 musig-locktime-date => "Date in the future" => "Fecha futura"
 musig-locktime-none => "No timelock" => "Sin bloqueo temporal"
@@ -1387,6 +1399,9 @@ musig-send-path-locked
 musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
 => "Un firmante ya no tiene su nonce de la ronda 1: se reinició, o la transacción cambió. Se descartaron todos los nonces y firmas parciales; firme de nuevo la ronda 1 con cada cofirmante.";;
+musig-send-sign-early
+=> "Still timelocked: you can sign now, and broadcast from the PSBT tab once the timelock ends."
+=> "Aún con bloqueo temporal: puede firmar ahora y transmitir desde la pestaña PSBT cuando termine el bloqueo.";;
 musig-send-spend-path => "Spend path" => "Ruta de gasto"
 musig-send-threshold => "%1 of %2: %3" => "%1 de %2: %3"
 musig-settings-account => "Account" => "Cuenta"
@@ -1431,6 +1446,9 @@ musig-sign-session-lost-title
 musig-sign-step-nonces => "Nonces" => "Nonces"
 musig-sign-step-partial => "Partial Signatures" => "Firmas parciales"
 musig-sign-title => "Sign" => "Firmar"
+musig-sign-too-early
+=> "The network refuses this transaction until its timelock ends. It is kept in the PSBT tab: broadcast it from there later."
+=> "La red rechaza esta transacción hasta que termine su bloqueo temporal. Se conserva en la pestaña PSBT: transmítala desde allí más tarde.";;
 musig-sign-why-disconnected
 => "Its device is not connected: plug it in and unlock it."
 => "Su dispositivo no está conectado: conéctelo y desbloquéelo.";;

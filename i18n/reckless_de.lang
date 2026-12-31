@@ -1286,6 +1286,16 @@ musig-lock-reason-relative-max
 musig-lock-reason-tip
 => "The chain tip is not known yet: this timelock is counted from it."
 => "Die aktuelle Blockhöhe ist noch nicht bekannt: Diese Zeitsperre wird ab ihr gezählt.";;
+musig-locked-paths => "Timelocked spend paths" => "Zeitgesperrte Ausgabepfade"
+musig-locked-paths-allow
+=> "Allow picking a path still locked"
+=> "Auswahl eines noch gesperrten Pfads erlauben";;
+musig-locked-paths-save-failed
+=> "Could not save this setting"
+=> "Diese Einstellung konnte nicht gespeichert werden";;
+musig-locked-paths-text
+=> "To sign a transaction before its timelock ends. The network refuses it until then: it waits in the PSBT tab."
+=> "Um eine Transaktion vor Ablauf ihrer Zeitsperre zu signieren. Bis dahin lehnt das Netzwerk sie ab: Sie wartet im Tab PSBT.";;
 musig-locktime-absolute => "From a block height" => "Ab einer Blockhöhe"
 musig-locktime-date => "Date in the future" => "Datum in der Zukunft"
 musig-locktime-none => "No timelock" => "Keine Zeitsperre"
@@ -1415,6 +1425,9 @@ musig-send-path-locked
 musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
 => "Ein Unterzeichner hat seine Nonce aus Runde 1 nicht mehr: Er wurde neu gestartet, oder die Transaktion hat sich geändert. Alle Nonces und Teilsignaturen wurden verworfen, signieren Sie Runde 1 erneut mit jedem Mitunterzeichner.";;
+musig-send-sign-early
+=> "Still timelocked: you can sign now, and broadcast from the PSBT tab once the timelock ends."
+=> "Noch zeitgesperrt: Sie können jetzt signieren und nach Ablauf der Zeitsperre im Tab PSBT übertragen.";;
 musig-send-spend-path => "Spend path" => "Ausgabepfad"
 musig-send-threshold => "%1 of %2: %3" => "%1 von %2: %3"
 musig-settings-account => "Account" => "Konto"
@@ -1465,6 +1478,9 @@ musig-sign-session-lost-title
 musig-sign-step-nonces => "Nonces" => "Nonces"
 musig-sign-step-partial => "Partial Signatures" => "Teilsignaturen"
 musig-sign-title => "Sign" => "Signieren"
+musig-sign-too-early
+=> "The network refuses this transaction until its timelock ends. It is kept in the PSBT tab: broadcast it from there later."
+=> "Das Netzwerk lehnt diese Transaktion bis zum Ablauf ihrer Zeitsperre ab. Sie bleibt im Tab PSBT: Übertragen Sie sie später von dort.";;
 musig-sign-why-disconnected
 => "Its device is not connected: plug it in and unlock it."
 => "Sein Gerät ist nicht verbunden: Schließen Sie es an und entsperren Sie es.";;

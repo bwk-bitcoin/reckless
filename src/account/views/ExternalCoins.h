@@ -15,6 +15,10 @@
 class IAccount;
 class IModule;
 
+namespace account {
+class SendSigning;
+} // namespace account
+
 namespace catalog {
 class Button;
 class ModalActions;
@@ -29,12 +33,14 @@ class Column;
 namespace account::view {
 
 // Picks a coin of another open account: the account, the coin, then its spend path when it
-// has several. `taken` are the coins that transaction already spends.
+// has several. `taken` are the coins that transaction already spends. A path still timelocked
+// is picked only with `allow_locked`.
 class ExternalCoinPicker : public catalog::Modal {
     Q_OBJECT
 
 public:
-    ExternalCoinPicker(const Services &services, IModule *caller, const QSet<QString> &taken);
+    ExternalCoinPicker(const Services &services, IModule *caller, const QSet<QString> &taken,
+                       bool allow_locked = false);
 
 signals:
     void picked(IAccount *account, backend::ExternalInput input);
@@ -69,11 +75,13 @@ protected:
     [[nodiscard]] auto coin() const -> std::optional<plugin::Coin>;
     // The answering account's entry, null for one that is gone.
     [[nodiscard]] auto source() -> Source *;
+    [[nodiscard]] auto usable(const plugin::SpendVariant &path) const -> bool;
     void pick(const plugin::Coin &coin, const plugin::SpendVariant &path);
 
 private:
     Services m_services;
     QSet<QString> m_taken;
+    bool m_allow_locked = false;
     QList<Source> m_sources;
     // The account chosen, null while none is.
     QPointer<IAccount> m_account;
@@ -90,8 +98,9 @@ class ExternalCoins : public QWidget {
     Q_OBJECT
 
 public:
-    // `caller` is the module the accounts are read for, null when none can be.
-    ExternalCoins(const Services &services, IModule *caller);
+    // `caller` is the module the accounts are read for, null when none can be. `signing`
+    // tells whether locked paths can be picked, null for no.
+    ExternalCoins(const Services &services, IModule *caller, const SendSigning *signing = nullptr);
 
     [[nodiscard]] auto inputs() const -> QList<backend::ExternalInput>;
     // Says nothing: the caller goes on with its own update.
@@ -120,6 +129,7 @@ protected:
 private:
     Services m_services;
     IModule *m_caller = nullptr;
+    const SendSigning *m_signing = nullptr;
     QList<Entry> m_entries;
     bool m_locked = false;
     catalog::Button *m_add_btn = nullptr;

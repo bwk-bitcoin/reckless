@@ -1390,6 +1390,18 @@ musig-send-spend-path => "Spend path"
 
 musig-send-no-path => "No spend path for these coins"
 
+musig-locked-paths
+=> "Timelocked spend paths";;
+musig-locked-paths-allow
+=> "Allow picking a path still locked";;
+musig-locked-paths-text
+=> "To sign a transaction before its timelock ends. The network refuses it until then: it waits in the PSBT tab.";;
+musig-locked-paths-save-failed
+=> "Could not save this setting";;
+musig-send-sign-early
+=> "Still timelocked: you can sign now, and broadcast from the PSBT tab once the timelock ends.";;
+musig-sign-too-early
+=> "The network refuses this transaction until its timelock ends. It is kept in the PSBT tab: broadcast it from there later.";;
 musig-send-path-locked => "This spend path is still locked by its timelock"
 
 musig-send-no-coins => "No coin to spend yet"

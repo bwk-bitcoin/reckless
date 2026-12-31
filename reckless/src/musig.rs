@@ -3956,6 +3956,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_locked_path_is_signed_before_its_timelock_ends() {
+        let (_directory, account) = chain_account_of(&format!(
+            "tr({},and_v(v:pk({}),older(1000)))",
+            chain_key(CHAIN_SEED, 0),
+            chain_key(92, 2)
+        ));
+        let view = chain_view(&account, 20);
+        let coin = view.outputs[0].outpoint.clone();
+        assert!(account.set_chain_view(view), "report taken");
+        let leaf = account.spend_leaves(vec![coin.clone()]).leaves[1].clone();
+        assert!(!leaf.spendable, "older(1000) is not met 50 blocks on");
+        let template = payment(vec![coin]);
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        let tx = sign_adopted(&account, template, leaf, &unsigned.psbt, &[92]);
+        assert_eq!(
+            tx.input[0].sequence,
+            bitcoin::Sequence::from_height(1000),
+            "the signed transaction waits for the timelock"
+        );
+        assert_eq!(tx.input[0].witness.len(), 3, "it is a complete leaf spend");
+    }
+
     /// The policy of a Liana wsh(): keys 91 and 92 now, two of 91, 92 and 93 after 10 blocks.
     fn liana_wsh() -> String {
         format!(

@@ -17,6 +17,7 @@ namespace catalog {
 class Button;
 class ComboBox;
 class Label;
+class Toggle;
 class ValidatedInput;
 } // namespace catalog
 
@@ -28,7 +29,8 @@ namespace musig {
 
 // What a shared wallet's Settings shows below its servers: its blockchain backend,
 // with a rescan from a height while a plugin supplies it, its policy, with Register
-// Descriptor under it, and its descriptor, each key named by its alias.
+// Descriptor under it, whether Send offers the spend paths still timelocked, and its
+// descriptor, each key named by its alias.
 class SettingsExtras : public QWidget {
     Q_OBJECT
 
@@ -48,6 +50,8 @@ public slots:
     void onRescanClicked();
     void onRescanCompleted(backend::RequestId request_id);
     void onRescanError(backend::RequestId request_id, const QString &message);
+    void onLockedPathsClicked(bool checked);
+    void onLockedPathsSaved(const QString &error);
 
 protected:
     void init();
@@ -60,6 +64,7 @@ protected:
     void showSavedBackend();
     // The height to rescan from, shown only while the chosen plugin supplies the blockchain.
     void initRescan();
+    void initLockedPaths();
     // The alias of each key the keys module knows on the account's network.
     [[nodiscard]] auto keyAliases(const QList<KeyEntry> &keys) const -> QHash<QString, QString>;
 
@@ -84,6 +89,9 @@ private:
     // The rescan asked, 0 for none.
     backend::RequestId m_rescan_req = 0;
     quint64 m_rescan_height = 0;
+    catalog::Toggle *m_locked_paths = nullptr;
+    // A failed save.
+    catalog::Label *m_locked_paths_error = nullptr;
 };
 
 } // namespace musig

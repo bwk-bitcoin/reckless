@@ -98,6 +98,7 @@ void MusigAccountController::onAccountLoaded() {
     if (hasAccountMetadata()) {
         m_blockchain_backend = toQString(accountConfig().get_blockchain_backend());
         m_backend_plugin = toQString(accountConfig().get_blockchain_backend_plugin());
+        m_allow_locked_paths = accountConfig().get_allow_locked_paths();
     }
     m_account = std::move(*m_loading_account);
     m_loading_account = nullptr;
@@ -412,6 +413,28 @@ auto MusigAccountController::pathNames(const rust::Vec<MusigSpendLeaf> &leaves) 
 
 auto MusigAccountController::blockchainBackendMissing() const -> bool {
     return !m_blockchain_backend.isEmpty() && m_chain_module == nullptr;
+}
+
+auto MusigAccountController::lockedPathsAllowed() const -> bool {
+    return m_allow_locked_paths;
+}
+
+void MusigAccountController::allowLockedPaths(bool allowed) {
+    if (!m_account.has_value() || m_stopping || m_stop_requested || endpointsStopping() ||
+        accountDeletionPending()) {
+        emit lockedPathsSaved(TR("account-busy"));
+        return;
+    }
+    auto saved = std::make_shared<bool>(false);
+    enqueueStorage([account = m_services->account().toStdString(), allowed,
+                    saved] { *saved = ::save_allow_locked_paths(rust::String(account), allowed); },
+                   [this, allowed, saved] {
+                       if (*saved) {
+                           m_allow_locked_paths = allowed;
+                       }
+                       emit lockedPathsSaved(*saved ? QString()
+                                                    : TR("musig-locked-paths-save-failed"));
+                   });
 }
 
 void MusigAccountController::chooseBlockchainBackend(const QString &module_id) {

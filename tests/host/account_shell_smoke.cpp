@@ -1182,6 +1182,20 @@ void externalCoinPicked(IModule *owner) {
     external.m_rows->findChild<catalog::Checkbox *>()->setChecked(false);
     require(external.inputs().isEmpty(), "unticking a coin takes it out");
 
+    {
+        account::view::ExternalCoinPicker picker(fakes.services(), owner, {}, true);
+        QObject::connect(&picker, &account::view::ExternalCoinPicker::picked, &external,
+                         &account::view::ExternalCoins::onPicked, qontrol::UNIQUE);
+        emit pickerRows(picker).first()->clicked();
+        auto coins = pickerRows(picker);
+        require(coins.size() == 3 && coins.at(1)->isEnabled() && !coins.at(2)->isEnabled(),
+                "once allowed, a locked coin can be picked, one without path still cannot");
+        emit coins.at(1)->clicked();
+        require(external.inputs().size() == 1 && external.inputs().first().outpoint == locked,
+                "the locked coin is spent in advance");
+        external.clear();
+    }
+
     fakes.blockchain.model.coins = {{.outpoint = onePath}};
     account::view::ExternalCoinPicker own(fakes.services(), owner, {});
     require(pickerRows(own).isEmpty(), "the account that sends is not offered");

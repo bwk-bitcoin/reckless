@@ -129,6 +129,9 @@ pub struct Config {
     /// lists them: an empty one was not named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_names: Vec<String>,
+    /// Whether Send lets a spend path still timelocked be picked, to sign in advance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_locked_paths: bool,
     /// Base directory for account data
     #[serde(skip)]
     pub data_dir: PathBuf,
@@ -217,6 +220,7 @@ impl Config {
             birthday_time: None,
             birthday_height: None,
             path_names: Vec::new(),
+            allow_locked_paths: false,
             data_dir,
             load_error: None,
         }
@@ -487,6 +491,11 @@ impl Config {
     /// The names of the account's spend paths, empty ones unnamed.
     pub fn get_path_names(&self) -> Vec<String> {
         self.path_names.clone()
+    }
+
+    /// Whether a spend path still timelocked can be picked in Send.
+    pub fn get_allow_locked_paths(&self) -> bool {
+        self.allow_locked_paths
     }
 
     /// The first block that can pay the account: 0 when unknown.
@@ -1032,6 +1041,23 @@ pub fn save_blockchain_backend(account_name: String, module_id: String, plugin_i
         Ok(()) => true,
         Err(e) => {
             log::error!("failed to save the blockchain backend of '{account_name}': {e}");
+            false
+        }
+    }
+}
+
+/// Saves whether the account `account_name` lets a spend path still timelocked be picked.
+/// Blocks on storage I/O.
+pub fn save_allow_locked_paths(account_name: String, allowed: bool) -> bool {
+    match Config::from_file(account_name.clone())
+        .map_err(|e| e.to_string())
+        .and_then(|mut config| {
+            config.allow_locked_paths = allowed;
+            config.write_file()
+        }) {
+        Ok(()) => true,
+        Err(e) => {
+            log::error!("failed to save the locked paths setting of '{account_name}': {e}");
             false
         }
     }

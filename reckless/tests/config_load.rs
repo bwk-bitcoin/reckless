@@ -16,8 +16,8 @@ use std::{
 
 use common::{descriptor_from_mnemonic, TEST_MNEMONIC};
 use reckless::{
-    config_from_file, create_musig_account, save_blockchain_backend, set_datadir, Config,
-    MusigCreationRequest, Network,
+    config_from_file, create_musig_account, save_allow_locked_paths, save_blockchain_backend,
+    set_datadir, Config, MusigCreationRequest, Network,
 };
 use temp_dir::TempDir;
 
@@ -300,6 +300,36 @@ fn blockchain_backend_round_trips_through_the_multikey_config() {
         stored_entry(&electrum, "blockchain_backend"),
         None,
         "Electrum saved back leaves no blockchain_backend entry"
+    );
+}
+
+#[test]
+fn locked_paths_are_refused_until_allowed() {
+    shared_datadir();
+    let account_name = "locked_paths";
+    write_valid_config(account_name);
+    let fresh = config_from_file(account_name.to_string());
+    assert!(fresh.is_ok(), "the config loads: {}", fresh.get_error());
+    assert!(!fresh.get_allow_locked_paths(), "refused by default");
+    assert_eq!(
+        stored_entry(&fresh, "allow_locked_paths"),
+        None,
+        "the default is not stored"
+    );
+    for allowed in [true, false] {
+        assert!(
+            save_allow_locked_paths(account_name.to_string(), allowed),
+            "{allowed} saves"
+        );
+        assert_eq!(
+            config_from_file(account_name.to_string()).get_allow_locked_paths(),
+            allowed,
+            "{allowed} reads back"
+        );
+    }
+    assert!(
+        !save_allow_locked_paths("no_such_account".to_string(), true),
+        "a missing account saves nothing"
     );
 }
 

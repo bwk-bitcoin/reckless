@@ -46,6 +46,13 @@ auto toQString(const rust::String &value) -> QString {
     return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
 }
 
+// A coin of another account is spent through a path still timelocked.
+auto spendsLockedCoin(const backend::TransactionTemplate &tx) -> bool {
+    return std::ranges::any_of(tx.externalInputs, [](const backend::ExternalInput &input) {
+        return input.variant.availability == plugin::SpendAvailability::Immature;
+    });
+}
+
 } // namespace
 
 SigningSection::SigningSection(MusigAccountController *controller,
@@ -82,6 +89,10 @@ auto SigningSection::addressRefusal(const QString &address) const -> QString {
                                                               : QString();
 }
 
+auto SigningSection::allowsLockedPaths() const -> bool {
+    return m_controller->lockedPathsAllowed();
+}
+
 auto SigningSection::estimatesFee() const -> bool {
     return chosenLeaf() != nullptr;
 }
@@ -100,6 +111,7 @@ void SigningSection::init() {
         (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_leaf_title)->push(comboRow);
 
     m_reason_label = new Label(LabelRole::Caption);
+    m_reason_label->setWordWrap(true);
     m_reason_label->setVisible(false);
     m_save_warning_label = new Label(LabelRole::Caption);
     m_save_warning_label->setWordWrap(true);
@@ -128,6 +140,8 @@ void SigningSection::doConnect() {
             &SigningSection::onSessionCleared, qontrol::UNIQUE);
     connect(m_controller, &MusigAccountController::saveWarningChanged, this,
             &SigningSection::onSaveWarningChanged, qontrol::UNIQUE);
+    connect(m_controller, &MusigAccountController::lockedPathsSaved, this,
+            &SigningSection::onLockedPathsSaved, qontrol::UNIQUE);
     connect(m_leaf_combo, &QComboBox::currentIndexChanged, this, &SigningSection::onSpendLeafPicked,
             qontrol::UNIQUE);
     connect(m_sign_btn, &QPushButton::clicked, this, &SigningSection::onSignClicked,
@@ -281,7 +295,7 @@ auto SigningSection::keptLeafIndex(std::size_t previous_count,
         return -1;
     }
     if (m_picked_index >= 0 && std::cmp_less(m_picked_index, leaves.size()) &&
-        leaves[m_picked_index].spendable) {
+        canPick(leaves[m_picked_index])) {
         return m_picked_index;
     }
     // A restored PSBT lists its own path alone.
@@ -289,6 +303,10 @@ auto SigningSection::keptLeafIndex(std::size_t previous_count,
         return m_leaf_index;
     }
     return defaultLeafIndex(keys);
+}
+
+auto SigningSection::canPick(const MusigSpendLeaf &leaf) const -> bool {
+    return leaf.spendable || m_controller->lockedPathsAllowed();
 }
 
 auto SigningSection::leavesListed() const -> bool {
@@ -332,8 +350,9 @@ void SigningSection::showLeaves(const MusigSpendLeaves &leaves) {
         for (std::size_t i = 0; i < m_leaves.leaves.size(); ++i) {
             const auto &leaf = m_leaves.leaves[i];
             m_leaf_combo->addItem(leafText(leaf, m_leaf_names.value(static_cast<int>(i)), keys));
-            // A path its timelock still holds is shown, greyed out, and cannot be picked.
-            m_leaf_combo->setItemEnabled(static_cast<int>(i), leaf.spendable);
+            // A path its timelock still holds is shown, greyed out, and cannot be picked
+            // unless Settings allows it.
+            m_leaf_combo->setItemEnabled(static_cast<int>(i), canPick(leaf));
         }
         m_leaf_combo->setCurrentIndex(index);
     }
@@ -387,10 +406,13 @@ void SigningSection::updateSignState() {
         reason = toQString(m_leaves.error);
     } else if (leaf == nullptr) {
         reason = TR("musig-send-no-path");
-    } else if (!leaf->spendable) {
+    } else if (!canPick(*leaf)) {
         reason = TR("musig-send-path-locked");
     }
     m_sign_btn->setEnabled(reason.isEmpty());
+    if (reason.isEmpty() && (!leaf->spendable || spendsLockedCoin(*m_tx))) {
+        reason = TR("musig-send-sign-early");
+    }
     m_reason_label->setText(reason);
     m_reason_label->setVisible(!reason.isEmpty());
 }
@@ -639,6 +661,11 @@ void SigningSection::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
     }
     emit lockedChanged(true);
     updateSignState();
+}
+
+void SigningSection::onLockedPathsSaved([[maybe_unused]] const QString &error) {
+    m_refill = true;
+    onChainChanged();
 }
 
 void SigningSection::onSaveWarningChanged(const QString &message) {

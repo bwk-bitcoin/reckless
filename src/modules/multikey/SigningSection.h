@@ -46,6 +46,7 @@ public:
     [[nodiscard]] auto addressRefusal(const QString &address) const -> QString override;
     // Once a spend path is chosen: the fee depends on it.
     [[nodiscard]] auto estimatesFee() const -> bool override;
+    [[nodiscard]] auto allowsLockedPaths() const -> bool override;
     // The spend paths shown are those of the coins selected now.
     [[nodiscard]] auto leavesListed() const -> bool;
 
@@ -81,6 +82,8 @@ public slots:
     void onSavedPsbtRestored(const SavedPsbtEntry &entry);
     void onSessionCleared();
     void onSaveWarningChanged(const QString &message);
+    // Settings may offer the paths still timelocked, or no longer.
+    void onLockedPathsSaved(const QString &error);
 
 protected:
     void init();
@@ -92,10 +95,12 @@ protected:
     [[nodiscard]] static auto leafText(const MusigSpendLeaf &leaf, const QString &name,
                                        const QHash<QString, KeyEntry> &keys) -> QString;
     // The path to select in m_leaves, listed again after `previous_count` ones: the one the
-    // user picked while it is spendable, else the selected one, else the default. A path is
+    // user picked while it can be, else the selected one, else the default. A path is
     // its position: its leaf hash changes with the first coin spent.
     [[nodiscard]] auto keptLeafIndex(std::size_t previous_count,
                                      const QHash<QString, KeyEntry> &keys) const -> int;
+    // Spendable now, or offered while still timelocked.
+    [[nodiscard]] auto canPick(const MusigSpendLeaf &leaf) const -> bool;
     void selectLeaf(int index);
     // Asks the controller for the spend paths of m_outpoints, or once more after the request
     // in flight. An account that cannot be read now has none.

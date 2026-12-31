@@ -827,6 +827,13 @@ void SignModal::onBroadcastFinished(backend::RequestId request_id,
         accept();
         return;
     }
+    // The reject reason of a transaction whose timelock is not met yet.
+    if (result.error.contains(QStringLiteral("non-final")) ||
+        result.error.contains(QStringLiteral("non-BIP68-final"))) {
+        showFailure(Failure::Sign, TR("musig-sign-too-early"));
+        refresh();
+        return;
+    }
     showFailure(Failure::Sign, TR("confirm-send-failed").arg(result.error));
     refresh();
 }

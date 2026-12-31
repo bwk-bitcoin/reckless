@@ -373,10 +373,10 @@ endpoint-unknown => "Unknown endpoint '%1'" => "Servidor “%1” desconhecido"
 external-coin-gone
 => "A coin of %1 is no longer available: it left the transaction."
 => "Uma moeda de %1 já não está disponível: saiu da transação.";;
-external-coin-locked => "Locked for now" => "Bloqueada por agora"
+external-coin-locked => "Locked for now" => "Bloqueada por enquanto"
 external-coin-no-path
 => "Its account does not tell how to spend it"
-=> "A sua conta não indica como a gastar";;
+=> "Sua conta não indica como gastá-la";;
 external-coin-none
 => "No other open account has a coin to spend on this network."
 => "Nenhuma outra conta aberta tem uma moeda para gastar nesta rede.";;
@@ -384,7 +384,7 @@ external-coin-pick-account
 => "Choose the account the coin is from."
 => "Escolha a conta de onde vem a moeda.";;
 external-coin-pick-coin => "Choose the coin to spend." => "Escolha a moeda a gastar."
-external-coin-pick-path => "Choose how to spend it." => "Escolha como a gastar."
+external-coin-pick-path => "Choose how to spend it." => "Escolha como gastá-la."
 external-coins => "Coins of other accounts" => "Moedas de outras contas"
 fee-default => "Default" => "Padrão"
 fee-fast => "Fast" => "Rápida"
@@ -1252,6 +1252,18 @@ musig-lock-reason-relative-max
 musig-lock-reason-tip
 => "The chain tip is not known yet: this timelock is counted from it."
 => "A altura atual da cadeia ainda não é conhecida: este bloqueio temporal é contado a partir dela.";;
+musig-locked-paths
+=> "Timelocked spend paths"
+=> "Caminhos de gasto com bloqueio temporal";;
+musig-locked-paths-allow
+=> "Allow picking a path still locked"
+=> "Permitir escolher um caminho ainda bloqueado";;
+musig-locked-paths-save-failed
+=> "Could not save this setting"
+=> "Não foi possível salvar esta configuração";;
+musig-locked-paths-text
+=> "To sign a transaction before its timelock ends. The network refuses it until then: it waits in the PSBT tab."
+=> "Para assinar uma transação antes do fim do seu bloqueio temporal. Até lá, a rede a recusa: ela espera na aba PSBT.";;
 musig-locktime-absolute => "From a block height" => "A partir de uma altura de bloco"
 musig-locktime-date => "Date in the future" => "Data futura"
 musig-locktime-none => "No timelock" => "Sem bloqueio temporal"
@@ -1379,6 +1391,9 @@ musig-send-path-locked
 musig-send-session-lost
 => "A signer no longer holds its round 1 nonce: it restarted, or the transaction changed. Every nonce and partial signature was dropped, sign round 1 again with every cosigner."
 => "Um signatário não tem mais seu nonce da rodada 1: ele reiniciou, ou a transação mudou. Todos os nonces e assinaturas parciais foram descartados; assine a rodada 1 novamente com cada cossignatário.";;
+musig-send-sign-early
+=> "Still timelocked: you can sign now, and broadcast from the PSBT tab once the timelock ends."
+=> "Ainda bloqueado: você pode assinar agora e transmitir pela aba PSBT quando o bloqueio temporal terminar.";;
 musig-send-spend-path => "Spend path" => "Caminho de gasto"
 musig-send-threshold => "%1 of %2: %3" => "%1 de %2: %3"
 musig-settings-account => "Account" => "Conta"
@@ -1425,6 +1440,9 @@ musig-sign-session-lost-title
 musig-sign-step-nonces => "Nonces" => "Nonces"
 musig-sign-step-partial => "Partial Signatures" => "Assinaturas parciais"
 musig-sign-title => "Sign" => "Assinar"
+musig-sign-too-early
+=> "The network refuses this transaction until its timelock ends. It is kept in the PSBT tab: broadcast it from there later."
+=> "A rede recusa esta transação até o fim do seu bloqueio temporal. Ela fica na aba PSBT: transmita-a de lá mais tarde.";;
 musig-sign-why-disconnected
 => "Its device is not connected: plug it in and unlock it."
 => "Seu dispositivo não está conectado: conecte-o e desbloqueie-o.";;
