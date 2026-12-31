@@ -14,8 +14,8 @@
 #include "modules/multikey/MusigAccountController.h"
 #include "modules/multikey/MusigAccountWidget.h"
 #include "modules/multikey/MusigPlugin.h"
-#include "modules/multikey/SavedPsbts.h"
 #include "modules/multikey/SigningSection.h"
+#include "modules/shared/SavedPsbts.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -127,7 +127,7 @@ void exportModal() {
             "an unnamed PSBT is named after the time");
 }
 
-void importOnTab(musig::SavedPsbts &tab, const QString &clipboard, const QString &expected) {
+void importOnTab(SavedPsbts &tab, const QString &clipboard, const QString &expected) {
     bool ran = false;
     onModal<account::ImportPsbt>(
         [&clipboard, &expected](account::ImportPsbt &modal) {
@@ -167,8 +167,8 @@ void psbtTransferSmoke(const QString &account, const QString &psbt_file, const Q
     waitFor([controller] { return controller->screen(QStringLiteral("psbt")).has_value(); },
             "the PSBT tab is built");
     controller->loadPanel(QStringLiteral("psbt"));
-    auto *tab = qobject_cast<musig::SavedPsbts *>(
-        controller->screen(QStringLiteral("psbt")).value_or(nullptr));
+    auto *tab =
+        qobject_cast<SavedPsbts *>(controller->screen(QStringLiteral("psbt")).value_or(nullptr));
     require(tab != nullptr, "the PSBT tab is the saved PSBTs view");
 
     SavedPsbtList listed;

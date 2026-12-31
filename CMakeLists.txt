@@ -153,8 +153,14 @@ set(RECKLESS_APP_SOURCES
     src/MainWindow.cpp
     src/modules/shared/AccountLifecycle.h
     src/modules/shared/AccountLifecycle.cpp
+    src/modules/shared/SavedPsbtAccount.h
+    src/modules/shared/SavedPsbtAccount.cpp
+    src/modules/shared/SavedPsbts.h
+    src/modules/shared/SavedPsbts.cpp
     src/modules/shared/AccountLabels.h
     src/modules/shared/AccountLabels.cpp
+    src/modules/shared/AccountPsbts.h
+    src/modules/shared/AccountPsbts.cpp
     src/modules/shared/AccountTransactions.h
     src/modules/shared/AccountTransactions.cpp
     src/modules/sp/AccountController.h
@@ -279,8 +285,6 @@ set(RECKLESS_APP_SOURCES
     src/modules/multikey/SettingsExtras.cpp
     src/modules/multikey/SigningSection.h
     src/modules/multikey/SigningSection.cpp
-    src/modules/multikey/SavedPsbts.h
-    src/modules/multikey/SavedPsbts.cpp
     src/modules/multikey/SignModal.h
     src/modules/multikey/SignModal.cpp
     src/modules/multikey/RegisterDescriptor.h

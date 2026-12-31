@@ -11,7 +11,7 @@
 #include <Qontrol>
 #include <reckless.h>
 
-class MusigAccountController;
+class SavedPsbtAccount;
 class QDialog;
 class QResizeEvent;
 
@@ -27,8 +27,6 @@ class LabelCell;
 class ModalActions;
 class RowClickTable;
 } // namespace catalog
-
-namespace musig {
 
 class ConfirmPsbtDelete final : public catalog::Modal {
     Q_OBJECT
@@ -56,7 +54,7 @@ private:
     catalog::ModalActions *m_actions = nullptr;
 };
 
-// The Multikey PSBT tab: one row per saved transaction, last edited, signatures in,
+// The PSBT tab of an account: one row per saved transaction, last edited, signatures in,
 // label, status, amount, Export (its PSBT as base64). A click on a row opens it: a draft
 // in Send, a broadcast one in its transaction details, a deprecated one in the details
 // of the transaction that replaced it. Import PSBT saves one more, or merges it. A
@@ -66,7 +64,7 @@ class SavedPsbts final : public qontrol::Screen {
     Q_OBJECT
 
 public:
-    SavedPsbts(MusigAccountController *controller, const account::Services &services);
+    SavedPsbts(SavedPsbtAccount *controller, const account::Services &services);
 
 public slots:
     void onRefresh();
@@ -103,7 +101,7 @@ protected:
     void execOverRows(QDialog *modal);
 
 private:
-    MusigAccountController *m_controller = nullptr;
+    SavedPsbtAccount *m_controller = nullptr;
     account::Services m_services;
     QWidget *m_main_widget = nullptr;
     catalog::RowClickTable *m_table = nullptr;
@@ -129,5 +127,3 @@ private:
     bool m_loading = false;
     bool m_dirty = false;
 };
-
-} // namespace musig

@@ -25,10 +25,10 @@ class Label;
 } // namespace catalog
 
 // The signing step of an sp account's Send: Sign finalizes the crafted transaction into
-// a PSBT (ITransaction::finalize()) and has the keys module sign it at once, then
-// Broadcast sends it (IBlockchain::broadcast()), or Cancel lets it go. Export, in the
-// actions, hands that PSBT out as base64; Import, under them, takes one in, shown in Send
-// as if crafted here, Sign signing it in place of the crafted one.
+// a PSBT (ITransaction::finalize()), saves it and has the keys module sign it at once, then
+// Broadcast sends it (IBlockchain::broadcast()), or Cancel lets it go, still saved. Export,
+// in the actions, hands that PSBT out as base64; Import, under them, saves one. A saved PSBT
+// opened shows in Send as if crafted here, Sign signing it in place of the crafted one.
 class SpSigning final : public account::SendSigning {
     Q_OBJECT
 
@@ -42,9 +42,8 @@ public:
     [[nodiscard]] auto estimatesFee() const -> bool override;
 
 signals:
-    // Emitted from the worker threads; queued to the GUI thread receivers.
+    // Emitted from a worker thread; queued to the GUI thread receiver.
     void validationReady(PsbtValidation result);
-    void signReady(TxResult result);
 
 public slots:
     void onSignClicked();
@@ -53,6 +52,16 @@ public slots:
     void onExportClicked();
     void onImportClicked();
     void onImportText(const QByteArray &text);
+    void onPsbtImported(const SavedPsbtImport &result);
+    void onSavedPsbtFailed(const QString &message);
+    // The saved PSBT opened shows in Send, frozen.
+    void onSavedPsbtRestored(const SavedPsbtEntry &entry);
+    // The one held got more signatures from elsewhere.
+    void onActivePsbtChanged(const SavedPsbtEntry &entry);
+    void onActivePsbtDeleted();
+    void onSaveWarningChanged(const QString &message);
+    void onPsbtStarted(const SavedPsbtRestore &result);
+    void onSignaturesMerged(const SpMerge &merged);
     void onValidationResult(PsbtValidation result);
     void onSignerSigned(ReqId req_id, const QString &psbt_v2_hex);
     void onSignerError(std::optional<ReqId> req_id, const QString &message);
@@ -60,7 +69,6 @@ public slots:
     void onSignResult(TxResult result);
     void onBroadcastFinished(backend::RequestId request_id, const backend::BroadcastResult &result);
     void onBroadcastError(backend::RequestId request_id, const QString &message);
-    void onLabelError(backend::RequestId request_id, const QString &message);
     // A finalize() failure gives its reason as error() of request 0.
     void onTransactionError(backend::RequestId request_id, const QString &message);
 
@@ -76,28 +84,26 @@ protected:
     void showSignerStep();
     void requestSignature(IKeys *keys, const SpSignRequest &request);
     void finalizeSigned();
+    void showSigned(const QString &tx_hex);
     // Keeps the shares and signatures got so far, when other wallets sign too: Sign goes on
     // with the keys left, Export and Import have the others sign elsewhere.
     // `status` says what is missing.
     void pauseSigning(const QString &status);
-    // Adds the signatures of `answer` to the PSBT being signed. Its error, empty when done.
-    auto mergeAnswer(const QByteArray &answer) -> QString;
     void failSigning(const QString &error);
     // Stops listening to the keys module once the signing request has its answer.
     void disconnectSigner() const;
     // Sign, Export and Import before signing, the signed pill, Cancel and Broadcast
-    // after. Cancel also lets go of an imported PSBT, or of a paused transaction.
+    // after. Cancel also lets go of a saved PSBT opened, or of a paused transaction.
     void updateButtons();
-    // The PSBT Sign would sign: the paused one, the imported one, else the crafted transaction
+    // The PSBT Sign would sign: the paused one, the saved one opened, else the crafted transaction
     // finalized (its reason, on failure, in m_finalize_error).
     auto unsignedPsbt() -> std::optional<QByteArray>;
-    // Shows the imported transaction in Send, frozen, with its inputs of other wallets.
-    void restoreImported(const rust::Vec<SavedPsbtInput> &foreign);
-    // Lets go of the prepared or signed transaction, and Send of its payments.
+    // Forgets the transaction held.
+    void reset();
+    // Lets go of the prepared or signed transaction, still saved, and Send of its payments.
     void dropTransaction();
     // A prepare failure as the user reads it: what failed, then why when known.
     [[nodiscard]] static auto failureText(const QString &reason) -> QString;
-    void saveRecipientLabels();
     // The broadcast answered: `error` is empty once the network accepted it.
     void finishBroadcast(const QString &error);
 
@@ -113,8 +119,9 @@ private:
     catalog::Button *m_import_btn = nullptr;
     catalog::Label *m_status_label = nullptr;
     QPointer<account::ImportPsbt> m_import;
-    // The PSBT imported and held, empty when none: m_tx is the transaction it states.
-    QByteArray m_imported_psbt;
+    catalog::Label *m_save_warning_label = nullptr;
+    // The saved PSBT opened and not asked to sign yet, empty when none: m_tx is its transaction.
+    QByteArray m_held_psbt;
     // The transaction Send forms now.
     std::optional<backend::TransactionTemplate> m_tx = std::nullopt;
     // The transaction being signed or held signed, and its PSBTv2 with the signatures got so
@@ -128,10 +135,7 @@ private:
     QString m_asked_key;
     QStringList m_skipped_keys;
     QString m_signed_tx_hex;
-    // The descriptions given to its recipients, saved once it is broadcast.
-    QList<backend::Label> m_recipient_labels;
     ReqId m_sign_req_id = 0;
     backend::RequestId m_broadcast_req = 0;
-    QSet<backend::RequestId> m_label_requests;
     QString m_finalize_error;
 };

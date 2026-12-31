@@ -139,10 +139,6 @@ impl WalletBackup {
             .flat_map(|keys| keys.values())
             .any(|key| holds_entries(&key["proof_of_registration"]))
     }
-
-    pub fn has_psbts(&self) -> bool {
-        holds_entries(&self.psbts)
-    }
 }
 
 impl Account {

@@ -83,8 +83,8 @@
 #include "interfaces/backend/transaction.h"
 #include "interfaces/host.h"
 #include "modules/multikey/MusigAccountController.h"
-#include "modules/multikey/SavedPsbts.h"
 #include "modules/multikey/SigningSection.h"
+#include "modules/shared/SavedPsbts.h"
 #include "modules/sp/AccountController.h"
 #include "modules/sp/SpSigning.h"
 #include "theme/Icon.h"
@@ -939,8 +939,6 @@ void broadcastOutcomes() {
                          qontrol::UNIQUE);
         signing.m_tx_template = backend::TransactionTemplate{.inputs = {OUTPOINT_A}};
         signing.m_signed_tx_hex = QStringLiteral("0200");
-        backend::LabelKey recipient{.kind = backend::LabelKind::Address, .id = RECIPIENT};
-        signing.m_recipient_labels = {{.key = recipient, .text = QStringLiteral("rent")}};
         MessageCatcher catcher;
         QTimer timer;
         QObject::connect(&timer, &QTimer::timeout, &catcher, &MessageCatcher::onTimeout,
@@ -959,9 +957,6 @@ void broadcastOutcomes() {
                         spy.sent == 0,
                     "a rejected or unknown fate is a failure with its error, never sent");
         }
-        require(view.services.labels->label(recipient) ==
-                    (sent ? QStringLiteral("rent") : QString()),
-                "the recipient's description is saved with an accepted broadcast only");
         require(signing.m_signed_tx_hex.isEmpty() && !signing.m_tx_template.has_value(),
                 "the step lets go of the transaction either way");
     }
@@ -1349,7 +1344,7 @@ void dashboardFit(const char *locale) {
     auto *multikeySend = new account::view::Send(
         view.services, new musig::SigningSection(&controller, view.services));
     multikey.insertPanel(new qontrol::Panel(multikeySend, "send"));
-    auto *psbts = new musig::SavedPsbts(&controller, view.services);
+    auto *psbts = new SavedPsbts(&controller, view.services);
     multikey.insertPanel(new qontrol::Panel(psbts, "psbt"));
     multikey.insertPanel(new qontrol::Panel(new account::view::History(view.services), "history"));
     multikey.insertPanel(new qontrol::Panel(new account::view::Coins(view.services), "coins"));
@@ -1429,7 +1424,7 @@ void replacingOpensWithoutDraftNotes() {
     MusigAccountController controller(QStringLiteral("missing-replacing-account"), nullptr);
     waitFor([&controller] { return !controller.accountLoading(); },
             "the missing account opening finishes");
-    musig::SavedPsbts psbts(&controller, view.services);
+    SavedPsbts psbts(&controller, view.services);
     auto draft = replacedDraft();
     draft.warning = "Inputs are spent by another transaction.";
     SavedPsbtEntry sent;

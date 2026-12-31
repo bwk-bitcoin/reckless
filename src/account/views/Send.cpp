@@ -338,7 +338,12 @@ void Send::restoreTransaction(const backend::TransactionTemplate &transaction,
         m_outputs.insert(m_output_id - 1, output);
     }
     m_selected_coins = inputs;
-    m_external->clear();
+    m_selected_coins.removeIf([&transaction](const backend::Coin &coin) {
+        return std::ranges::any_of(transaction.externalInputs, [&coin](const auto &input) {
+            return input.outpoint == coin.outpoint;
+        });
+    });
+    m_external->restore(transaction.externalInputs);
     m_auto_selected_outpoints.clear();
     m_auto_coin_selection->setChecked(false);
     m_estimated_fee = transaction.fee;

@@ -48,20 +48,21 @@ public:
     virtual ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) = 0;
     // The PSBTs the account saves, those of its transactions being signed or signed, newest
     // first. This and the three requests below need the PSBTs grant with the Accounts one.
-    // An sp account saves none: it answers an empty list here and error() to the others.
     virtual ReqId savedPsbts() = 0;
     // Saves a PSBT for the user to sign. It must spend at least one coin of the account, and
-    // tell the spend path of each of its inputs of the account. Merged when its transaction is already
-    // saved, as updatePsbt().
+    // tell the spend path of each of its inputs of the account. Merged when its transaction is
+    // already saved, as updatePsbt().
     virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;
-    // Merges the signatures and MuSig2 data `psbt_v2_hex` holds into the saved PSBT of the
-    // same transaction, nothing else of it; error() when none is saved, or once finalized.
+    // Merges the signatures, the MuSig2 data and the silent payment shares and proofs
+    // `psbt_v2_hex` holds into the saved PSBT of the same transaction, nothing else of it;
+    // error() when none is saved, or once finalized.
     virtual ReqId updatePsbt(const QString &psbt_v2_hex) = 0;
     // Builds the transaction of `transaction` from the account's coins, picking them when it
     // names none, and saves its PSBT, unsigned: a new one when `txid` is empty, else in place
-    // of the saved PSBT of hex txid `txid`. That one keeps its label and its spend path,
-    // loses its signatures and takes a new txid; error() once it is finalized or while the
-    // user has it open to sign.
+    // of the saved PSBT plugin::SavedPsbt::txid `txid`. That one keeps its label and its spend
+    // path, loses its signatures and takes a new txid; error() once it is finalized or while
+    // the user has it open to sign. Without outputs, everything but the fee goes to the
+    // account's change: its inputs must then be named.
     virtual ReqId setPsbtTemplate(const QString &txid,
                                   const backend::TransactionTemplate &transaction) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;
@@ -101,12 +102,13 @@ signals:
     void transaction(ReqId req_id, plugin::TransactionDetails transaction);
     void labelSaved(ReqId req_id);
     void savedPsbts(ReqId req_id, QList<plugin::SavedPsbt> psbts);
-    // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as the PSBT of hex txid `txid`.
+    // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as plugin::SavedPsbt::txid `txid`.
     void psbtSaved(ReqId req_id, QString txid);
-    // The saved PSBT of hex txid `txid` was created, signed, changed, labelled, finalized,
-    // broadcast or deleted, by the user or through this interface: savedPsbts() tells what it
-    // is now. A transaction changed for another gives both txids, the former no longer saved.
-    // Needs the PSBTs grant with the Accounts one. An sp account never emits it.
+    // The saved PSBT plugin::SavedPsbt::txid `txid` was created, signed, changed, labelled,
+    // finalized, broadcast or deleted, by the user or through this interface: savedPsbts()
+    // tells what it is now. A transaction changed for another, or whose txid is known from now
+    // on, gives both values, the former no longer saved.
+    // Needs the PSBTs grant with the Accounts one.
     void psbtChanged(QString txid);
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);

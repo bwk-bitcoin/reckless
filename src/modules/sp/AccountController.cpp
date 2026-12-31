@@ -8,25 +8,29 @@
 #include "account/Services.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
+#include "account/views/Send.h"
 #include "catalog/feedback/MessageModal.h"
 #include "i18n/Tr.h"
 #include "metatypes.h"
+#include "modules/shared/SavedPsbts.h"
 #include <Qontrol>
 #include <common.h>
 #include <qlogging.h>
 #include <string>
 #include <utility>
 
+using account::services::toQString;
+
 // The widget owns the controller: deleting it on stopped() frees both.
 AccountController::AccountController(const QString &account, AccountWidget *widget)
-    : AccountLifecycle(widget) {
+    : SavedPsbtAccount(widget) {
     m_widget = widget;
     // Before the account loads, so its services follow the load.
     m_services = new SpServices(account, this);
     init(account);
 }
 
-AccountController::AccountController(AccountWidget *widget) : AccountLifecycle(widget) {
+AccountController::AccountController(AccountWidget *widget) : SavedPsbtAccount(widget) {
     m_widget = widget;
 }
 
@@ -181,6 +185,7 @@ void AccountController::onCoinsPolled(const SpendCoinsResult &coins, const CoinS
     }
     emit updateCoins(coins);
     emit updateBalance(balance);
+    refreshActiveWarning();
     if (std::exchange(m_poll_again, false)) {
         pollCoins();
     }
@@ -338,7 +343,10 @@ auto AccountController::loadPanels() -> void {
                 &AccountController::onFundsAnswered, qontrol::UNIQUE);
         return;
     }
-    shell()->openFunds(new SpSigning(this, shell()->services()), module());
+    auto *send = shell()->openFunds(new SpSigning(this, shell()->services()), module());
+    connect(this, &AccountController::savedPsbtWarningChanged, send,
+            &account::view::Send::onSavedWarningChanged, qontrol::UNIQUE);
+    insertPanel(new qontrol::Panel(new SavedPsbts(this, shell()->services()), "psbt"));
 }
 
 auto AccountController::historyClicked() -> void {
@@ -361,13 +369,22 @@ auto AccountController::settingsClicked() -> void {
     this->loadPanel("settings");
 }
 
+void AccountController::psbtClicked() {
+    loadPanel("psbt");
+}
+
 auto AccountController::stop() -> void {
     stopEndpointOperations();
     if (m_endpoint_busy || accountLoading()) {
-        m_endpoint_stop_requested = true;
+        m_stop_requested = true;
         return;
     }
     if (m_stopping) {
+        return;
+    }
+    // Flush queued progress before the account is dropped.
+    if (storageBusy()) {
+        m_stop_requested = true;
         return;
     }
     m_stopping = true;
@@ -401,6 +418,10 @@ void AccountController::startWorker(QThread *worker) {
         worker->deleteLater();
         return;
     }
+    startAcceptedWorker(worker);
+}
+
+void AccountController::startAcceptedWorker(QThread *worker) {
     m_workers.append(worker);
     connect(worker, &QThread::finished, this, &AccountController::onWorkerFinished,
             qontrol::UNIQUE);
@@ -589,22 +610,30 @@ void AccountController::startEndpointChange(uint64_t req_id, Endpoint endpoint, 
     m_endpoint_server = std::make_shared<BackendServer>(BackendServer::Electrum);
     m_endpoint_notifications.clear();
     m_endpoint = endpoint;
+    m_endpoint_connect = connected;
     if (!connected) {
         m_reconnect->stopped();
         m_reconnect_pending = false;
     }
+    beginEndpointOperation(req_id, endpoint,
+                           connected ? EndpointOperation::Connecting
+                                     : EndpointOperation::Disconnecting);
+    if (!storageBusy()) {
+        handOverAccount();
+    }
+}
+
+void AccountController::handOverAccount() {
     m_endpoint_account = std::make_shared<std::optional<rust::Box<Account>>>(std::move(m_account));
     m_account.reset();
     m_endpoint_result = std::make_shared<EndpointResult>();
     m_endpoint_replaced = std::make_shared<bool>(false);
     auto workers = std::move(m_workers);
     m_workers.clear();
-    beginEndpointOperation(req_id, endpoint,
-                           connected ? EndpointOperation::Connecting
-                                     : EndpointOperation::Disconnecting);
     auto *thread = endpointChangeWorker(
         m_endpoint_account, m_endpoint_result, m_endpoint_replaced, workers, m_notif_thread,
-        [endpoint, connected, startup](rust::Box<Account> account) {
+        [endpoint = m_endpoint, connected = m_endpoint_connect,
+         startup = m_endpoint_startup](rust::Box<Account> account) {
             if (startup && endpoint == Endpoint::Electrum) {
                 return ::sp_startup_endpoint_change(std::move(account));
             }
@@ -616,7 +645,17 @@ void AccountController::startEndpointChange(uint64_t req_id, Endpoint endpoint, 
         ::take_sp_endpoint_account, m_endpoint_server);
     connect(thread, &QThread::finished, this, &AccountController::onEndpointFinished,
             qontrol::UNIQUE);
-    startWorker(thread);
+    // Even while the account stops: stop() waits for the change to end.
+    startAcceptedWorker(thread);
+}
+
+void AccountController::storageIdle() {
+    // The last work may have started the change itself: it holds the account since.
+    if (m_endpoint_busy && m_endpoint_account == nullptr) {
+        handOverAccount();
+    } else if (m_stop_requested) {
+        stop();
+    }
 }
 
 void AccountController::onEndpointFinished() {
@@ -675,9 +714,165 @@ void AccountController::onEndpointFinished() {
         }
     }
     pollCoins();
-    if (m_endpoint_stop_requested) {
+    if (m_stop_requested) {
         stop();
     } else if (m_reconnect_pending && !endpointOperationsBusy()) {
         onElectrumReconnect();
     }
+}
+
+// ===== Saved PSBTs =====
+
+auto AccountController::activeRecordId() const -> QString {
+    return m_active_record;
+}
+
+auto AccountController::psbtWallet() const -> std::optional<PsbtWallet> {
+    if (!m_account.has_value()) {
+        return std::nullopt;
+    }
+    return psbtWalletOf(*m_account.value());
+}
+
+auto AccountController::enqueueSigning(std::function<void(const Account &)> work,
+                                       std::function<void()> done) -> bool {
+    if (!m_account.has_value()) {
+        return false;
+    }
+    const auto *account = &*m_account.value();
+    auto warning = std::make_shared<QString>();
+    return enqueueStorage(
+        [account, warning, work = std::move(work)] {
+            work(*account);
+            *warning = toQString(account->saved_psbt_error());
+        },
+        [this, warning, generation = m_signing_generation, done = std::move(done)] {
+            setSaveWarning(*warning);
+            if (generation == m_signing_generation) {
+                done();
+            }
+            emit savedPsbtsChanged();
+        });
+}
+
+void AccountController::startSavedPsbt(const backend::TransactionTemplate &tx,
+                                       const QByteArray &psbt) {
+    auto result = std::make_shared<SavedPsbtRestore>();
+    if (!enqueueSigning(
+            [result, tx = account::services::toTemplate(tx), psbt](const Account &account) {
+                *result = account.start_saved_psbt(tx, account::services::toSlice(psbt));
+            },
+            [this, result] {
+                if (result->is_ok) {
+                    m_active_record = toQString(result->entry.record.id);
+                } else {
+                    setSaveWarning(toQString(result->error));
+                }
+                emit psbtStarted(*result);
+            })) {
+        emit psbtStarted(*result);
+    }
+}
+
+void AccountController::mergeSigned(const backend::TransactionTemplate &tx, const QByteArray &psbt,
+                                    const QByteArray &answer) {
+    auto result = std::make_shared<SpMerge>();
+    if (!enqueueSigning(
+            [result, tx = account::services::toTemplate(tx), psbt, answer](const Account &account) {
+                *result = account.merge_signed(tx, account::services::toSlice(psbt),
+                                               account::services::toSlice(answer));
+            },
+            [this, result] { emit signaturesMerged(*result); })) {
+        result->error = rust::String(TR("send-no-account-loaded").toStdString());
+        emit signaturesMerged(*result);
+    }
+}
+
+void AccountController::finalizeSigned(const backend::TransactionTemplate &tx,
+                                       const QByteArray &psbt) {
+    auto result = std::make_shared<TxResult>();
+    if (!enqueueSigning(
+            [result, tx = account::services::toTemplate(tx), psbt](const Account &account) {
+                *result = account.finalize_psbt(tx, account::services::toSlice(psbt));
+            },
+            [this, result] { emit signingFinalized(*result); })) {
+        result->error = rust::String(TR("send-no-account-loaded").toStdString());
+        emit signingFinalized(*result);
+    }
+}
+
+void AccountController::closeSavedPsbt() {
+    ++m_signing_generation;
+    m_active_record.clear();
+    if (m_account.has_value()) {
+        enqueueStorage([account = &*m_account.value()] { account->close_saved_psbt(); }, [] {});
+    }
+}
+
+void AccountController::restoreSavedPsbt(const QString &id) {
+    auto result = std::make_shared<SavedPsbtRestore>();
+    enqueueSigning([result, id = id.toStdString()](
+                       const Account &account) { *result = account.activate_saved_psbt(id); },
+                   [this, result, id] {
+                       if (!result->is_ok) {
+                           emit savedPsbtFailed(toQString(result->error));
+                           return;
+                       }
+                       // What was asked for the transaction shown before answers nothing.
+                       ++m_signing_generation;
+                       m_active_record = id;
+                       emit savedPsbtRestored(result->entry);
+                       loadPanel("send");
+                   });
+}
+
+void AccountController::savedPsbtDeleted(const QString &id) {
+    if (id == m_active_record) {
+        emit activePsbtDeleted();
+    }
+}
+
+void AccountController::activePsbtMerged() {
+    auto result = std::make_shared<SavedPsbtRestore>();
+    enqueueSigning([result, id = m_active_record.toStdString()](
+                       const Account &account) { *result = account.restore_saved_psbt(id); },
+                   [this, result] {
+                       if (result->is_ok) {
+                           emit activePsbtChanged(result->entry);
+                       }
+                   });
+}
+
+void AccountController::setPsbtTemplate(ReqId req_id, const QString &txid,
+                                        const backend::TransactionTemplate &tx) {
+    if (!m_account.has_value()) {
+        return;
+    }
+    savePsbt(req_id, [account = &*m_account.value(), replaced = txid.toStdString(),
+                      tx = account::services::toTemplate(tx)] {
+        return account->set_psbt_template(replaced, tx);
+    });
+}
+
+auto AccountController::startBroadcast(const QByteArray &transaction,
+                                       std::function<void(const backend::BroadcastResult &)> done)
+    -> bool {
+    if (!m_account.has_value()) {
+        return false;
+    }
+    auto *account = &*m_account.value();
+    auto result = std::make_shared<backend::BroadcastResult>();
+    auto warning = std::make_shared<QString>();
+    return enqueueStorage(
+        [account, result, warning, transaction] {
+            *result = account::services::toBroadcastResult(
+                account->broadcast_report(account::services::toSlice(transaction)));
+            *warning = toQString(account->saved_psbt_error());
+        },
+        [this, result, warning, done = std::move(done)] {
+            setSaveWarning(*warning);
+            emit savedPsbtsChanged();
+            pollCoins();
+            done(*result);
+        });
 }

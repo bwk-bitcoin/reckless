@@ -63,7 +63,8 @@ struct TransactionIo {
 
 // A transaction an account saves while it is being signed.
 struct SavedPsbt {
-    // Hex.
+    // Hex. That of a transaction with a silent payment recipient is known once every share is
+    // in: until then, its BIP-375 unique id, which the requests take the same way.
     QString txid;
     // Empty for none.
     QString label;

@@ -125,7 +125,8 @@ class Send : public qontrol::Screen {
 public:
     // `caller` is the module the coins of other accounts are read for, null for none.
     Send(const Services &services, SendSigning *signing, IModule *caller = nullptr);
-    // Shows `transaction`, spending `inputs`, frozen: the signing step holds it again.
+    // Shows `transaction`, spending `inputs`, frozen: the signing step holds it again. Once it
+    // lets go of it, its coins of other accounts can be changed as when they were picked.
     void restoreTransaction(const backend::TransactionTemplate &transaction,
                             const QList<backend::Coin> &inputs, const QString &warning);
 

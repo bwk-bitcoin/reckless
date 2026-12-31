@@ -1,4 +1,4 @@
-#include "SavedPsbts.h"
+#include "modules/shared/SavedPsbts.h"
 
 #include "AppController.h"
 #include "account/PsbtTransfer.h"
@@ -16,7 +16,7 @@
 #include "catalog/inputs/Checkbox.h"
 #include "catalog/panels/home/RowClickTable.h"
 #include "i18n/Tr.h"
-#include "modules/multikey/MusigAccountController.h"
+#include "modules/shared/SavedPsbtAccount.h"
 #include "views/utils.h"
 
 #include <QPointer>
@@ -26,8 +26,6 @@
 #include <algorithm>
 #include <common.h>
 #include <cstdint>
-
-namespace musig {
 
 namespace {
 
@@ -186,7 +184,7 @@ void ConfirmPsbtDelete::onFinished(int result) {
     }
 }
 
-SavedPsbts::SavedPsbts(MusigAccountController *controller, const account::Services &services)
+SavedPsbts::SavedPsbts(SavedPsbtAccount *controller, const account::Services &services)
     : m_controller(controller),
       m_services(services) {
     init();
@@ -214,23 +212,23 @@ void SavedPsbts::init() {
 }
 
 void SavedPsbts::doConnect() {
-    connect(m_controller, &MusigAccountController::savedPsbtDeleteConfirmationNeeded, this,
+    connect(m_controller, &SavedPsbtAccount::savedPsbtDeleteConfirmationNeeded, this,
             &SavedPsbts::onDeleteConfirmationNeeded, qontrol::UNIQUE);
     connect(m_confirmed, &QCheckBox::clicked, this, &SavedPsbts::onRefresh, qontrol::UNIQUE);
     connect(m_retry_btn, &QPushButton::clicked, this, &SavedPsbts::onRetryClicked, qontrol::UNIQUE);
     connect(m_import_btn, &QPushButton::clicked, this, &SavedPsbts::onImportClicked,
             qontrol::UNIQUE);
-    connect(m_controller, &MusigAccountController::psbtImported, this, &SavedPsbts::onPsbtImported,
+    connect(m_controller, &SavedPsbtAccount::psbtImported, this, &SavedPsbts::onPsbtImported,
             qontrol::UNIQUE);
     connect(m_table, &catalog::RowClickTable::rowClicked, this, &SavedPsbts::onRowClicked,
             qontrol::UNIQUE);
-    connect(m_controller, &MusigAccountController::savedPsbtsChanged, this, &SavedPsbts::onRefresh,
+    connect(m_controller, &SavedPsbtAccount::savedPsbtsChanged, this, &SavedPsbts::onRefresh,
             qontrol::UNIQUE);
-    connect(m_controller, &MusigAccountController::savedPsbtsListed, this, &SavedPsbts::onListed,
+    connect(m_controller, &SavedPsbtAccount::savedPsbtsListed, this, &SavedPsbts::onListed,
             qontrol::UNIQUE);
-    connect(m_controller, &MusigAccountController::savedPsbtFailed, this, &SavedPsbts::onFailure,
+    connect(m_controller, &SavedPsbtAccount::savedPsbtFailed, this, &SavedPsbts::onFailure,
             qontrol::UNIQUE);
-    connect(m_controller, &MusigAccountController::saveWarningChanged, this,
+    connect(m_controller, &SavedPsbtAccount::saveWarningChanged, this,
             &SavedPsbts::onSaveWarningChanged, qontrol::UNIQUE);
 }
 
@@ -500,9 +498,9 @@ void SavedPsbts::onPsbtImported(const SavedPsbtImport &result) {
 void SavedPsbts::onDeleteConfirmationNeeded(const QString &id) {
     auto *confirm = new ConfirmPsbtDelete(id);
     connect(confirm, &ConfirmPsbtDelete::confirmed, m_controller,
-            &MusigAccountController::onSavedPsbtDeleteConfirmed, qontrol::UNIQUE);
+            &SavedPsbtAccount::onSavedPsbtDeleteConfirmed, qontrol::UNIQUE);
     connect(confirm, &ConfirmPsbtDelete::cancelled, m_controller,
-            &MusigAccountController::onSavedPsbtDeleteCancelled, qontrol::UNIQUE);
+            &SavedPsbtAccount::onSavedPsbtDeleteCancelled, qontrol::UNIQUE);
     execOverRows(confirm);
 }
 
@@ -524,5 +522,3 @@ void SavedPsbts::onSaveWarningChanged(const QString &message) {
 void SavedPsbts::onRetryClicked() {
     m_controller->retrySavedPsbts();
 }
-
-} // namespace musig

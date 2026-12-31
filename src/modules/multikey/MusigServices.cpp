@@ -102,14 +102,6 @@ MusigServices::MusigServices(const QString &account, MusigAccountController *con
             qontrol::UNIQUE);
 }
 
-void MusigServices::broadcast(backend::RequestId token, QByteArray transaction) {
-    if (!available() || !owner()->startBroadcast(transaction, [this, token](const auto &result) {
-            onBroadcastDone(token, result);
-        })) {
-        emit failed(token, busy());
-    }
-}
-
 void MusigServices::backup(backend::RequestId token) {
     startBackup(token, [backend = backupBackend()](const MusigAccount &wallet) {
         return wallet.backup_with_backend(backend);

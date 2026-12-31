@@ -35,6 +35,8 @@ public:
         workers.append(worker);
     }
 
+    using AccountController::storageBusy;
+
     void discardWorkers() {
         qDeleteAll(workers);
         workers.clear();

@@ -69,6 +69,7 @@ public:
     ~RestoreAccount() override;
 
 public slots:
+    void onTargetEvent(const QString &operation, const QJsonValue &payload);
     void onBackClicked();
     void onNextClicked();
     void onChooseClicked();
@@ -299,6 +300,8 @@ private:
 
     qontrol::Column *m_restored_view = nullptr;
     catalog::Notice *m_restored_notice = nullptr;
+    // How many of the backup's PSBTs the restored account did not take, hidden for none.
+    catalog::Notice *m_psbts_notice = nullptr;
     catalog::Button *m_done = nullptr;
     catalog::ModalActions *m_restored_actions = nullptr;
 };

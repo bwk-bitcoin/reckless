@@ -57,8 +57,6 @@ ControllerServices::ControllerServices(const QString &account, AccountLifecycle 
             &ControllerServices::onLabelEditFinished, qontrol::UNIQUE);
     connect(this, &ControllerServices::addressFinished, this,
             &ControllerServices::onAddressFinished, qontrol::UNIQUE);
-    connect(this, &ControllerServices::broadcastDone, this, &ControllerServices::onBroadcastDone,
-            qontrol::UNIQUE);
     connect(this, &ControllerServices::detailsFinished, this,
             &ControllerServices::onDetailsFinished, qontrol::UNIQUE);
 }

@@ -21,9 +21,7 @@ class IBlockchain;
 
 namespace musig {
 
-// A Multikey account's service context. A broadcast marks the saved transaction it
-// belongs to and ends the signing session it finalized, so the controller runs it
-// (MusigAccountController::startBroadcast()), refusing it as its own broadcast was.
+// A Multikey account's service context.
 // Once attachChain() hands it a blockchain backend plugin's service, the account syncs
 // from that service instead of its Electrum scanner: what the service reports reaches the
 // Rust account on every coinsChanged() and stateChanged(), a receive address, and the change
@@ -35,7 +33,6 @@ class MusigServices final : public account::AccountServices<MusigAccountControll
 public:
     MusigServices(const QString &account, MusigAccountController *controller);
 
-    void broadcast(backend::RequestId token, QByteArray transaction) override;
     void newAddress(backend::RequestId token, QString kind) override;
     // Names the blockchain backend plugin the account syncs from, with the endpoints it
     // declares fit for a backup (backend::EndpointInfo::backup).

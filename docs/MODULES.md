@@ -356,7 +356,7 @@ be reopened to recover its saved state before another deletion attempt.
 SP and MuSig now store their account files through the #60 engine, beneath their
 private `sp` and `musig` logical roots. Each account owns
 `accounts/<sha256 of stable account ID>/`: `config.json`, `backend-config.json`,
-wallet row stores and account-owned header stores; MuSig also owns `saved_psbts.json`.
+wallet row stores, `saved_psbts.json` and account-owned header stores.
 SP's `sub-0`, `sub-1`, etc. keep the upstream descriptor indexes separate.
 Built-in creation reserves the global instance ID through an internal SP-context
 lifetime lease and refuses a config already present in either module; the module's
@@ -1534,7 +1534,7 @@ account's `account::ServiceContext`, which the account controller owns:
   Settings' "Timelocked spend paths" toggle, off by default and saved in the account's config
   as `allow_locked_paths`, lets a path still locked be picked there and for a coin of another
   account, to sign in advance: the network refuses the transaction until the lock is met, so
-  it waits in the PSBT tab. An SP account, which keeps no signed transaction, has no toggle.
+  it waits in the PSBT tab. An SP account, whose own coins have no lock, has no toggle.
 - "Spend path of each coin", next to it and off by default too (`allow_coin_paths`), lists
   under Send's picker each of the coins spent, when several are, with a path of its own to
   pick. The transaction stays one signing session: `adopt_transaction()` restricts each input
@@ -1633,16 +1633,17 @@ titles, endpoints and their presentation), and the amount and fee rules from
   hand, `selectCoins()` otherwise (an older answer is dropped). The account's signing step
   (`account::SendSigning`, the module's own) takes the crafted template, finalizes it with
   `finalize()` and signs through the keys module: an SP account at once, a Multikey account
-  through its signing owner, which adopts the PSBT and keeps the saved PSBTs, Reset and the
-  nonce allocation. The signed transaction goes out with `IBlockchain::broadcast()`; only
+  through its signing owner, which adopts the PSBT and keeps Reset and the nonce allocation.
+  Both save the PSBT when its signing starts, and each signature it gets. The signed transaction goes out with `IBlockchain::broadcast()`; only
   `Accepted` is shown sent. The step also exports the PSBT it would sign as base64 text
   (a `.psbt` file or the clipboard, `account::ExportPsbt`) and imports one
-  (`account::ImportPsbt`) through the account itself, not a service: an SP account checks
-  that it spends one of its unspent coins at least and shows it in Send as if crafted there
-  (`restoreTransaction()`), Sign signing it; a Multikey account saves it among its saved
-  PSBTs once it tells the spend path of each of the account's coins, or merges it into the
-  saved PSBT of the same transaction.
-
+  (`account::ImportPsbt`) through the account itself, not a service: it is saved once it spends
+  one of the account's unspent coins at least and, for a Multikey account, tells the spend path
+  of each of them, or merged into the saved PSBT of the same transaction.
+- A saved PSBT opened from the PSBT tab (`SavedPsbts`, over `SavedPsbtAccount`, for both kinds of
+  account), or imported in an SP account's Send, shows there frozen (`restoreTransaction()`),
+  to go on signing or to broadcast. Cancel lets go of it, still saved, and Send can edit it: the
+  coins of other accounts find their account back when it is open, and keep their path.
 - Send also spends coins of other accounts (`account::view::ExternalCoins`). Its picker lists
   what `Host::instances()` gives the account's module: the accounts holding an unspent coin
   on the same network, the coins, then the spend path when a coin has several. A path still
@@ -1677,8 +1678,8 @@ interface, and depends on no controller nor on `AccountLifecycle`.
 - `openSettings()` builds Settings over the services, with the module's own widget under the
   endpoints (a Multikey account's policy and descriptor); `openFunds()` builds History,
   Coins, Receive and Send, Send signing with the module's `account::SendSigning`.
-  `insertPanel()` adds a panel of the module's own, named as its menu entry (the Multikey
-  PSBT tab). The module decides when each is built: the built-in ones build Settings once
+  `insertPanel()` adds a panel of the module's own, named as its menu entry (the PSBT tab of
+  the built-in accounts). The module decides when each is built: the built-in ones build Settings once
   the account has loaded, the funds panels once its first funds read has answered, so none
   opens on an empty read.
 - The menu entries are `account::accountMenuEntries()`, plus the module's own. The status bar
@@ -1886,7 +1887,7 @@ opens only for whoever can already see its payments. The document holds:
 | Registrations            | each account's `name`: the alias the devices know it by; `proof_of_registration` in its `keys`: the proofs that hold for it; `registered`, `descriptor_checksum` and `descriptor_stored` of the `signers`' devices |
 | Exporter                 | `exporter`: `Reckless <version>`                                   |
 | Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
-| Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
+| Saved PSBTs              | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account, but those with a silent payment output, which PSBT v0 cannot hold; the whole records in `proprietary.silent.saved_psbts` |
 | Signing devices          | `signers`: the devices of each of the account's keys; with its descriptors, their aliases and registrations in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
 | Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit, spend path names, `allow_locked_paths`, `allow_coin_paths` |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
@@ -2101,19 +2102,25 @@ an empty text removing it, and answers `labelSaved`. The account's own views sho
 too. `transaction()` gives the labels back: `TransactionIo::label` is the outpoint's and
 `addressLabel` the one of the address, of the account or not.
 
-`savedPsbts()` answers the PSBTs a Multikey account saves, those being signed or signed,
-newest first, each with its transaction as a `backend::TransactionTemplate`. An SP account
-saves none: it answers an empty list, and `error` to the requests below. Each of them
+`savedPsbts()` answers the PSBTs an account saves, those being signed or signed, newest first,
+each with its transaction as a `backend::TransactionTemplate`. Each of the requests below
 answers `psbtSaved` with the txid of the PSBT saved; none signs or broadcasts, which the user
 does in Reckless.
 
+A silent payment output has no script until every input gave its share, so its transaction has
+no txid yet. `SavedPsbt::txid`, `psbtSaved` and `psbtChanged` then carry its BIP-375 unique id,
+hex too, and `setPsbtTemplate()` takes it. Once the txid is known it takes the place of the id,
+which names nothing any more, and `psbtChanged` tells both. Such a PSBT stays a PSBTv2 (BIP-370,
+BIP-375) everywhere.
+
 - `addPsbt()` saves a PSBT to sign. At least one input must spend a coin of the account, and
-  each of its inputs of the account is spent on one spend path, told by its timelock or its
+  each of a Multikey account's inputs is spent on one spend path, told by its timelock or its
   signatures. The other inputs may be of other wallets: each must carry the output it spends,
   and the transaction is complete once their owners' signatures are merged too. A PSBT whose
   transaction is already saved is merged into it.
-- `updatePsbt()` merges the signatures, the MuSig2 data and the hash preimages of a PSBT into
-  the saved PSBT of the same transaction and changes nothing else of it. A preimage is taken
+- `updatePsbt()` merges the signatures, the MuSig2 data, the silent payment shares and proofs and
+  the hash preimages of a PSBT into the saved PSBT of the same transaction and changes nothing
+  else of it. A preimage is taken
   when it matches a hash the script of its input checks: a plugin that knows it reads
   `requiredPreimages` in the `externalInputs` of `savedPsbts()`, puts it in the input's
   PSBT field of its hash and hands the PSBT back. A script of the account that checks a hash
@@ -2122,8 +2129,9 @@ does in Reckless.
 - `setPsbtTemplate(txid, transaction)` builds a transaction from recipients, inputs and a fee,
   the account picking its coins when no input is named, and saves its PSBT. With an empty
   `txid` it is a new one. Otherwise it takes the place of the saved PSBT of `txid`, to edit
-  what `savedPsbts()` gave: the label and the spend paths stay, the signatures are dropped and
-  the txid changes. It is refused on a finalized PSBT and on the one the user has open to
+  what `savedPsbts()` gave: the label and the spend paths stay, the signatures, the silent
+  payment shares, proofs and scripts are dropped and the txid changes. With `inputs` and a fee
+  but no `outputs`, everything goes to the account's change: a consolidation. It is refused on a finalized PSBT and on the one the user has open to
   sign. `inputs` are coins of the account, one at least, and `externalInputs` coins of other
   accounts: each names a path its account exports in `Coin::variants`, which the account
   checks against its descriptor. They are spent whatever inputs are picked, and the change
@@ -2134,7 +2142,7 @@ does in Reckless.
 finalized, broadcast or deleted, whether by the user or by a plugin, to the plugins holding
 the PSBTs grant. It carries no PSBT: `savedPsbts()` tells what it is now, or that it is gone.
 When `setPsbtTemplate()` changes a transaction, both its former txid and its new one are
-told. An SP account saves none and never emits it.
+told.
 
 ### Signing and contribution stages
 

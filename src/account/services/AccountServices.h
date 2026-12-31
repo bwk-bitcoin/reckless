@@ -114,16 +114,12 @@ public:
     }
 
     void broadcast(backend::RequestId token, QByteArray transaction) override {
-        auto *wallet = rustAccount();
-        if (wallet == nullptr) {
+        if (!available() ||
+            !m_owner->startBroadcast(transaction, [this, token](const auto &result) {
+                onBroadcastDone(token, result);
+            })) {
             emit failed(token, busy());
-            return;
         }
-        startWork(token, QThread::create([this, wallet, token, transaction] {
-                      emit broadcastDone(
-                          token, services::toBroadcastResult(
-                                     wallet->broadcast_report(services::toSlice(transaction))));
-                  }));
     }
 
     // The module's controller says what its kind of backup holds.

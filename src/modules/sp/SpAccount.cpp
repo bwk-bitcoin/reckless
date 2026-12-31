@@ -5,6 +5,7 @@
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
 #include "modules/shared/AccountLabels.h"
+#include "modules/shared/AccountPsbts.h"
 #include "modules/shared/AccountTransactions.h"
 
 #include <QMap>
@@ -25,6 +26,7 @@ SpAccount::SpAccount(AccountController *controller) : m_controller(controller) {
     if (m_controller != nullptr) {
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
+        m_psbts = new AccountPsbts(m_controller, this);
         // The coins carry their labels.
         connect(m_controller->services(), &account::ServiceContext::labelsChanged, m_controller,
                 &AccountController::pollCoins, qontrol::UNIQUE);
@@ -147,27 +149,33 @@ ReqId SpAccount::registrations() {
 ReqId SpAccount::savedPsbts() {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        emit IAccount::savedPsbts(reqId, {});
+        m_psbts->list(reqId);
     }
     return reqId;
 }
 
-ReqId SpAccount::addPsbt([[maybe_unused]] const QString &psbt_v2_hex) {
-    return refusePsbt();
-}
-
-ReqId SpAccount::updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) {
-    return refusePsbt();
-}
-
-ReqId SpAccount::setPsbtTemplate([[maybe_unused]] const QString &txid,
-                                 [[maybe_unused]] const backend::TransactionTemplate &transaction) {
-    return refusePsbt();
-}
-
-ReqId SpAccount::refusePsbt() {
+ReqId SpAccount::addPsbt(const QString &psbt_v2_hex) {
     ReqId reqId = nextReqId();
-    emit error(reqId, QStringLiteral("SP account saves no PSBT"));
+    if (accountReady(reqId)) {
+        m_psbts->add(reqId, psbt_v2_hex);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::updatePsbt(const QString &psbt_v2_hex) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_psbts->merge(reqId, psbt_v2_hex);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::setPsbtTemplate(const QString &txid,
+                                 const backend::TransactionTemplate &transaction) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_psbts->setTemplate(reqId, txid, transaction);
+    }
     return reqId;
 }
 
@@ -175,6 +183,7 @@ void SpAccount::cancelRequest(ReqId req_id) {
     if (m_transactions != nullptr) {
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
+        m_psbts->cancel(req_id);
     }
     IAccount::cancelRequest(req_id);
 }

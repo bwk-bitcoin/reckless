@@ -1305,6 +1305,27 @@ void externalCoinPicked(IModule *owner) {
         external.clear();
     }
 
+    account.held = {
+        lentCoin(twoPaths, {SpendAvailability::Available, SpendAvailability::Available})};
+    external.setLocked(true);
+    external.restore({{.outpoint = twoPaths,
+                       .amount = 50000,
+                       .account = QStringLiteral("Savings"),
+                       .variant = account.held.first().variants[1]}});
+    require(external.inputs().size() == 1 &&
+                external.m_rows->findChild<catalog::ComboBox *>() == nullptr,
+            "a saved transaction shows its coin of another account, not yet its paths");
+    external.setLocked(false);
+    paths = external.m_rows->findChild<catalog::ComboBox *>();
+    require(external.inputs().size() == 1 &&
+                external.inputs().first().variant.pathId == QStringLiteral("path-1") &&
+                paths != nullptr && paths->count() == 2 && paths->currentIndex() == 1,
+            "unlocked for editing, the coin keeps its path and can take the other one");
+    account.held[0].spent = true;
+    account.push();
+    require(external.inputs().isEmpty() && !external.m_notice->isHidden(),
+            "it follows its account again: spent, it leaves the transaction");
+
     fakes.blockchain.model.coins = {{.outpoint = onePath}};
     account::view::ExternalCoinPicker own(fakes.services(), owner, {});
     require(pickerRows(own).isEmpty(), "the account that sends is not offered");

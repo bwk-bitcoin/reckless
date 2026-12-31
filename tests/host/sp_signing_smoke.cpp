@@ -14,7 +14,9 @@
 #include "interfaces/backend/transaction.h"
 #include "modules/sp/SpPlugin.h"
 #include "modules/sp/SpSigning.h"
+#include <QApplication>
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QTimer>
 #include <Qontrol>
@@ -23,6 +25,8 @@
 
 namespace smoke {
 namespace {
+
+constexpr int STORAGE_TIMEOUT_MS = 10000;
 
 void require(bool condition, const char *message) {
     if (!condition) {
@@ -67,6 +71,22 @@ void craftOnAccount(ViewServices &services, SpController &controller,
     services.transaction.finalizing = [transactions](const backend::TransactionTemplate &tx) {
         return transactions->finalize(tx);
     };
+}
+
+// The saved PSBTs are written and what follows is done.
+void waitStorage(const SpController &controller) {
+    QElapsedTimer timer;
+    timer.start();
+    while (controller.storageBusy()) {
+        require(timer.elapsed() < STORAGE_TIMEOUT_MS, "the saved PSBT storage answers");
+        QApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+}
+
+auto savedPsbts(SpController &controller) -> SavedPsbtList {
+    auto list = controller.getAccount().value()->saved_psbts(true);
+    require(list.is_ok, "the saved PSBTs are listed");
+    return list;
 }
 
 } // namespace
@@ -133,6 +153,7 @@ void spSigningSmoke(const QString &name) {
     validation.is_ok = true;
     validation.is_valid = true;
     signing->onValidationResult(validation);
+    waitStorage(controller);
     require(answer.answers == 1 && fee->isVisibleTo(&send) && send.transaction().feeRate == 5,
             "missing keys releases prepared state and follows the cached rate");
 
@@ -140,6 +161,7 @@ void spSigningSmoke(const QString &name) {
     signing->onSignClicked();
     controller.discardWorkers();
     signing->onValidationResult(validation);
+    waitStorage(controller);
     require(keys.requests == 1 && !keys.psbt.isEmpty() && !fee->isVisibleTo(&send),
             "retry reaches the actual deferred signing request while locked");
     frozenAmount = amount->text();
@@ -158,6 +180,7 @@ void spSigningSmoke(const QString &name) {
     controller.discardWorkers();
     validation.spent_input_count = 1;
     signing->onValidationResult(validation);
+    waitStorage(controller);
     require(answer.answers == 2 && fee->isVisibleTo(&send) && keys.requests == 1,
             "spent-input refusal unlocks without starting a signer");
     validation.spent_input_count = 0;
@@ -166,6 +189,7 @@ void spSigningSmoke(const QString &name) {
     signing->onSignClicked();
     controller.discardWorkers();
     signing->onValidationResult(validation);
+    waitStorage(controller);
     require(answer.answers == 3 && fee->isVisibleTo(&send) && keys.requests == 1,
             "reuse-warning rejection releases the prepared transaction");
     validation.reused_output_count = 0;
@@ -174,20 +198,21 @@ void spSigningSmoke(const QString &name) {
     signing->onSignClicked();
     controller.discardWorkers();
     signing->onValidationResult(validation);
+    waitStorage(controller);
     emit keys.error(keys.request, QStringLiteral("fixture signing failure"));
     require(answer.answers == 4 && fee->isVisibleTo(&send),
             "signing failure releases state for retry");
     signing->onSignClicked();
     controller.discardWorkers();
     signing->onValidationResult(validation);
+    waitStorage(controller);
     emit keys.signed_(keys.request, keys.psbt);
-    require(controller.workers.size() == 1 && !fee->isVisibleTo(&send),
+    require(controller.storageBusy() && !fee->isVisibleTo(&send),
             "signing answer keeps the transaction locked during finalization");
     crafts = services.transaction.crafts();
     emit feed.defaultFeeRate(1, 9);
     require(send.transaction().feeRate == 7 && services.transaction.crafts() == crafts,
             "pending finalization push leaves transaction unchanged");
-    controller.discardWorkers();
     TxResult signedResult{};
     signedResult.is_ok = true;
     signedResult.value = rust::String("00");
@@ -196,6 +221,39 @@ void spSigningSmoke(const QString &name) {
     signing->onCancelClicked();
     require(fee->isVisibleTo(&send) && send.transaction().feeRate == 9,
             "cancelling the signed transaction releases Send and follows the current rate");
+    waitStorage(controller);
+    require(fee->isVisibleTo(&send), "a finalization let go of changes nothing");
+
+    auto saved = savedPsbts(controller);
+    require(!saved.entries.empty() && saved.entries.front().record.finalized_tx_hex.empty(),
+            "each transaction whose signing started is saved");
+    auto id = account::services::toQString(saved.entries.front().record.id);
+    controller.restoreSavedPsbt(id);
+    waitStorage(controller);
+    require(controller.activeRecordId() == id && !fee->isVisibleTo(&send),
+            "a saved PSBT opens held by the signing step");
+    auto requests = keys.requests;
+    signing->onSignClicked();
+    controller.discardWorkers();
+    signing->onValidationResult(validation);
+    waitStorage(controller);
+    require(keys.requests == requests + 1 && !keys.psbt.isEmpty() &&
+                controller.activeRecordId() == id &&
+                savedPsbts(controller).entries.size() == saved.entries.size(),
+            "Sign goes on with the PSBT opened, saved once");
+    emit keys.cancelled(keys.request);
+    waitStorage(controller);
+    require(controller.activeRecordId().isEmpty() && fee->isVisibleTo(&send) &&
+                savedPsbts(controller).entries.size() == saved.entries.size(),
+            "let go of, it stays saved");
+    controller.restoreSavedPsbt(id);
+    controller.deleteSavedPsbt(id);
+    waitStorage(controller);
+    controller.onSavedPsbtDeleteConfirmed(id);
+    waitStorage(controller);
+    require(controller.activeRecordId().isEmpty() && fee->isVisibleTo(&send) &&
+                savedPsbts(controller).entries.size() + 1 == saved.entries.size(),
+            "deleted while open, it releases Send");
     host->removeInstance(instance.id(), &feedPlugin.module);
     host->selectFees({});
 }

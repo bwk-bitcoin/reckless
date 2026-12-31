@@ -36,6 +36,7 @@ mod removal_process_tests;
 pub mod saved_psbt;
 mod services;
 mod signing_wallets;
+mod sp_psbts;
 mod sp_signing;
 mod spend_paths;
 pub mod spending;
@@ -691,8 +692,6 @@ mod ffi {
         /// The proofs that a device registered the account's descriptor, of a wallet
         /// not known to give the alias it registered it under: they only hold for it.
         pub registrations: bool,
-        /// The PSBTs of a silent payment account, which saves none.
-        pub psbts: bool,
     }
 
     /// A server or a path a blockchain backend plugin's account reads the chain from.
@@ -1186,18 +1185,6 @@ mod ffi {
         pub base64: String,
         /// Empty while a silent payment output has no script yet.
         pub txid: String,
-    }
-
-    /// An imported PSBT the account can sign: its PSBTv2 and the transaction it states.
-    #[derive(Debug, Clone, Default)]
-    pub struct PsbtImport {
-        pub is_ok: bool,
-        pub error: String,
-        pub psbt: Vec<u8>,
-        /// Its recipients, absolute fee and inputs.
-        pub tx_template: TransactionTemplate,
-        /// The inputs that spend no coin of the account.
-        pub foreign_inputs: Vec<SavedPsbtInput>,
     }
 
     /// What a key is asked to sign of a silent payment account's transaction.
@@ -3043,28 +3030,57 @@ mod ffi {
             psbt: &[u8],
         ) -> SpSigningState;
         /// `psbt`, a PSBTv2 of `tx_template`, with the shares and signatures the PSBT
-        /// `answer` (base64, or binary) adds.
+        /// `answer` (base64, or binary) adds. Those the saved PSBT open to sign got meanwhile
+        /// come too, and it is saved.
         fn merge_signed(
             self: &Account,
             tx_template: &TransactionTemplate,
             psbt: &[u8],
             answer: &[u8],
         ) -> SpMerge;
-        /// Finalize `psbt`, the signed PSBTv2 of `tx_template`, and return transaction hex.
+        /// Finalize `psbt`, the signed PSBTv2 of `tx_template`, and return transaction hex,
+        /// saved in the PSBT open to sign.
         fn finalize_psbt(
             self: &Account,
             tx_template: &TransactionTemplate,
             psbt: &[u8],
         ) -> TxResult;
 
-        /// The descriptions `tx_template` gives its recipients, as the labels to save once
-        /// `tx_hex`, the transaction finalized from the PSBTv2 `psbt`, is broadcast.
-        fn recipient_labels(
+        /// Disk I/O: call all saved PSBT mutations on the account's worker thread.
+        fn saved_psbts(self: &Account, include_confirmed: bool) -> SavedPsbtList;
+        fn restore_saved_psbt(self: &Account, id: &str) -> SavedPsbtRestore;
+        fn label_saved_psbt(self: &Account, id: &str, label: String) -> SavedPsbtMutation;
+        fn delete_saved_psbt(self: &Account, id: &str) -> SavedPsbtMutation;
+        fn retry_saved_psbts(self: &Account) -> SavedPsbtMutation;
+        fn saved_psbt_error(self: &Account) -> String;
+        /// The id of each saved PSBT created, changed or deleted since the last call, or
+        /// since the account was opened: its hex txid, its unique id while that is unknown.
+        fn take_changed_psbts(self: &Account) -> Vec<String>;
+        /// Opens the saved PSBT `id` to sign: set_psbt_template() refuses to change it.
+        fn activate_saved_psbt(self: &Account, id: &str) -> SavedPsbtRestore;
+        /// No saved PSBT is open to sign any more.
+        fn close_saved_psbt(self: &Account);
+        /// Saves `psbt`, the PSBTv2 of `tx_template`, and opens it to sign. A transaction
+        /// already saved is opened as saved, with the signatures it got.
+        fn start_saved_psbt(
             self: &Account,
-            tx_template: &TransactionTemplate,
+            tx_template: TransactionTemplate,
             psbt: &[u8],
-            tx_hex: &str,
-        ) -> Vec<LabelEntry>;
+        ) -> SavedPsbtRestore;
+        /// Saves the PSBT `text` (base64, or binary) holds once it spends at least one of the
+        /// account's unspent coins. A PSBT of a saved transaction is merged into it instead.
+        fn import_psbt(self: &Account, text: &[u8]) -> SavedPsbtImport;
+        /// Merges the shares and signatures of the PSBT `text` holds into the saved PSBT of
+        /// its transaction, refused when none is saved.
+        fn merge_psbt(self: &Account, text: &[u8]) -> SavedPsbtImport;
+        /// Saves the PSBT of `tx_template`, its coins picked when it names none, as a new one
+        /// or in place of the one `replaced` names, whose signatures go with it: by its txid,
+        /// or its unique id. Refused for a PSBT that is finalized or open to sign.
+        fn set_psbt_template(
+            self: &Account,
+            replaced: &str,
+            tx_template: TransactionTemplate,
+        ) -> SavedPsbtImport;
 
         /// Log all details of a failed broadcast for debugging/reproduction.
         /// Called after a broadcast is not accepted.
@@ -3077,10 +3093,6 @@ mod ffi {
         /// Validates an unsigned PSBTv2, a finalize_transaction answer, via Electrum before
         /// signing: output address reuse and already-spent inputs. Blocking.
         fn validate_unsigned_psbt(self: &Account, psbt: &[u8]) -> PsbtValidation;
-        /// The PSBT `text` (base64, or binary) holds, spending at least one of the account's
-        /// unspent coins, with the transaction it states: its `input_outpoints` are the
-        /// account's. Pure: changes no account state.
-        fn import_psbt(self: &Account, text: &[u8]) -> PsbtImport;
 
         /// Coins, balance and history for the published account read model.
         fn funds_snapshot(self: &Account) -> FundsSnapshot;
@@ -4566,7 +4578,7 @@ pub use ffi::{
     PluginRemovalPhase, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
     PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
     PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
-    PsbtImport, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
+    PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
     ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
     RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput, RustSelectedInput,
     RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,

@@ -2758,14 +2758,9 @@ impl MusigAccount {
         account_backup::restore_labels(&state.labels, |kind, id, text| {
             self.set_label(kind, id, text)
         })?;
-        let mut refused = 0;
-        for psbt in &state.psbts {
-            if let Err(e) = self.restore_psbt(psbt) {
-                log::warn!("restore: a PSBT is not saved: {e}");
-                refused += 1;
-            }
-        }
-        Ok(refused)
+        Ok(account_backup::restore_psbts(&state.psbts, |psbt| {
+            self.restore_psbt(psbt)
+        }))
     }
 
     fn restore_psbt(&self, psbt: &BackupPsbt) -> Result<(), String> {

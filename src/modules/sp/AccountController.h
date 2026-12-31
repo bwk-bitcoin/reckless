@@ -2,13 +2,16 @@
 
 #include "account/ElectrumReconnect.h"
 #include "interfaces/backend/types.h"
-#include "modules/shared/AccountLifecycle.h"
+#include "modules/shared/SavedPsbtAccount.h"
 
+#include <QByteArray>
 #include <QList>
 #include <QPointer>
 #include <QString>
 #include <QThread>
 #include <Qontrol>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <reckless.h>
@@ -20,7 +23,7 @@ class AccountShell;
 class ServiceContext;
 } // namespace account
 
-class AccountController : public AccountLifecycle {
+class AccountController : public SavedPsbtAccount {
     Q_OBJECT
 
 public:
@@ -58,7 +61,36 @@ public:
     void requestEndpointTip(uint64_t req_id, Endpoint endpoint) override;
     void setEndpointConnected(uint64_t req_id, Endpoint endpoint, bool connected) override;
 
+    [[nodiscard]] auto activeRecordId() const -> QString override;
+    void restoreSavedPsbt(const QString &id) override;
+    void setPsbtTemplate(ReqId req_id, const QString &txid,
+                         const backend::TransactionTemplate &tx) override;
+    // For the signing step, on the storage thread. Nothing answers once closeSavedPsbt() or
+    // another saved PSBT opened.
+    // Saves `psbt`, the PSBTv2 of `tx`, as the one being signed: psbtStarted() answers with
+    // the signatures its transaction already got.
+    void startSavedPsbt(const backend::TransactionTemplate &tx, const QByteArray &psbt);
+    // Adds the signatures of `answer` to `psbt`: signaturesMerged() answers.
+    void mergeSigned(const backend::TransactionTemplate &tx, const QByteArray &psbt,
+                     const QByteArray &answer);
+    // Finalizes `psbt`, fully signed: signingFinalized() answers.
+    void finalizeSigned(const backend::TransactionTemplate &tx, const QByteArray &psbt);
+    // The signing step let go of its transaction, which stays saved.
+    void closeSavedPsbt();
+    // Broadcasts `transaction` through the storage queue, behind the saved progress writes,
+    // then answers `done`. Refused (false, `done` never called) while the account stops or is
+    // handed to an endpoint change.
+    auto startBroadcast(const QByteArray &transaction,
+                        std::function<void(const backend::BroadcastResult &)> done) -> bool;
+
 signals:
+    // Not saved, a failure still lets the transaction be signed.
+    void psbtStarted(SavedPsbtRestore result);
+    void signaturesMerged(SpMerge result);
+    void signingFinalized(TxResult result);
+    // The saved PSBT being signed got more signatures from elsewhere.
+    void activePsbtChanged(SavedPsbtEntry entry);
+    void activePsbtDeleted();
     // The account's coins and balance, polled after they may have changed.
     void updateCoins(SpendCoinsResult coins);
     void updateBalance(CoinState balance);
@@ -98,6 +130,7 @@ public slots:
     auto sendClicked() -> void;
     auto receiveClicked() -> void;
     auto settingsClicked() -> void;
+    void psbtClicked();
 
     [[nodiscard]] auto etaSecs() const -> uint64_t;
 
@@ -107,9 +140,20 @@ protected:
     void listenNotifications();
     void changeEndpoint(uint64_t req_id, Endpoint endpoint, bool connected, bool retry = false,
                         bool startup = false);
-    // Hands the account to an endpoint change, an operation already begun or not.
+    // Starts an endpoint change, an operation already begun or not, once the storage is idle.
     void startEndpointChange(uint64_t req_id, Endpoint endpoint, bool connected, bool retry,
                              bool startup);
+    // Hands the account to the endpoint change started.
+    void handOverAccount();
+    [[nodiscard]] auto psbtWallet() const -> std::optional<PsbtWallet> override;
+    void startAcceptedWorker(QThread *worker) override;
+    void storageIdle() override;
+    void savedPsbtDeleted(const QString &id) override;
+    void activePsbtMerged() override;
+    // Runs `work` on the storage thread, then `done` here unless the signing step let go of
+    // its transaction meanwhile. False when there is no account to run it on.
+    auto enqueueSigning(std::function<void(const Account &)> work, std::function<void()> done)
+        -> bool;
     void loadAccount(const QString &name) override;
     void connectElectrum(bool retry) override;
     void electrumProbeFailed(bool retry, const EndpointResult &result) override;
@@ -140,10 +184,14 @@ private:
     std::shared_ptr<bool> m_endpoint_replaced;
     Endpoint m_endpoint = Endpoint::Electrum;
     bool m_endpoint_busy = false;
+    bool m_endpoint_connect = false;
     bool m_endpoint_retry = false;
     bool m_endpoint_startup = false;
     std::shared_ptr<BackendServer> m_endpoint_server;
     bool m_reconnect_pending = false;
     QList<Notification> m_endpoint_notifications;
-    bool m_endpoint_stop_requested = false;
+    bool m_stop_requested = false;
+    // The saved PSBT open in Send, empty for none, and how many times one was let go of.
+    QString m_active_record;
+    uint64_t m_signing_generation = 0;
 };

@@ -1164,7 +1164,6 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
             registrations: document.has_registrations()
                 && own_keys.is_none()
                 && backup_state::registered_alias(&document).is_none(),
-            psbts: false,
         },
         key_states: backup_state::key_states(&document, own_keys),
         ..Default::default()
@@ -1172,15 +1171,9 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
     match restorable.plugin_id.as_str() {
         SP_PLUGIN_ID => {
             sp_accounts(&document, &mut restorable)?;
-            // A silent payment account saves no PSBT.
-            restorable.dropped.psbts = document.has_psbts();
         }
         MUSIG_PLUGIN_ID => {
             multikey_account(&document, &mut restorable)?;
-            (restorable.state.psbts, restorable.unread_psbts) = backup_state::backup_psbts(
-                &document,
-                own.and_then(|own| own.get(SAVED_PSBTS_ENTRY)),
-            );
         }
         other => {
             return Err(Failure::Unsupported(format!(
@@ -1195,6 +1188,8 @@ fn from_document(document: WalletBackup) -> Result<Restorable, Failure> {
     }
     restorable.network = Some(network_of(&document.network)?);
     restorable.state.transactions = backup_state::confirmed_transactions(&document);
+    (restorable.state.psbts, restorable.unread_psbts) =
+        backup_state::backup_psbts(&document, own.and_then(|own| own.get(SAVED_PSBTS_ENTRY)));
     // BIP139 asks to keep what is supported: labels of other BIP329 types are dropped.
     for account in &document.accounts {
         for (fingerprint, alias) in account.key_aliases() {
@@ -1381,6 +1376,22 @@ pub fn inspect_account_backup(bytes: &[u8], keys: Vec<String>, mnemonic: String)
 
 // ===== Restore =====
 
+/// Saves each of `psbts` with `save`. How many are not: one the account cannot sign keeps no
+/// account from being restored.
+pub(crate) fn restore_psbts(
+    psbts: &[BackupPsbt],
+    save: impl Fn(&BackupPsbt) -> Result<(), String>,
+) -> u32 {
+    let mut refused = 0;
+    for psbt in psbts {
+        if let Err(e) = save(psbt) {
+            log::warn!("restore: a PSBT is not saved: {e}");
+            refused += 1;
+        }
+    }
+    refused
+}
+
 /// Opens the restored account offline, puts the backup's state in it, then closes it,
 /// flushing its stores. Returns how many PSBTs it did not take.
 fn apply_state(config: &Config, state: &RestoredState) -> Result<u32, String> {
@@ -1404,9 +1415,9 @@ fn apply_state(config: &Config, state: &RestoredState) -> Result<u32, String> {
     }
     let applied = account.restore_state(state);
     let flushed = account.shutdown_backend();
-    applied?;
+    let refused = applied?;
     if flushed.is_empty() {
-        Ok(0)
+        Ok(refused)
     } else {
         Err(flushed)
     }

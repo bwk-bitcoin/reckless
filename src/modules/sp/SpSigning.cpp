@@ -18,7 +18,6 @@
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
-#include "interfaces/backend/labels.h"
 #include "interfaces/backend/transaction.h"
 #include "interfaces/host.h"
 #include "interfaces/keys.h"
@@ -39,6 +38,15 @@
 
 using catalog::Label;
 
+namespace {
+
+auto savedPsbt(const SavedPsbtEntry &entry) -> QByteArray {
+    auto hex = account::services::toQString(entry.record.current_psbt_v2_hex);
+    return QByteArray::fromHex(hex.toLatin1());
+}
+
+} // namespace
+
 SpSigning::SpSigning(AccountController *controller, const account::Services &services)
     : m_controller(controller),
       m_services(services) {
@@ -58,7 +66,7 @@ auto SpSigning::coinsWidget() -> QWidget * {
 
 void SpSigning::setTransaction(const std::optional<backend::TransactionTemplate> &tx,
                                [[maybe_unused]] const QStringList &outpoints) {
-    if (m_tx_template.has_value() || !m_imported_psbt.isEmpty()) {
+    if (m_tx_template.has_value() || !m_held_psbt.isEmpty()) {
         return;
     }
     m_tx = tx;
@@ -79,6 +87,9 @@ void SpSigning::init() {
     m_import_btn = catalog::btnImportPsbt();
     m_status_label = new Label;
     m_status_label->setVisible(false);
+    m_save_warning_label = new Label;
+    m_save_warning_label->setWordWrap(true);
+    onSaveWarningChanged(m_controller->saveWarning());
 }
 
 void SpSigning::doConnect() {
@@ -93,12 +104,27 @@ void SpSigning::doConnect() {
             qontrol::UNIQUE);
     connect(this, &SpSigning::validationReady, this, &SpSigning::onValidationResult,
             qontrol::UNIQUE);
-    connect(this, &SpSigning::signReady, this, &SpSigning::onSignResult, qontrol::UNIQUE);
+    connect(m_controller, &AccountController::psbtStarted, this, &SpSigning::onPsbtStarted,
+            qontrol::UNIQUE);
+    connect(m_controller, &AccountController::signaturesMerged, this,
+            &SpSigning::onSignaturesMerged, qontrol::UNIQUE);
+    connect(m_controller, &AccountController::signingFinalized, this, &SpSigning::onSignResult,
+            qontrol::UNIQUE);
+    connect(m_controller, &AccountController::psbtImported, this, &SpSigning::onPsbtImported,
+            qontrol::UNIQUE);
+    connect(m_controller, &AccountController::savedPsbtFailed, this, &SpSigning::onSavedPsbtFailed,
+            qontrol::UNIQUE);
+    connect(m_controller, &AccountController::savedPsbtRestored, this,
+            &SpSigning::onSavedPsbtRestored, qontrol::UNIQUE);
+    connect(m_controller, &AccountController::activePsbtChanged, this,
+            &SpSigning::onActivePsbtChanged, qontrol::UNIQUE);
+    connect(m_controller, &AccountController::activePsbtDeleted, this,
+            &SpSigning::onActivePsbtDeleted, qontrol::UNIQUE);
+    connect(m_controller, &AccountController::saveWarningChanged, this,
+            &SpSigning::onSaveWarningChanged, qontrol::UNIQUE);
     connect(m_services.blockchain, &backend::IBlockchain::broadcastFinished, this,
             &SpSigning::onBroadcastFinished, qontrol::UNIQUE);
     connect(m_services.blockchain, &backend::IService::error, this, &SpSigning::onBroadcastError,
-            qontrol::UNIQUE);
-    connect(m_services.labels, &backend::IService::error, this, &SpSigning::onLabelError,
             qontrol::UNIQUE);
     connect(m_services.transaction, &backend::IService::error, this, &SpSigning::onTransactionError,
             qontrol::UNIQUE);
@@ -115,8 +141,11 @@ void SpSigning::view() {
                     ->push(m_broadcast_btn);
     // The step's own widget, under the fee row: Import there, the fee row being full.
     auto *importRow = (new qontrol::Row)->push(m_import_btn)->pushSpacer();
-    auto *col =
-        (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_status_label)->push(importRow);
+    auto *col = (new qontrol::Column)
+                    ->spacing(resolve(Spacing::S))
+                    ->push(m_status_label)
+                    ->push(m_save_warning_label)
+                    ->push(importRow);
     col->layout()->setContentsMargins(0, 0, 0, 0);
     setLayout(col->layout());
     updateButtons();
@@ -220,13 +249,16 @@ void SpSigning::requestSignature(IKeys *keys, const SpSignRequest &request) {
 }
 
 void SpSigning::finalizeSigned() {
-    const Account *workerAccount = &*m_controller->getAccount().value();
-    auto *thread = QThread::create(
-        [this, workerAccount, tx = account::services::toTemplate(*m_tx_template), psbt = m_psbt]() {
-            auto result = workerAccount->finalize_psbt(tx, account::services::toSlice(psbt));
-            emit signReady(result);
-        });
-    m_controller->startWorker(thread);
+    m_controller->finalizeSigned(*m_tx_template, m_psbt);
+}
+
+void SpSigning::showSigned(const QString &tx_hex) {
+    m_signed_tx_hex = tx_hex;
+    m_psbt.clear();
+    m_sign_req_id = 0;
+    m_broadcast_btn->setEnabled(true);
+    m_cancel_btn->setEnabled(true);
+    updateButtons();
 }
 
 void SpSigning::pauseSigning(const QString &status) {
@@ -236,21 +268,6 @@ void SpSigning::pauseSigning(const QString &status) {
     m_status_label->setText(status);
     m_status_label->setVisible(true);
     updateButtons();
-}
-
-auto SpSigning::mergeAnswer(const QByteArray &answer) -> QString {
-    auto merged = m_controller->getAccount().value()->merge_signed(
-        account::services::toTemplate(*m_tx_template), account::services::toSlice(m_psbt),
-        account::services::toSlice(answer));
-    if (!merged.is_ok) {
-        return account::services::toQString(merged.error);
-    }
-    auto psbt = account::services::toBytes(merged.psbt);
-    if (psbt == m_psbt) {
-        return TR("send-no-new-signature");
-    }
-    m_psbt = psbt;
-    return {};
 }
 
 void SpSigning::failSigning(const QString &error) {
@@ -272,14 +289,14 @@ void SpSigning::disconnectSigner() const {
 
 void SpSigning::updateButtons() {
     bool isSigned = !m_signed_tx_hex.isEmpty();
-    bool imported = !m_imported_psbt.isEmpty();
+    bool held = !m_held_psbt.isEmpty();
     bool signable = !m_tx_template.has_value() && m_tx.has_value();
     m_signed_pill->setVisible(isSigned);
-    m_cancel_btn->setVisible(isSigned || imported || m_paused);
+    m_cancel_btn->setVisible(isSigned || held || m_paused);
     m_sign_btn->setVisible(!isSigned);
     m_broadcast_btn->setVisible(isSigned);
     m_export_btn->setVisible(!isSigned);
-    m_import_btn->setVisible(!isSigned && (!imported || m_paused));
+    m_import_btn->setVisible(!isSigned);
     m_sign_btn->setEnabled(signable || m_paused);
     m_export_btn->setEnabled(signable || m_paused);
     m_import_btn->setEnabled(!m_tx_template.has_value() || m_paused);
@@ -289,8 +306,8 @@ auto SpSigning::unsignedPsbt() -> std::optional<QByteArray> {
     if (m_paused) {
         return m_psbt;
     }
-    if (!m_imported_psbt.isEmpty()) {
-        return m_imported_psbt;
+    if (!m_held_psbt.isEmpty()) {
+        return m_held_psbt;
     }
     if (!m_tx.has_value()) {
         return std::nullopt;
@@ -299,30 +316,10 @@ auto SpSigning::unsignedPsbt() -> std::optional<QByteArray> {
     return m_services.transaction->finalize(m_tx.value());
 }
 
-void SpSigning::restoreImported(const rust::Vec<SavedPsbtInput> &foreign) {
-    auto *send =
-        qobject_cast<account::view::Send *>(m_controller->screen("send").value_or(nullptr));
-    if (send == nullptr || !m_tx.has_value()) {
-        return;
-    }
-    QList<backend::Coin> inputs;
-    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
-        if (m_tx->inputs.contains(coin.outpoint)) {
-            inputs.append(coin);
-        }
-    }
-    for (const auto &input : foreign) {
-        inputs.append(
-            {.outpoint = account::services::toQString(input.outpoint), .amount = input.value});
-    }
-    send->restoreTransaction(*m_tx, inputs, QString());
-}
-
-void SpSigning::dropTransaction() {
+void SpSigning::reset() {
     disconnectSigner();
     m_signed_tx_hex.clear();
-    m_recipient_labels.clear();
-    m_imported_psbt.clear();
+    m_held_psbt.clear();
     m_psbt.clear();
     m_tx_template = std::nullopt;
     m_several = false;
@@ -331,6 +328,11 @@ void SpSigning::dropTransaction() {
     m_status_label->setVisible(false);
     m_sign_req_id = 0;
     m_broadcast_req = 0;
+}
+
+void SpSigning::dropTransaction() {
+    reset();
+    m_controller->closeSavedPsbt();
     updateButtons();
     emit lockedChanged(false);
 }
@@ -352,7 +354,7 @@ void SpSigning::onSignClicked() {
         return;
     }
 
-    // The imported PSBT, or the crafted transaction finalized on the main thread: pure
+    // The saved PSBT opened, or the crafted transaction finalized on the main thread: pure
     // computation. Its reason, on failure, comes as error() during the call.
     auto psbt = unsignedPsbt();
     if (!psbt.has_value()) {
@@ -395,7 +397,7 @@ void SpSigning::onBroadcastClicked() {
 }
 
 void SpSigning::onCancelClicked() {
-    if (!m_signed_tx_hex.isEmpty() || !m_imported_psbt.isEmpty() || m_paused) {
+    if (!m_signed_tx_hex.isEmpty() || !m_held_psbt.isEmpty() || m_paused) {
         dropTransaction();
     }
 }
@@ -426,36 +428,87 @@ void SpSigning::onImportClicked() {
 }
 
 void SpSigning::onImportText(const QByteArray &text) {
+    m_controller->importSavedPsbt(text);
+}
+
+void SpSigning::onPsbtImported(const SavedPsbtImport &result) {
     if (m_import == nullptr) {
         return;
     }
-    auto &wallet = m_controller->getAccount();
-    if (!wallet.has_value()) {
-        m_import->showError(TR("send-no-account-loaded"));
-        return;
-    }
-    if (m_paused) {
-        auto error = mergeAnswer(text);
-        if (!error.isEmpty()) {
-            m_import->showError(error);
-            return;
-        }
-        m_import->accept();
-        showSignerStep();
-        return;
-    }
-    auto result = wallet.value()->import_psbt(account::services::toSlice(text));
     if (!result.is_ok) {
         m_import->showError(account::services::toQString(result.error));
         return;
     }
-    m_imported_psbt = account::services::toBytes(result.psbt);
-    m_tx = account::services::fromTemplate(result.tx_template);
-    restoreImported(result.foreign_inputs);
-    updateButtons();
+    // Merged into the one held, onActivePsbtChanged() goes on.
+    auto id = account::services::toQString(result.record_id);
+    if (id != m_controller->activeRecordId()) {
+        m_controller->restoreSavedPsbt(id);
+    }
+}
+
+void SpSigning::onSavedPsbtFailed(const QString &message) {
+    if (m_import != nullptr) {
+        m_import->showError(message);
+    }
+}
+
+void SpSigning::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
+    reset();
+    m_tx = account::services::fromTemplate(entry.record.tx_template);
+    if (entry.record.finalized_tx_hex.empty()) {
+        m_held_psbt = savedPsbt(entry);
+        updateButtons();
+    } else {
+        m_tx_template = m_tx;
+        showSigned(account::services::toQString(entry.record.finalized_tx_hex));
+    }
+    auto *send =
+        qobject_cast<account::view::Send *>(m_controller->screen("send").value_or(nullptr));
+    if (send != nullptr) {
+        QList<backend::Coin> inputs;
+        for (const auto &input : entry.inputs) {
+            inputs.append(
+                {.outpoint = account::services::toQString(input.outpoint), .amount = input.value});
+        }
+        send->restoreTransaction(account::services::fromTemplate(entry.frozen_template), inputs,
+                                 account::services::toQString(entry.warning));
+    }
     emit lockedChanged(true);
-    // Done: the transaction shows in Send.
+    if (m_import != nullptr) {
+        m_import->accept();
+    }
+}
+
+void SpSigning::onActivePsbtChanged(const SavedPsbtEntry &entry) {
+    auto psbt = savedPsbt(entry);
+    if (!m_held_psbt.isEmpty()) {
+        m_held_psbt = psbt;
+    }
+    bool added = false;
+    if (!m_psbt.isEmpty()) {
+        added = psbt != m_psbt;
+        m_psbt = psbt;
+    }
+    if (m_import == nullptr) {
+        return;
+    }
+    if (m_paused && !added) {
+        m_import->showError(TR("send-no-new-signature"));
+        return;
+    }
     m_import->accept();
+    if (m_paused) {
+        showSignerStep();
+    }
+}
+
+void SpSigning::onActivePsbtDeleted() {
+    dropTransaction();
+}
+
+void SpSigning::onSaveWarningChanged(const QString &message) {
+    m_save_warning_label->setText(TR("psbt-save-warning").arg(message));
+    m_save_warning_label->setVisible(!message.isEmpty());
 }
 
 void SpSigning::onValidationResult(PsbtValidation result) {
@@ -492,6 +545,23 @@ void SpSigning::onValidationResult(PsbtValidation result) {
         return;
     }
 
+    m_controller->startSavedPsbt(*m_tx_template, m_psbt);
+}
+
+void SpSigning::onPsbtStarted(const SavedPsbtRestore &result) {
+    if (m_psbt.isEmpty() || !m_tx_template.has_value()) {
+        return;
+    }
+    // One that cannot be saved is signed all the same.
+    if (result.is_ok) {
+        const auto &record = result.entry.record;
+        m_tx_template = account::services::fromTemplate(record.tx_template);
+        if (!record.finalized_tx_hex.empty()) {
+            showSigned(account::services::toQString(record.finalized_tx_hex));
+            return;
+        }
+        m_psbt = savedPsbt(result.entry);
+    }
     showSignerStep();
 }
 
@@ -511,12 +581,21 @@ void SpSigning::onSignerSigned(ReqId req_id, const QString &psbt_v2_hex) {
         return;
     }
     m_sign_req_id = 0;
-    auto error = mergeAnswer(answer);
-    if (!error.isEmpty()) {
-        m_skipped_keys.append(m_asked_key);
-        failSigning(error);
+    m_controller->mergeSigned(*m_tx_template, m_psbt, answer);
+}
+
+void SpSigning::onSignaturesMerged(const SpMerge &merged) {
+    if (m_psbt.isEmpty() || !m_tx_template.has_value()) {
         return;
     }
+    auto psbt = account::services::toBytes(merged.psbt);
+    if (!merged.is_ok || psbt == m_psbt) {
+        m_skipped_keys.append(m_asked_key);
+        failSigning(merged.is_ok ? TR("send-no-new-signature")
+                                 : account::services::toQString(merged.error));
+        return;
+    }
+    m_psbt = psbt;
     m_skipped_keys.removeAll(m_asked_key);
     showSignerStep();
 }
@@ -552,20 +631,7 @@ void SpSigning::onSignResult(TxResult result) {
         return;
     }
 
-    m_signed_tx_hex = QString::fromStdString(std::string(result.value.c_str()));
-    auto &wallet = m_controller->getAccount();
-    if (wallet.has_value() && m_tx_template.has_value()) {
-        for (const auto &label : wallet.value()->recipient_labels(
-                 account::services::toTemplate(*m_tx_template), account::services::toSlice(m_psbt),
-                 rust::Str(result.value))) {
-            m_recipient_labels.append(account::services::toLabel(label));
-        }
-    }
-    m_psbt.clear();
-    m_sign_req_id = 0;
-    m_broadcast_btn->setEnabled(true);
-    m_cancel_btn->setEnabled(true);
-    updateButtons();
+    showSigned(account::services::toQString(result.value));
 }
 
 void SpSigning::onBroadcastFinished(backend::RequestId request_id,
@@ -594,26 +660,10 @@ void SpSigning::onTransactionError(backend::RequestId request_id, const QString 
     }
 }
 
-void SpSigning::onLabelError(backend::RequestId request_id, const QString &message) {
-    if (m_label_requests.remove(request_id)) {
-        qWarning() << "SpSigning: a recipient's description is not saved:" << message;
-    }
-}
-
 auto SpSigning::failureText(const QString &reason) -> QString {
     auto summary = operationFailedSummary();
     return reason.isEmpty() ? summary
                             : summary + QStringLiteral("\n\n") + formatBackendErrorDetails(reason);
-}
-
-void SpSigning::saveRecipientLabels() {
-    m_label_requests.clear();
-    for (const auto &label : m_recipient_labels) {
-        auto request = account::nextRequestId();
-        m_label_requests.insert(request);
-        host::request(m_services.labels, &backend::ILabels::setLabel, request, label.key,
-                      label.text);
-    }
 }
 
 void SpSigning::finishBroadcast(const QString &error) {
@@ -632,9 +682,6 @@ void SpSigning::finishBroadcast(const QString &error) {
         }
     }
 
-    if (accepted) {
-        saveRecipientLabels();
-    }
     dropTransaction();
 
     if (accepted) {

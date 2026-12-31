@@ -369,9 +369,6 @@ auto toBackupInfo(const BackupContents &contents) -> backend::BackupInfo {
     if (contents.dropped.registrations) {
         info.warnings.append(TR("backup-warning-registrations"));
     }
-    if (contents.dropped.psbts) {
-        info.warnings.append(TR("backup-warning-psbts"));
-    }
     if (contents.musig_restarted) {
         info.warnings.append(TR("backup-warning-musig-restarted"));
     }

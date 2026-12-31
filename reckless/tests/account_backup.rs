@@ -1576,7 +1576,7 @@ fn a_liana_export_restores_with_its_registrations() {
     );
     let dropped = &contents.dropped;
     assert!(
-        !dropped.registrations && !dropped.psbts,
+        !dropped.registrations,
         "nothing is told dropped: {dropped:?}"
     );
     let mut unknown: serde_json::Value =

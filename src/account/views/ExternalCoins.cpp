@@ -385,6 +385,22 @@ void ExternalCoins::clear() {
     updateRows();
 }
 
+void ExternalCoins::restore(const QList<backend::ExternalInput> &inputs) {
+    m_entries.clear();
+    for (const auto &input : inputs) {
+        m_entries.append({.input = input, .paths = {input.variant}});
+    }
+    m_notice->setVisible(false);
+    updateRows();
+}
+
+void ExternalCoins::follow(IAccount *account) {
+    connect(
+        account,
+        qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(&IAccount::coins),
+        this, &ExternalCoins::onCoins, qontrol::UNIQUE);
+}
+
 void ExternalCoins::setLocked(bool locked) {
     bool released = m_locked && !locked;
     m_locked = locked;
@@ -393,12 +409,28 @@ void ExternalCoins::setLocked(bool locked) {
         return;
     }
     // What changed while locked was left aside.
-    QSet<IAccount *> asked;
-    auto entries = m_entries;
-    for (const auto &entry : entries) {
-        if (entry.account != nullptr && !asked.contains(entry.account)) {
-            asked.insert(entry.account);
-            entry.account->coins();
+    QList<QPointer<IAccount>> accounts;
+    for (const auto &entry : m_entries) {
+        if (entry.account != nullptr && !accounts.contains(entry.account)) {
+            accounts.append(entry.account);
+        }
+    }
+    // Any open account may hold a restored coin.
+    if (m_caller != nullptr && std::ranges::any_of(m_entries, [](const Entry &entry) {
+            return entry.account == nullptr;
+        })) {
+        for (auto *instance : Host::get()->instances(m_caller)) {
+            auto *account = instance->account();
+            if (account != nullptr && account->implemented() && !accounts.contains(account)) {
+                follow(account);
+                accounts.append(account);
+            }
+        }
+    }
+    // Once all are listed: an answer may come during the call, and close an account.
+    for (const auto &account : accounts) {
+        if (account != nullptr) {
+            account->coins();
         }
     }
 }
@@ -521,10 +553,7 @@ void ExternalCoins::onPicked(IAccount *account, const backend::ExternalInput &in
         return;
     }
     m_entries.append({.account = account, .input = input, .paths = paths});
-    connect(
-        account,
-        qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(&IAccount::coins),
-        this, &ExternalCoins::onCoins, qontrol::UNIQUE);
+    follow(account);
     updateRows();
     emit changed();
 }
@@ -562,6 +591,12 @@ void ExternalCoins::onPathActivated(int index) {
 void ExternalCoins::onCoins([[maybe_unused]] ReqId req_id, const QList<plugin::Coin> &coins) {
     if (m_locked) {
         return;
+    }
+    for (auto &entry : m_entries) {
+        if (entry.account == nullptr && std::ranges::find(coins, entry.input.outpoint,
+                                                          &plugin::Coin::outpoint) != coins.end()) {
+            entry.account = qobject_cast<IAccount *>(sender());
+        }
     }
     QString account;
     auto gone = m_entries.removeIf([&](const Entry &entry) {

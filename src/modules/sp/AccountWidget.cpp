@@ -5,9 +5,12 @@
 #endif
 #include "StatusBar.h"
 #include "account/AccountShell.h"
+#include "i18n/Tr.h"
+#include "theme/Icon.h"
 
 #include <QVBoxLayout>
 #include <common.h>
+#include <utility>
 
 AccountWidget::AccountWidget([[maybe_unused]] const QString &account, QWidget *parent)
     : QWidget(parent) {
@@ -29,7 +32,10 @@ void AccountWidget::initUI() {
             &StatusBar::onUpdateScanProgress, qontrol::UNIQUE);
     connect(m_controller, &AccountController::waitingForBlocks, status,
             &StatusBar::onUpdateWaitingForBlocks, qontrol::UNIQUE);
-    m_shell = new account::AccountShell(account::accountMenuEntries(), status, this);
+    auto entries = account::accountMenuEntries();
+    entries.insert(entries.size() - 1,
+                   {.name = "psbt", .label = TR("musig-menu-psbt"), .icon = icon::history()});
+    m_shell = new account::AccountShell(std::move(entries), status, this);
     m_controller->setShell(m_shell);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

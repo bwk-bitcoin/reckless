@@ -5,7 +5,7 @@
 #include "interfaces/backend/types.h"
 #include "interfaces/keys.h"
 #include "interfaces/types.h"
-#include "modules/shared/AccountLifecycle.h"
+#include "modules/shared/SavedPsbtAccount.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -16,7 +16,6 @@
 #include <QStringList>
 #include <Qontrol>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -43,7 +42,7 @@ class QThread;
 // Owns the Rust account and the PSBT in flight. Drives MuSig2 as one
 // keys()->sign() per round: Nonces, then PartialSigs, then finalize at Ready. On
 // SignError::MusigSession requires an explicit restart before signing can continue.
-class MusigAccountController : public AccountLifecycle {
+class MusigAccountController : public SavedPsbtAccount {
     Q_OBJECT
 
 public:
@@ -155,22 +154,16 @@ public:
     // answers the id returned, 0 when the account cannot be read now. `by_coin` lists those
     // of each coin too.
     auto requestSpendLeaves(const QStringList &outpoints, bool by_coin = false) -> uint64_t;
-    [[nodiscard]] auto saveWarning() const -> QString;
-    [[nodiscard]] auto activeRecordId() const -> QString;
-    void listSavedPsbts(bool include_confirmed);
-    void restoreSavedPsbt(const QString &id);
-    void deleteSavedPsbt(const QString &id);
-    void labelSavedPsbt(const QString &id, const QString &label);
-    void retrySavedPsbts();
-    // Saves the PSBT `text` holds (base64, or binary) ready to sign, or merges it into
-    // the saved PSBT of its transaction; psbtImported() answers.
-    void importSavedPsbt(const QByteArray &text);
-    // For a plugin, beside the panels: psbtsRead() answers the first, with every saved PSBT,
-    // and psbtSaved() the others, as IAccount tells them.
-    void readPsbts(ReqId req_id);
-    void addPsbt(ReqId req_id, const QByteArray &psbt);
-    void mergePsbt(ReqId req_id, const QByteArray &psbt);
-    void setPsbtTemplate(ReqId req_id, const QString &txid, const backend::TransactionTemplate &tx);
+    [[nodiscard]] auto activeRecordId() const -> QString override;
+    void restoreSavedPsbt(const QString &id) override;
+    void setPsbtTemplate(ReqId req_id, const QString &txid,
+                         const backend::TransactionTemplate &tx) override;
+    // Broadcasts `transaction` through the storage queue, behind the saved progress writes,
+    // then answers `done`. The finalized transaction in flight, once accepted, ends its
+    // signing session. Refused (false, `done` never called) while a reset, a restart, an
+    // endpoint change or another broadcast runs.
+    auto startBroadcast(const QByteArray &transaction,
+                        std::function<void(const backend::BroadcastResult &)> done) -> bool;
 
 signals:
     // The account's coins and balance, polled after they may have changed.
@@ -204,18 +197,6 @@ signals:
     void transactionReady(QString tx_hex);
     // finalize_psbt failed at Ready.
     void finalizeFailed(QString message);
-    void savedPsbtsListed(SavedPsbtList result);
-    void savedPsbtRestored(SavedPsbtEntry entry);
-    void savedPsbtsChanged();
-    void saveWarningChanged(QString message);
-    void savedPsbtFailed(QString message);
-    void savedPsbtWarningChanged(QString message);
-    void savedPsbtDeleteConfirmationNeeded(QString id);
-    void psbtImported(SavedPsbtImport result);
-    void psbtsRead(ReqId req_id, SavedPsbtList result);
-    void psbtSaved(ReqId req_id, SavedPsbtImport result);
-    // The saved PSBT of hex txid `txid` was created, changed or deleted.
-    void psbtChanged(QString txid);
     void sessionCleared();
     // chooseBlockchainBackend() was refused or could not save: the backend is unchanged.
     void blockchainBackendFailed(QString message);
@@ -272,9 +253,6 @@ public slots:
     void onEndpointFinished();
     void onAccountLoaded();
     void onRestartFinished();
-    void onStorageFinished();
-    void onSavedPsbtDeleteConfirmed(const QString &id);
-    void onSavedPsbtDeleteCancelled(const QString &id);
     // The first funds read answered: the panels reading them are built.
     void onFundsAnswered();
     // A plugin was enabled or disabled: the services are assembled again when the chosen
@@ -304,16 +282,14 @@ protected:
 
     friend class musig::MusigServices;
 
-    // Broadcasts `transaction` through the storage queue, behind the saved progress writes,
-    // then answers `done`. The finalized transaction in flight, once accepted, ends its
-    // signing session. Refused (false, `done` never called) while a reset, a restart, an
-    // endpoint change or another broadcast runs.
-    auto startBroadcast(const QByteArray &transaction,
-                        std::function<void(const backend::BroadcastResult &)> done) -> bool;
     // The blockchain backend plugin accepted the transaction of hex txid `txid`: its saved
     // transaction is marked broadcast, and the signing session it finalized ends.
     void recordBroadcast(const QString &txid);
-    void startAcceptedWorker(QThread *worker);
+    [[nodiscard]] auto psbtWallet() const -> std::optional<PsbtWallet> override;
+    void startAcceptedWorker(QThread *worker) override;
+    void storageIdle() override;
+    void savedPsbtDeleted(const QString &id) override;
+    void activePsbtMerged() override;
     // Listens to the keys module and allocates the request of a round's signature, null
     // when no round can be signed now.
     // A request of `fingerprint`'s key allocated, null when none can be sent now (no
@@ -345,18 +321,9 @@ protected:
     // Re-reads the active attempt from Rust and refreshes everything that follows it.
     void refreshAttempt();
     void clearSigning();
-    void enqueueStorage(std::function<void()> work, std::function<void()> done);
-    void startStorage();
     void applyAttempt(const MusigAttemptSnapshot &snapshot);
-    void setSaveWarning(const QString &message);
-    void refreshActiveWarning();
-    // An import or a merge is saved.
-    void takeImport(const SavedPsbtImport &result);
-    // Runs `save` on the storage thread: psbtSaved() answers.
-    void savePsbt(ReqId req_id, std::function<SavedPsbtImport(const MusigAccount &)> save);
     // Saves `draft` once the blockchain backend watches its change.
     void saveDraft(ReqId req_id, const std::string &replaced, const PsbtDraft &draft);
-    void completeSavedPsbtDeletion(const QString &id, const SavedPsbtMutation &result);
     void listenNotifications();
     // Assembles the account's services once: every one from Multikey, the blockchain from
     // the chosen backend.
@@ -403,19 +370,6 @@ private:
     QString m_psbt_v2_hex;
     QString m_tx_hex;
     QString m_saved_record_id;
-    QString m_save_warning;
-    enum class DeletionState { Checking, AwaitingConfirmation, Deleting };
-    QHash<QString, DeletionState> m_deletions;
-
-    struct StorageWork {
-        std::function<void()> work;
-        std::function<void()> done;
-    };
-
-    std::deque<StorageWork> m_storage_queue;
-    QThread *m_storage_thread = nullptr;
-    // The saved PSBTs the running storage work changed, by txid.
-    std::shared_ptr<rust::Vec<rust::String>> m_changed_psbts;
     bool m_finalizing = false;
     bool m_broadcast_pending = false;
     // The signers of the spend path of the prepared transaction.

@@ -7,6 +7,7 @@
 
 class AccountController;
 class AccountLabels;
+class AccountPsbts;
 class AccountTransactions;
 
 class SpAccount final : public IAccount {
@@ -44,13 +45,12 @@ protected:
 
 private:
     ReqId nextReqId();
-    // Answers a request on the saved PSBTs, which an SP account has none of.
-    ReqId refusePsbt();
     void emitCoins(ReqId req_id, const SpendCoinsResult &result);
     void emitBalance(ReqId req_id, const CoinState &state);
 
     AccountController *m_controller = nullptr;
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
+    AccountPsbts *m_psbts = nullptr;
     ReqId m_next_req_id = 0;
 };

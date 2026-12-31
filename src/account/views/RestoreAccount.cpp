@@ -1,5 +1,6 @@
 #include "account/views/RestoreAccount.h"
 
+#include "account/Extensions.h"
 #include "account/RequestId.h"
 #include "account/Services.h"
 #include "catalog/Button.h"
@@ -793,6 +794,8 @@ auto RestoreAccount::reviewList(const QString &title, const QStringList &lines) 
 
 void RestoreAccount::initRestored() {
     m_restored_notice = new catalog::Notice(catalog::Notice::Tone::Success);
+    m_psbts_notice = new catalog::Notice(catalog::Notice::Tone::Warning);
+    m_psbts_notice->setVisible(false);
     m_done = catalog::btnDone();
     m_restored_actions = new catalog::ModalActions;
     m_restored_actions->addAction(m_done);
@@ -800,10 +803,25 @@ void RestoreAccount::initRestored() {
 
 void RestoreAccount::connectRestored() {
     connect(m_done, &QPushButton::clicked, this, &RestoreAccount::onNextClicked, qontrol::UNIQUE);
+    connect(m_target, &backend::IService::valueEvent, this, &RestoreAccount::onTargetEvent,
+            qontrol::UNIQUE);
 }
 
 auto RestoreAccount::viewRestored() -> qontrol::Column * {
-    return (new qontrol::Column)->spacing(resolve(Spacing::M))->push(m_restored_notice);
+    return (new qontrol::Column)
+        ->spacing(resolve(Spacing::M))
+        ->push(m_restored_notice)
+        ->push(m_psbts_notice);
+}
+
+// Comes before restored().
+void RestoreAccount::onTargetEvent(const QString &operation, const QJsonValue &payload) {
+    if (operation != extension::RESTORED_ACCOUNT) {
+        return;
+    }
+    auto left = payload.toObject().value(QStringLiteral("psbtsLeft")).toInt();
+    m_psbts_notice->setText(TR("musig-restore-psbts-left").arg(left));
+    m_psbts_notice->setVisible(left != 0);
 }
 
 void RestoreAccount::showRestored() {

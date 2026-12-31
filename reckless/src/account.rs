@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
-    sync::{mpsc, Arc},
+    sync::{mpsc, Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -35,7 +35,10 @@ use bwk_sp::{
         miniscript::Descriptor as MiniscriptDescriptor,
     },
     bwk_tx::{
-        bwk_psbt::sp::{set_sp_input_spend_bip32_derivation, sp_v0_output},
+        bwk_psbt::{
+            sp::{set_sp_input_spend_bip32_derivation, sp_v0_output},
+            PsbtV2,
+        },
         recipient::RecipientProvider,
     },
     core::SpVersion,
@@ -45,19 +48,18 @@ use bwk_sp::{
 use crate::{
     account_backup::{self, AccountState, RestoredState},
     account_recovery::OpenError,
-    account_storage::Factory,
+    account_storage::{AccountStorage, Factory},
     backup_state::{self, AccountTx},
     config::Config,
     external_input::ExternalCoins,
     ffi::{
         AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackendErrorKind,
         BackupBackend, BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
-        LabelEntry, LabelKind, LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport,
-        ReceiveAddress, ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx,
-        RustTxDetails, SavedPsbtInput, SpMerge, SpSigningState, TransactionSimulation,
-        TransactionTemplate, TxResult, UnsignedPsbt,
+        LabelKind, LabelSnapshot, Notification, NotificationFlag, Output, ReceiveAddress,
+        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, SpMerge,
+        SpSigningState, TransactionSimulation, TransactionTemplate, TxResult, UnsignedPsbt,
     },
-    psbt_transfer::decode_psbt_text,
+    saved_psbt::{KnownTx, LockedStore, SavedPsbtStore},
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
     sp_signing,
     spending::{spenders, with_spender},
@@ -80,6 +82,7 @@ struct AccountInner {
     verify_certificate: bool,
     /// The sp() descriptor of the config the account opened.
     descriptor: String,
+    saved_psbts: Mutex<SavedPsbtStore>,
 }
 
 impl AccountInner {
@@ -151,6 +154,10 @@ pub struct Account {
     error: String,
     failure: AccountLoadFailure,
     closed_name: Option<String>,
+    closed_saved_psbts: Option<Mutex<SavedPsbtStore>>,
+    /// The id of the saved PSBT open to sign: no plugin changes its transaction meanwhile. It
+    /// outlives a reopened backend. Locked before the store.
+    open_psbt: Mutex<Option<String>>,
     pending_flush_error: String,
 }
 
@@ -190,14 +197,26 @@ impl SubAccountScript {
 impl Account {
     /// Create a new Account from config (for Rust-side use / tests).
     pub fn new(config: Config) -> Result<Self, String> {
-        let inner = Self::new_inner(config)?;
-        Ok(Account {
+        Ok(Self::opened(Self::new_inner(config)?))
+    }
+
+    fn opened(inner: AccountInner) -> Self {
+        Self {
             inner: Some(inner),
-            error: String::new(),
-            failure: AccountLoadFailure::None,
-            closed_name: None,
+            ..Self::unopened(String::new(), AccountLoadFailure::None, None)
+        }
+    }
+
+    fn unopened(error: String, failure: AccountLoadFailure, closed_name: Option<String>) -> Self {
+        Self {
+            inner: None,
+            error,
+            failure,
+            closed_name,
+            closed_saved_psbts: None,
+            open_psbt: Mutex::new(None),
             pending_flush_error: String::new(),
-        })
+        }
     }
 
     /// Create a new AccountInner from config.
@@ -234,6 +253,10 @@ impl Account {
             Default::default(),
         )?;
         let receiver = account.receiver();
+        let saved_psbts = Mutex::new(SavedPsbtStore::load_logical(
+            AccountStorage::open(&config)?,
+            factory.clone(),
+        ));
 
         Ok(AccountInner {
             account,
@@ -244,21 +267,39 @@ impl Account {
             electrum_url: config.electrum_url.clone(),
             verify_certificate: config.verify_certificate,
             descriptor: config.get_descriptor(),
+            saved_psbts,
         })
     }
 
     pub fn shutdown_backend(&mut self) -> String {
         let Some(mut old) = self.inner.take() else {
-            return self.pending_flush_error.clone();
+            let error = self
+                .closed_saved_psbts
+                .as_ref()
+                .map(|store| store.lock().unwrap_or_else(|e| e.into_inner()).persist())
+                .unwrap_or_default();
+            return if self.pending_flush_error.is_empty() {
+                error
+            } else {
+                self.pending_flush_error.clone()
+            };
         };
         old.account.stop_scanner();
         old.account.stop_electrum();
-        let error = old
+        let mut error = old
             .account
             .try_persist()
             .err()
             .map(|e| e.to_string())
             .unwrap_or_default();
+        let saved_error = old
+            .saved_psbts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .persist();
+        if error.is_empty() {
+            error = saved_error;
+        }
         old.factory.begin_shutdown();
         drop(old.account);
         if let Some(receiver) = old.receiver {
@@ -284,6 +325,15 @@ impl Account {
             if let Err(error) = old.account.try_persist() {
                 self.pending_flush_error = error.to_string();
             }
+            let saved_error = old
+                .saved_psbts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .persist();
+            if self.pending_flush_error.is_empty() {
+                self.pending_flush_error = saved_error;
+            }
+            self.closed_saved_psbts = Some(old.saved_psbts);
             old.factory.begin_shutdown();
             drop(old.account);
             if let Some(receiver) = old.receiver {
@@ -329,7 +379,7 @@ impl Account {
                 (Some(_), Some(_))
             );
             let mut connection_error = None;
-            self.inner = Some(
+            let mut inner =
                 match Self::new_inner_connected(config.clone(), connect_electrum && usable) {
                     Ok(inner) => inner,
                     Err(error) if connect_electrum && usable => {
@@ -338,8 +388,15 @@ impl Account {
                         Self::new_inner_connected(config.clone(), false)?
                     }
                     Err(error) => return Err(error),
-                },
-            );
+                };
+            // A startup failure has no cached store; use the freshly loaded state.
+            inner.saved_psbts = self.closed_saved_psbts.take().unwrap_or(inner.saved_psbts);
+            inner
+                .saved_psbts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .bind_factory(inner.factory.clone());
+            self.inner = Some(inner);
             self.closed_name = None;
             self.error.clear();
             Ok(crate::ffi::EndpointResult {
@@ -823,6 +880,49 @@ impl Account {
             .into()
     }
 
+    pub(crate) fn saved_store(&self) -> LockedStore<'_> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| NOT_INITIALIZED.to_string())?
+            .saved_psbts
+            .lock()
+            .map_err(|e| format!("Saved PSBT state lock failed: {e}"))
+    }
+
+    /// The id of the saved PSBT open to sign.
+    pub(crate) fn open_psbt(&self) -> MutexGuard<'_, Option<String>> {
+        self.open_psbt.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Has every sub-account read `tx`, as its Electrum server would tell it.
+    #[cfg(test)]
+    pub(crate) fn record_tx(&self, tx: &bitcoin::Transaction) {
+        for scanner in self.inner.iter().flat_map(|inner| inner.account.scanners()) {
+            scanner.record_unconfirmed_spend(tx);
+        }
+    }
+
+    /// The transactions of the account, for the state of its saved PSBTs.
+    pub(crate) fn known_txs(&self) -> Vec<KnownTx> {
+        let Some(inner) = &self.inner else {
+            return Vec::new();
+        };
+        let mut known: Vec<_> = inner
+            .account
+            .tx_history()
+            .into_iter()
+            .map(|entry| KnownTx {
+                txid: entry.txid,
+                height: entry.height(),
+                tx: entry.tx,
+            })
+            .collect();
+        for scanner in inner.account.scanners() {
+            known.extend(scanner.tx_history().iter().map(KnownTx::from));
+        }
+        known
+    }
+
     fn tx_snapshot(&self) -> Result<TxSnapshot, String> {
         let inner = self.inner.as_ref().ok_or("Account not initialized")?;
         let mut snapshot = TxSnapshot::new(
@@ -1099,7 +1199,7 @@ impl Account {
     fn unsigned_v2(
         inner: &AccountInner,
         tx_template: &TransactionTemplate,
-    ) -> Result<bwk_sp::bwk_tx::bwk_psbt::PsbtV2, String> {
+    ) -> Result<PsbtV2, String> {
         let externals = Self::external_coins(inner, tx_template)?;
         let mut builder =
             Self::build_tx_builder(inner, tx_template, &externals).map_err(|e| e.to_string())?;
@@ -1141,7 +1241,7 @@ impl Account {
         psbt: &[u8],
         answer: &[u8],
     ) -> SpMerge {
-        match sp_signing::merge(tx_template, psbt, answer) {
+        match self.merge_open(tx_template, psbt, answer) {
             Ok(psbt) => SpMerge {
                 is_ok: true,
                 error: String::new(),
@@ -1159,35 +1259,19 @@ impl Account {
         let Some(inner) = &self.inner else {
             return TxResult::failed(BackendErrorKind::Other, NOT_INITIALIZED.into());
         };
-        let finalized = sp_signing::aggregated(tx_template, psbt).and_then(|psbt| {
-            inner
+        self.keep_signed(psbt);
+        let finalized = sp_signing::aggregated(tx_template, psbt).and_then(|signed| {
+            let tx = inner
                 .account
-                .finalize(&psbt)
-                .map_err(|e| format!("Failed to finalize PSBT: {e}"))
+                .finalize(&signed)
+                .map_err(|e| format!("Failed to finalize PSBT: {e}"))?;
+            self.keep_finalized(&signed, &tx);
+            Ok(tx)
         });
         match finalized {
             Ok(tx) => TxResult::succeeded(bitcoin::consensus::encode::serialize_hex(&tx)),
             Err(e) => TxResult::failed(BackendErrorKind::Signing, e),
         }
-    }
-
-    /// See the bridge declaration.
-    pub fn recipient_labels(
-        &self,
-        tx_template: &TransactionTemplate,
-        psbt: &[u8],
-        tx_hex: &str,
-    ) -> Vec<LabelEntry> {
-        let Some(inner) = &self.inner else {
-            return Vec::new();
-        };
-        bitcoin::consensus::encode::deserialize_hex(tx_hex)
-            .map_err(|e| e.to_string())
-            .and_then(|tx| sp_signing::recipient_labels(tx_template, psbt, &tx, inner.network))
-            .unwrap_or_else(|error| {
-                log::error!("recipient_labels: {error}");
-                Vec::new()
-            })
     }
 
     /// Validate an unsigned PSBTv2, a finalize_transaction answer, via Electrum before
@@ -1206,22 +1290,13 @@ impl Account {
         }
     }
 
-    /// The PSBT `text` holds, spending at least one of the account's unspent coins, with the
-    /// transaction it states: a recipient per output, the silent payment change left out,
-    /// and the absolute fee. Pure: changes no account state.
-    pub fn import_psbt(&self, text: &[u8]) -> PsbtImport {
-        self.imported_psbt(text).unwrap_or_else(|error| PsbtImport {
-            error,
-            ..PsbtImport::default()
-        })
-    }
-
-    fn imported_psbt(&self, text: &[u8]) -> Result<PsbtImport, String> {
+    /// The transaction `psbt` states, which must spend at least one of the account's unspent
+    /// coins: a recipient per output, the silent payment change left out, the absolute fee and
+    /// the inputs of the account.
+    pub(crate) fn stated_template(&self, psbt: &PsbtV2) -> Result<TransactionTemplate, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
-        let psbt = decode_psbt_text(text)?;
         let coins = self.coins();
         let mut input_outpoints = Vec::new();
-        let mut foreign_inputs = Vec::new();
         let mut input_total: u64 = 0;
         for input in &psbt.inputs {
             let outpoint = input.previous_output.to_string();
@@ -1231,7 +1306,6 @@ impl Account {
                     .value
                     .to_sat();
                 input_total += value;
-                foreign_inputs.push(SavedPsbtInput { outpoint, value });
                 continue;
             };
             if coin.spent {
@@ -1283,18 +1357,12 @@ impl Account {
         let fee = input_total
             .checked_sub(output_total)
             .ok_or("The PSBT pays more than its inputs hold")?;
-        Ok(PsbtImport {
-            is_ok: true,
-            error: String::new(),
-            psbt: psbt.serialize().map_err(|e| format!("{e:?}"))?,
-            tx_template: TransactionTemplate {
-                outputs,
-                fee_rate: 0.0,
-                fee,
-                input_outpoints,
-                external_inputs: Vec::new(),
-            },
-            foreign_inputs,
+        Ok(TransactionTemplate {
+            outputs,
+            fee_rate: 0.0,
+            fee,
+            input_outpoints,
+            external_inputs: Vec::new(),
         })
     }
 
@@ -1544,7 +1612,7 @@ struct PsbtValidationIssue {
 /// Outputs worth checking for address reuse: SP outputs without a derived script
 /// are skipped (a fresh ECDH-derived script cannot be reused), and so are
 /// OP_RETURN outputs.
-fn outputs_to_check(psbt: &bwk_sp::bwk_tx::bwk_psbt::PsbtV2) -> Vec<(usize, bitcoin::ScriptBuf)> {
+fn outputs_to_check(psbt: &PsbtV2) -> Vec<(usize, bitcoin::ScriptBuf)> {
     psbt.outputs
         .iter()
         .enumerate()
@@ -1559,7 +1627,7 @@ fn outputs_to_check(psbt: &bwk_sp::bwk_tx::bwk_psbt::PsbtV2) -> Vec<(usize, bitc
 }
 
 /// Inputs to check for a double-spend, paired with the outpoint they consume.
-fn inputs_to_check(psbt: &bwk_sp::bwk_tx::bwk_psbt::PsbtV2) -> Vec<(usize, bitcoin::OutPoint)> {
+fn inputs_to_check(psbt: &PsbtV2) -> Vec<(usize, bitcoin::OutPoint)> {
     psbt.inputs
         .iter()
         .enumerate()
@@ -1570,7 +1638,7 @@ fn inputs_to_check(psbt: &bwk_sp::bwk_tx::bwk_psbt::PsbtV2) -> Vec<(usize, bitco
 /// Validate a PSBT via Electrum before signing.
 /// Checks for output address reuse and already-spent inputs.
 fn validate_psbt_via_electrum(
-    psbt: &bwk_sp::bwk_tx::bwk_psbt::PsbtV2,
+    psbt: &PsbtV2,
     electrum_url: &str,
     verify_certificate: bool,
 ) -> Result<PsbtValidationIssue, String> {
@@ -1877,6 +1945,9 @@ impl Account {
         if let Err(e) = inner.account.record_unconfirmed_spend(&tx) {
             warnings.push(format!("The transaction is not recorded locally: {e}"));
         }
+        if let Err(e) = self.keep_broadcast(&tx) {
+            warnings.push(format!("The saved transaction is not marked sent: {e}"));
+        }
         BroadcastReport::accepted(txid, warnings)
     }
 
@@ -1884,8 +1955,8 @@ impl Account {
         account_backup::backup_result(self.encrypted_backup())
     }
 
-    /// The config as saved, the indexes of every sub-account, the scan start bwk persisted
-    /// and every label, RAM edits included.
+    /// The config as saved, the indexes of every sub-account, the scan start bwk persisted,
+    /// every label, RAM edits included, its transactions and its saved PSBTs.
     fn encrypted_backup(&self) -> Result<(Vec<u8>, Vec<String>), String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let config = Config::from_file(inner.name.clone()).map_err(|e| e.to_string())?;
@@ -1922,14 +1993,15 @@ impl Account {
             tips,
             labels: account_backup::labels_of(labels.labels),
             transactions,
-            psbts: vec![],
+            psbts: self.saved_store()?.records().to_vec(),
         };
         account_backup::backup(&config, &BackupBackend::default(), state)
     }
 
     /// Puts a backup's state in this account, freshly restored. The transactions of its
     /// sub-accounts are: bwk keeps the silent payment ones to itself, its scan finds them.
-    pub(crate) fn restore_state(&self, state: &RestoredState) -> Result<(), String> {
+    /// Returns how many of its PSBTs are not saved.
+    pub(crate) fn restore_state(&self, state: &RestoredState) -> Result<u32, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         for scanner in inner.account.scanners() {
             account_backup::restore_scanner_tip(scanner, &state.tips)?;
@@ -1937,7 +2009,10 @@ impl Account {
         }
         account_backup::restore_labels(&state.labels, |kind, id, text| {
             self.set_label(kind, id, text)
-        })
+        })?;
+        Ok(account_backup::restore_psbts(&state.psbts, |psbt| {
+            self.restore_psbt(psbt)
+        }))
     }
 }
 
@@ -2328,22 +2403,14 @@ fn convert_electrum_notification(notif: TxListenerNotif) -> Notification {
 /// Open stored wallet state without starting network services.
 pub fn new_account_offline(config: &Config) -> Box<Account> {
     match Account::new_inner_connected(config.clone(), false) {
-        Ok(inner) => Box::new(Account {
-            inner: Some(inner),
-            error: String::new(),
-            failure: AccountLoadFailure::None,
-            closed_name: None,
-            pending_flush_error: String::new(),
-        }),
+        Ok(inner) => Box::new(Account::opened(inner)),
         Err(error) => {
             log::error!("Failed to open account offline: {error}");
-            Box::new(Account {
-                inner: None,
-                error: error.to_string(),
-                failure: error.failure,
-                closed_name: Some(config.account_name.clone()),
-                pending_flush_error: String::new(),
-            })
+            Box::new(Account::unopened(
+                error.to_string(),
+                error.failure,
+                Some(config.account_name.clone()),
+            ))
         }
     }
 }
@@ -2355,33 +2422,15 @@ pub fn new_account(account_name: String) -> Box<Account> {
         Err(e) => {
             let error = format!("failed to load config: {e}");
             log::error!("{error}");
-            return Box::new(Account {
-                inner: None,
-                error,
-                failure: AccountLoadFailure::Other,
-                closed_name: None,
-                pending_flush_error: String::new(),
-            });
+            return Box::new(Account::unopened(error, AccountLoadFailure::Other, None));
         }
     };
     match Account::new_inner(config) {
-        Ok(inner) => Box::new(Account {
-            inner: Some(inner),
-            error: String::new(),
-            failure: AccountLoadFailure::None,
-            closed_name: None,
-            pending_flush_error: String::new(),
-        }),
+        Ok(inner) => Box::new(Account::opened(inner)),
         Err(e) => {
             let error = format!("Failed to create account: {e}");
             log::error!("{error}");
-            Box::new(Account {
-                inner: None,
-                error,
-                failure: e.failure,
-                closed_name: None,
-                pending_flush_error: String::new(),
-            })
+            Box::new(Account::unopened(error, e.failure, None))
         }
     }
 }

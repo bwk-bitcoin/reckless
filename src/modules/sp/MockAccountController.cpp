@@ -13,6 +13,7 @@
 #include "interfaces/backend/labels.h"
 #include "interfaces/backend/settings.h"
 #include "interfaces/backend/transaction.h"
+#include "modules/shared/SavedPsbts.h"
 #include "modules/sp/SpModule.h"
 
 #include <QString>
@@ -244,6 +245,7 @@ auto MockAccountController::loadPanels() -> void {
     insertPanel(new qontrol::Panel(new account::view::Settings(services, nullptr), "settings"));
     insertPanel(new qontrol::Panel(new account::view::History(services), "history"));
     insertPanel(new qontrol::Panel(new account::view::Coins(services), "coins"));
+    insertPanel(new qontrol::Panel(new SavedPsbts(this, services), "psbt"));
     insertPanel(
         new qontrol::Panel(new account::view::Receive(services, SpModule::get()), "receive"));
     insertPanel(new qontrol::Panel(

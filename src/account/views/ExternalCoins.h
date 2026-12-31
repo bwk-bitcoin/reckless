@@ -106,6 +106,9 @@ public:
     [[nodiscard]] auto inputs() const -> QList<backend::ExternalInput>;
     // Says nothing: the caller goes on with its own update.
     void clear();
+    // The same with `inputs`, those of a saved transaction: each finds its account back, when
+    // it is open, once unlocked.
+    void restore(const QList<backend::ExternalInput> &inputs);
     // The signing step holds the transaction: nothing changes until it lets go of it.
     void setLocked(bool locked);
 
@@ -122,6 +125,7 @@ public slots:
 
 protected:
     struct Entry {
+        // Null for a coin restored, until its account reports it.
         QPointer<IAccount> account;
         backend::ExternalInput input;
         // Every path of the coin, as its account last reported them.
@@ -135,6 +139,8 @@ protected:
     // Picks the spend path of `entry`, which has several.
     [[nodiscard]] auto pathPicker(const Entry &entry) -> catalog::ComboBox *;
     [[nodiscard]] auto allowsLocked() const -> bool;
+    // Listens to the coins of `account`.
+    void follow(IAccount *account);
     // Takes the paths of `coins`, reported by the sender: a new block may lock or unlock
     // one. False when none changed.
     auto refreshPaths(const QList<plugin::Coin> &coins) -> bool;

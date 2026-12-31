@@ -387,6 +387,22 @@ impl SavedPsbtStore {
         Ok(Some(record.clone()))
     }
 
+    /// Has the saved PSBT `id` tell of its transaction what `template` does, the descriptions
+    /// of its recipients.
+    pub(crate) fn describe(
+        &mut self,
+        id: &str,
+        template: TransactionTemplate,
+    ) -> Result<SavedPsbtMutation, String> {
+        let next = SavedPsbtRecord {
+            tx_template: template,
+            ..self.get(id)?.clone()
+        };
+        validate_record(&next)?;
+        *self.get_mut(id)? = next;
+        Ok(self.saved(id.to_string()))
+    }
+
     pub(crate) fn update(&mut self, id: &str, psbt: &str) -> Result<SavedPsbtMutation, String> {
         let mut next = self.get(id)?.clone();
         if next.reset_pending {

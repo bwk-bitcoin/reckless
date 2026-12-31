@@ -13,6 +13,7 @@ use bitcoin::{
     OutPoint, Transaction, Txid,
 };
 use bwk::bwk_electrum::{scanner::ElectrumScanner, tx_store::TxEntry};
+use bwk_sp::bwk_tx::bwk_psbt::sp::sp_v0_output;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -21,7 +22,7 @@ use crate::{
     ffi::SavedPsbtRecord,
     hwi::parse_hmac,
     keys::{record::QR_MODULE, DescriptorEntry, DeviceRecord, KeyRecord},
-    musig::decode_psbt,
+    psbt_identity::{parse_hex, view},
     psbt_transfer::decode_psbt_text,
     saved_psbt::restarted,
 };
@@ -410,17 +411,26 @@ pub(crate) fn saved_for_backup(records: &[SavedPsbtRecord]) -> Vec<SavedPsbtReco
         .collect()
 }
 
-/// The `psbts` of a document, by the txid of their unsigned transaction.
+/// The `psbts` of a document, by the txid of their unsigned transaction. Those it does not
+/// list, only Reckless restores: a v0 PSBT has no place for silent payment outputs.
 pub(crate) fn psbts_object(records: &[SavedPsbtRecord]) -> Result<Map<String, Value>, String> {
     records
         .iter()
         .map(|record| {
-            let psbt = decode_psbt(&record.current_psbt_v2_hex)?;
-            Ok((
+            let psbt = parse_hex(&record.current_psbt_v2_hex)?;
+            let silent = psbt.outputs.iter().any(|output| {
+                output.script_pubkey.is_none() || !matches!(sp_v0_output(&output.psbt), Ok(None))
+            });
+            if silent {
+                return Ok(None);
+            }
+            let psbt = view(&psbt)?;
+            Ok(Some((
                 psbt.unsigned_tx.compute_txid().to_string(),
                 STANDARD.encode(psbt.serialize()).into(),
-            ))
+            )))
         })
+        .filter_map(Result::transpose)
         .collect()
 }
 
@@ -471,7 +481,9 @@ impl BackupPsbt {
     pub(crate) fn restarts_musig(&self) -> bool {
         let psbt = match self {
             Self::Saved(record) if !record.finalized_tx_hex.is_empty() => return false,
-            Self::Saved(record) => decode_psbt(&record.current_psbt_v2_hex),
+            Self::Saved(record) => {
+                parse_hex(&record.current_psbt_v2_hex).and_then(|psbt| view(&psbt))
+            }
             Self::Foreign(bytes) => bitcoin::Psbt::deserialize(bytes).map_err(|e| e.to_string()),
         };
         psbt.is_ok_and(|psbt| crate::keys::musig_sessions::is_musig(&psbt))

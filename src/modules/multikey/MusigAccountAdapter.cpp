@@ -12,6 +12,7 @@
 #include "modules/multikey/MusigAccountController.h"
 #include "modules/multikey/MusigModule.h"
 #include "modules/shared/AccountLabels.h"
+#include "modules/shared/AccountPsbts.h"
 #include "modules/shared/AccountTransactions.h"
 
 #include <QList>
@@ -42,15 +43,10 @@ MusigAccountAdapter::MusigAccountAdapter(MusigAccountController *controller)
     if (m_controller != nullptr) {
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
+        m_psbts = new AccountPsbts(m_controller, this);
         // The coins carry their labels.
         connect(m_controller->services(), &account::ServiceContext::labelsChanged, m_controller,
                 &MusigAccountController::pollCoins, qontrol::UNIQUE);
-        connect(m_controller, &MusigAccountController::psbtsRead, this,
-                &MusigAccountAdapter::onPsbtsRead, qontrol::UNIQUE);
-        connect(m_controller, &MusigAccountController::psbtSaved, this,
-                &MusigAccountAdapter::onPsbtSaved, qontrol::UNIQUE);
-        connect(m_controller, &MusigAccountController::psbtChanged, this, &IAccount::psbtChanged,
-                qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::blockchainBackendChanged, this,
                 &MusigAccountAdapter::onBackendChanged, qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::updateCoins, this,
@@ -198,8 +194,7 @@ auto MusigAccountAdapter::setLabel(plugin::LabelKind kind, const QString &id, co
 auto MusigAccountAdapter::savedPsbts() -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbt_requests.insert(reqId);
-        m_controller->readPsbts(reqId);
+        m_psbts->list(reqId);
     }
     return reqId;
 }
@@ -207,8 +202,7 @@ auto MusigAccountAdapter::savedPsbts() -> ReqId {
 auto MusigAccountAdapter::addPsbt(const QString &psbt_v2_hex) -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbt_requests.insert(reqId);
-        m_controller->addPsbt(reqId, QByteArray::fromHex(psbt_v2_hex.toLatin1()));
+        m_psbts->add(reqId, psbt_v2_hex);
     }
     return reqId;
 }
@@ -217,13 +211,8 @@ auto MusigAccountAdapter::setPsbtTemplate(const QString &txid,
                                           const backend::TransactionTemplate &transaction)
     -> ReqId {
     ReqId reqId = nextReqId();
-    if (!account::validTemplate(transaction)) {
-        emit error(reqId, QStringLiteral("invalid public enum value"));
-        return reqId;
-    }
     if (accountReady(reqId)) {
-        m_psbt_requests.insert(reqId);
-        m_controller->setPsbtTemplate(reqId, txid.toLower(), transaction);
+        m_psbts->setTemplate(reqId, txid, transaction);
     }
     return reqId;
 }
@@ -231,17 +220,16 @@ auto MusigAccountAdapter::setPsbtTemplate(const QString &txid,
 auto MusigAccountAdapter::updatePsbt(const QString &psbt_v2_hex) -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbt_requests.insert(reqId);
-        m_controller->mergePsbt(reqId, QByteArray::fromHex(psbt_v2_hex.toLatin1()));
+        m_psbts->merge(reqId, psbt_v2_hex);
     }
     return reqId;
 }
 
 void MusigAccountAdapter::cancelRequest(ReqId req_id) {
-    m_psbt_requests.remove(req_id);
     if (m_transactions != nullptr) {
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
+        m_psbts->cancel(req_id);
     }
     m_chain_requests.removeIf([req_id](const auto &entry) { return entry.value() == req_id; });
     IAccount::cancelRequest(req_id);
@@ -275,39 +263,6 @@ void MusigAccountAdapter::onChainError(backend::RequestId request_id, const QStr
     if (auto reqId = m_chain_requests.take(request_id); reqId != 0) {
         emit error(reqId, message);
     }
-}
-
-void MusigAccountAdapter::onPsbtsRead(ReqId req_id, const SavedPsbtList &result) {
-    if (!m_psbt_requests.remove(req_id)) {
-        return;
-    }
-    if (!result.is_ok) {
-        emit error(req_id, toQString(result.error));
-        return;
-    }
-    QList<plugin::SavedPsbt> psbts;
-    psbts.reserve(static_cast<qsizetype>(result.entries.size()));
-    for (const auto &entry : result.entries) {
-        psbts.append({.txid = toQString(entry.txid),
-                      .label = toQString(entry.record.label),
-                      .psbtV2Hex = toQString(entry.record.current_psbt_v2_hex),
-                      .transaction = account::services::fromTemplate(entry.frozen_template),
-                      .finalized = !entry.record.finalized_tx_hex.empty(),
-                      .broadcast = entry.record.broadcast});
-    }
-    emit IAccount::savedPsbts(req_id, psbts);
-}
-
-void MusigAccountAdapter::onPsbtSaved(ReqId req_id, const SavedPsbtImport &result) {
-    if (!m_psbt_requests.remove(req_id)) {
-        return;
-    }
-    // Taken but not written, it is held until the account saves it again.
-    if (!result.is_ok || !result.save_error.empty()) {
-        emit error(req_id, toQString(result.is_ok ? result.save_error : result.error));
-        return;
-    }
-    emit psbtSaved(req_id, toQString(result.txid));
 }
 
 void MusigAccountAdapter::onBackendChanged() {

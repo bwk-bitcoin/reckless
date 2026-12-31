@@ -450,8 +450,16 @@ fn sp_send_psbt_exports_and_imports_back() {
 
     let imported = account.import_psbt(exported.base64.as_bytes());
     assert!(imported.is_ok, "import: {}", imported.error);
-    assert_eq!(imported.psbt, psbt, "the PSBT the app would sign");
-    let template = &imported.tx_template;
+    assert!(!imported.merged, "its first copy");
+    let saved = account.saved_psbts(true);
+    assert_eq!(saved.entries.len(), 1, "saved: {}", saved.error);
+    let record = &saved.entries[0].record;
+    assert_eq!(
+        record.current_psbt_v2_hex,
+        hex::encode(&psbt),
+        "the PSBT the app would sign"
+    );
+    let template = &record.tx_template;
     assert_eq!(template.outputs.len(), 1, "the SP change is no recipient");
     assert_eq!(template.outputs[0].address, account.sp_address());
     assert_eq!(template.outputs[0].amount, balance / 2);
@@ -480,8 +488,8 @@ fn sp_send_psbt_exports_and_imports_back() {
 
     let binary = account.import_psbt(&psbt);
     assert!(
-        binary.is_ok && binary.psbt == psbt,
-        "a binary PSBT is accepted too: {}",
+        binary.is_ok && binary.merged && binary.record_id == imported.record_id,
+        "a binary PSBT is accepted too, merged into its first copy: {}",
         binary.error
     );
 
@@ -493,7 +501,7 @@ fn sp_send_psbt_exports_and_imports_back() {
     );
     let refused = other.import_psbt(exported.base64.as_bytes());
     assert!(
-        !refused.is_ok && refused.error.contains("a coin this account does not hold"),
+        !refused.is_ok && refused.error.contains("spends no coin of this account"),
         "a PSBT of another account is refused: {}",
         refused.error
     );

@@ -1,6 +1,6 @@
 //! Rust rules behind the account UI services, over real isolated Regtest stores:
 //! crafting and finalizing without selection or derivation, independent templates, change
-//! adoption, a restore bringing back no saved PSBT, labels kept in RAM after a failed save,
+//! adoption, a restore bringing back the saved PSBT, labels kept in RAM after a failed save,
 //! broadcast outcomes and endpoint settings.
 
 mod common;
@@ -528,7 +528,7 @@ fn independent_templates_craft_and_finalize_without_a_session() {
 }
 
 #[test]
-fn a_restored_backup_brings_back_no_saved_psbt() {
+fn a_restored_backup_brings_back_the_saved_psbt() {
     let (config, outpoint) = funded_multikey("");
     let name = config.account_name.clone();
     let account = new_musig_account(name.clone());
@@ -567,8 +567,8 @@ fn a_restored_backup_brings_back_no_saved_psbt() {
     );
     let saved = account.saved_psbts(true);
     assert!(
-        saved.is_ok && saved.entries.is_empty() && account.active_attempt().record_id.is_empty(),
-        "the restored account holds no saved PSBT nor signing attempt: {}",
+        saved.is_ok && saved.entries.len() == 1 && account.active_attempt().record_id.is_empty(),
+        "the restored account holds the saved PSBT and no signing attempt: {}",
         saved.error
     );
     drop(account);

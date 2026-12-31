@@ -42,7 +42,6 @@ signals:
     void labelEditFinished(backend::RequestId token, bool ok, bool changed, QString error);
     void addressFinished(backend::RequestId token, bool ok, backend::Address address,
                          QString error);
-    void broadcastDone(backend::RequestId token, backend::BroadcastResult result);
     void detailsFinished(backend::RequestId token, RustTxDetails details);
 
 public slots:

@@ -11,7 +11,7 @@
 #include "i18n/Tr.h"
 #include "modules/multikey/MusigAccountController.h"
 #include "modules/multikey/MusigPlugin.h"
-#include "modules/multikey/SavedPsbts.h"
+#include "modules/shared/SavedPsbts.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -116,7 +116,7 @@ void click(QWidget *widget) {
 // attempt once unfolded, read from the attempt; neither the fold nor a sub-row opens
 // (activates) the saved PSBT.
 void savedAttempts(MusigAccountController &controller, ViewServices &services) {
-    musig::SavedPsbts tab(&controller, services.services());
+    SavedPsbts tab(&controller, services.services());
     tab.resize(1200, 600);
     tab.show();
     SavedPsbtList listed{};

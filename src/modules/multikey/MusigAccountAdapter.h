@@ -5,10 +5,10 @@
 
 #include <QByteArray>
 #include <QHash>
-#include <QSet>
 #include <reckless.h>
 
 class AccountLabels;
+class AccountPsbts;
 class AccountTransactions;
 class MusigAccountController;
 
@@ -45,8 +45,6 @@ public slots:
     void onChainTransaction(backend::RequestId request_id,
                             const backend::TransactionDetails &details);
     void onChainError(backend::RequestId request_id, const QString &message);
-    void onPsbtsRead(ReqId req_id, const SavedPsbtList &result);
-    void onPsbtSaved(ReqId req_id, const SavedPsbtImport &result);
     // The transactions asked of the previous backend are refused.
     void onBackendChanged();
 
@@ -60,9 +58,8 @@ private:
     MusigAccountController *m_controller = nullptr;
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
+    AccountPsbts *m_psbts = nullptr;
     // The transactions asked of the blockchain backend plugin, by its request id.
     QHash<backend::RequestId, ReqId> m_chain_requests;
-    // Those on the saved PSBTs not answered yet.
-    QSet<ReqId> m_psbt_requests;
     ReqId m_next_req_id = 0;
 };

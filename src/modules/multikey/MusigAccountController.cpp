@@ -20,9 +20,9 @@
 #include "modules/multikey/MusigAccountWidget.h"
 #include "modules/multikey/MusigModule.h"
 #include "modules/multikey/MusigServices.h"
-#include "modules/multikey/SavedPsbts.h"
 #include "modules/multikey/SettingsExtras.h"
 #include "modules/multikey/SigningSection.h"
+#include "modules/shared/SavedPsbts.h"
 #include "views/BackendErrors.h"
 #include "views/utils.h"
 
@@ -41,12 +41,6 @@ auto toQString(const rust::String &value) -> QString {
     return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
 }
 
-auto failedImport(const QString &error) -> SavedPsbtImport {
-    SavedPsbtImport result{};
-    result.error = rust::String(error.toStdString());
-    return result;
-}
-
 auto pathSlice(const rust::Vec<MusigCoinPath> &paths) -> rust::Slice<const MusigCoinPath> {
     return {paths.data(), paths.size()};
 }
@@ -59,7 +53,7 @@ auto takesEveryKey(const MusigSpendLeaf &leaf) -> bool {
 
 // The widget owns the controller: deleting it on stopped() frees both.
 MusigAccountController::MusigAccountController(const QString &account, MusigAccountWidget *widget)
-    : AccountLifecycle(widget),
+    : SavedPsbtAccount(widget),
       m_widget(widget),
       // Before the account loads, so its services follow the load.
       m_services(new musig::MusigServices(account, this)) {
@@ -190,7 +184,7 @@ void MusigAccountController::loadPanels() {
     auto *send = shell()->openFunds(new musig::SigningSection(this, services), module());
     connect(this, &MusigAccountController::savedPsbtWarningChanged, send,
             &account::view::Send::onSavedWarningChanged, qontrol::UNIQUE);
-    shell()->insertPanel(new qontrol::Panel(new musig::SavedPsbts(this, services), "psbt"));
+    shell()->insertPanel(new qontrol::Panel(new SavedPsbts(this, services), "psbt"));
 }
 
 auto MusigAccountController::assembleServices() -> bool {
@@ -915,7 +909,7 @@ void MusigAccountController::stop() {
         return;
     }
     // Flush queued progress before the account is dropped.
-    if (!m_storage_queue.empty()) {
+    if (storageBusy()) {
         m_stop_requested = true;
         cancelSigning();
         return;
@@ -1471,63 +1465,8 @@ void MusigAccountController::settingsClicked() {
     loadPanel("settings");
 }
 
-auto MusigAccountController::saveWarning() const -> QString {
-    return m_save_warning;
-}
-
 auto MusigAccountController::activeRecordId() const -> QString {
     return m_saved_record_id;
-}
-
-void MusigAccountController::setSaveWarning(const QString &message) {
-    m_save_warning = message;
-    emit saveWarningChanged(message);
-}
-
-void MusigAccountController::enqueueStorage(std::function<void()> work,
-                                            std::function<void()> done) {
-    if (m_stopping || m_stop_requested || accountDeletionPending() || !m_account.has_value()) {
-        return;
-    }
-    m_storage_queue.push_back({std::move(work), std::move(done)});
-    startStorage();
-}
-
-void MusigAccountController::startStorage() {
-    if (m_storage_thread != nullptr || m_storage_queue.empty() || m_stopping) {
-        return;
-    }
-    // Every change of a saved PSBT is made by a storage work.
-    m_changed_psbts = std::make_shared<rust::Vec<rust::String>>();
-    m_storage_thread = QThread::create([account = &*m_account.value(), changed = m_changed_psbts,
-                                        work = m_storage_queue.front().work] {
-        work();
-        *changed = account->take_changed_psbts();
-    });
-    connect(m_storage_thread, &QThread::finished, this, &MusigAccountController::onStorageFinished,
-            qontrol::UNIQUE);
-    startAcceptedWorker(m_storage_thread);
-}
-
-void MusigAccountController::onStorageFinished() {
-    m_storage_thread = nullptr;
-    if (m_stopping) {
-        return;
-    }
-    auto done = std::move(m_storage_queue.front().done);
-    m_storage_queue.pop_front();
-    auto changed = std::exchange(m_changed_psbts, nullptr);
-    done();
-    for (const auto &txid : *changed) {
-        emit psbtChanged(toQString(txid));
-    }
-    startStorage();
-    // `done` may have started the change itself: it holds the account since.
-    if (m_endpoint_busy && m_endpoint_account == nullptr && m_storage_queue.empty()) {
-        startEndpointChange();
-    } else if (m_stop_requested && m_storage_queue.empty()) {
-        stop();
-    }
 }
 
 auto MusigAccountController::electrumUsable() const -> bool {
@@ -1587,8 +1526,17 @@ void MusigAccountController::changeEndpoint(uint64_t req_id, Endpoint endpoint, 
     beginEndpointOperation(req_id, endpoint,
                            connected ? EndpointOperation::Connecting
                                      : EndpointOperation::Disconnecting);
-    if (m_storage_queue.empty()) {
+    if (!storageBusy()) {
         startEndpointChange();
+    }
+}
+
+void MusigAccountController::storageIdle() {
+    // The last work may have started the change itself: it holds the account since.
+    if (m_endpoint_busy && m_endpoint_account == nullptr) {
+        startEndpointChange();
+    } else if (m_stop_requested) {
+        stop();
     }
 }
 
@@ -1608,7 +1556,8 @@ void MusigAccountController::startEndpointChange() {
         ::take_musig_endpoint_account);
     connect(thread, &QThread::finished, this, &MusigAccountController::onEndpointFinished,
             qontrol::UNIQUE);
-    startWorker(thread);
+    // Even while the account stops: stop() waits for the change to end.
+    startAcceptedWorker(thread);
 }
 
 void MusigAccountController::onEndpointFinished() {
@@ -1690,20 +1639,6 @@ void MusigAccountController::applyAttempt(const MusigAttemptSnapshot &snapshot) 
     setSaveWarning(toQString(snapshot.save_error));
 }
 
-void MusigAccountController::listSavedPsbts(bool include_confirmed) {
-    if (!m_account.has_value()) {
-        return;
-    }
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtList>();
-    enqueueStorage(
-        [account, result, include_confirmed] { *result = account->saved_psbts(include_confirmed); },
-        [this, result] {
-            setSaveWarning(toQString(result->save_error));
-            emit savedPsbtsListed(*result);
-        });
-}
-
 void MusigAccountController::restoreSavedPsbt(const QString &id) {
     if (!m_account.has_value()) {
         return;
@@ -1741,167 +1676,6 @@ void MusigAccountController::restoreSavedPsbt(const QString &id) {
         });
 }
 
-void MusigAccountController::deleteSavedPsbt(const QString &id) {
-    if (!m_account.has_value() || m_deletions.contains(id)) {
-        return;
-    }
-    m_deletions.insert(id, DeletionState::Checking);
-    auto *account = &*m_account.value();
-    auto fresh = std::make_shared<SavedPsbtRestore>();
-    auto deleted = std::make_shared<SavedPsbtMutation>();
-    enqueueStorage(
-        [account, fresh, deleted, id = id.toStdString()] {
-            *fresh = account->restore_saved_psbt(id);
-            // No GUI round trip between the chain-state check and prompt-free deletion.
-            if (fresh->is_ok && fresh->entry.confirmed_height != 0) {
-                *deleted = account->delete_saved_psbt(id);
-            }
-        },
-        [this, fresh, deleted, id] {
-            if (!fresh->is_ok) {
-                m_deletions.remove(id);
-                emit savedPsbtFailed(toQString(fresh->error));
-                return;
-            }
-            if (fresh->entry.confirmed_height == 0) {
-                m_deletions[id] = DeletionState::AwaitingConfirmation;
-                emit savedPsbtDeleteConfirmationNeeded(id);
-                return;
-            }
-            completeSavedPsbtDeletion(id, *deleted);
-        });
-}
-
-void MusigAccountController::onSavedPsbtDeleteConfirmed(const QString &id) {
-    auto pending = m_deletions.constFind(id);
-    if (!m_account.has_value() || pending == m_deletions.cend() ||
-        pending.value() != DeletionState::AwaitingConfirmation) {
-        return;
-    }
-    m_deletions[id] = DeletionState::Deleting;
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtMutation>();
-    enqueueStorage(
-        [account, result, id = id.toStdString()] { *result = account->delete_saved_psbt(id); },
-        [this, result, id] { completeSavedPsbtDeletion(id, *result); });
-}
-
-void MusigAccountController::onSavedPsbtDeleteCancelled(const QString &id) {
-    auto pending = m_deletions.constFind(id);
-    if (pending != m_deletions.cend() && pending.value() == DeletionState::AwaitingConfirmation) {
-        m_deletions.remove(id);
-    }
-}
-
-void MusigAccountController::completeSavedPsbtDeletion(const QString &id,
-                                                       const SavedPsbtMutation &result) {
-    m_deletions.remove(id);
-    if (!result.is_ok) {
-        emit savedPsbtFailed(toQString(result.error));
-    } else if (id == m_saved_record_id || m_saved_record_id.isEmpty()) {
-        cancelSigning();
-    }
-    setSaveWarning(toQString(result.save_error));
-    emit savedPsbtsChanged();
-}
-
-void MusigAccountController::labelSavedPsbt(const QString &id, const QString &label) {
-    if (!m_account.has_value()) {
-        return;
-    }
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtMutation>();
-    enqueueStorage(
-        [account, result, id = id.toStdString(), label = label.toStdString()] {
-            *result = account->label_saved_psbt(id, rust::String(label));
-        },
-        [this, result] {
-            if (!result->is_ok) {
-                emit savedPsbtFailed(toQString(result->error));
-            }
-            setSaveWarning(toQString(result->save_error));
-            emit savedPsbtsChanged();
-        });
-}
-
-void MusigAccountController::retrySavedPsbts() {
-    if (!m_account.has_value()) {
-        return;
-    }
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtMutation>();
-    enqueueStorage([account, result] { *result = account->retry_saved_psbts(); },
-                   [this, result] {
-                       setSaveWarning(
-                           toQString(result->is_ok ? result->save_error : result->error));
-                       emit savedPsbtsChanged();
-                   });
-}
-
-void MusigAccountController::importSavedPsbt(const QByteArray &text) {
-    if (!m_account.has_value()) {
-        emit psbtImported(failedImport(TR("account-not-initialized")));
-        return;
-    }
-    auto *musigAccount = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtImport>();
-    enqueueStorage(
-        [musigAccount, result, text] {
-            *result = musigAccount->import_psbt(account::services::toSlice(text));
-        },
-        [this, result] {
-            takeImport(*result);
-            emit psbtImported(*result);
-        });
-}
-
-void MusigAccountController::takeImport(const SavedPsbtImport &result) {
-    setSaveWarning(toQString(result.save_error));
-    // Merged into the transaction in flight: its progress is read again.
-    if (result.merged && toQString(result.record_id) == m_saved_record_id) {
-        refreshAttempt();
-    }
-    emit savedPsbtsChanged();
-}
-
-void MusigAccountController::readPsbts(ReqId req_id) {
-    if (!m_account.has_value()) {
-        return;
-    }
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtList>();
-    enqueueStorage([account, result] { *result = account->saved_psbts(true); },
-                   [this, req_id, result] { emit psbtsRead(req_id, *result); });
-}
-
-void MusigAccountController::savePsbt(ReqId req_id,
-                                      std::function<SavedPsbtImport(const MusigAccount &)> save) {
-    if (!m_account.has_value()) {
-        return;
-    }
-    auto *account = &*m_account.value();
-    auto result = std::make_shared<SavedPsbtImport>();
-    enqueueStorage([account, result, save = std::move(save)] { *result = save(*account); },
-                   [this, req_id, result] {
-                       if (result->is_ok) {
-                           takeImport(*result);
-                       }
-                       emit psbtSaved(req_id, *result);
-                   });
-}
-
-void MusigAccountController::addPsbt(ReqId req_id, const QByteArray &psbt) {
-    savePsbt(req_id, [psbt](const MusigAccount &account) {
-        return account.import_psbt(account::services::toSlice(psbt));
-    });
-}
-
-void MusigAccountController::mergePsbt(ReqId req_id, const QByteArray &psbt) {
-    savePsbt(req_id, [psbt](const MusigAccount &account) {
-        return account.merge_psbt(account::services::toSlice(psbt));
-    });
-}
-
 void MusigAccountController::setPsbtTemplate(ReqId req_id, const QString &txid,
                                              const backend::TransactionTemplate &tx) {
     if (!m_account.has_value()) {
@@ -1934,30 +1708,30 @@ void MusigAccountController::saveDraft(ReqId req_id, const std::string &replaced
                               emit psbtSaved(req_id, failedImport(error));
                               return;
                           }
-                          savePsbt(req_id, [replaced, draft](const MusigAccount &account) {
-                              return account.save_draft(replaced, draft);
+                          auto *account = &*m_account.value();
+                          savePsbt(req_id, [account, replaced, draft] {
+                              return account->save_draft(replaced, draft);
                           });
                       });
 }
 
-void MusigAccountController::psbtClicked() {
-    loadPanel("psbt");
+auto MusigAccountController::psbtWallet() const -> std::optional<PsbtWallet> {
+    if (!m_account.has_value()) {
+        return std::nullopt;
+    }
+    return psbtWalletOf(*m_account.value());
 }
 
-void MusigAccountController::refreshActiveWarning() {
-    if (!m_account.has_value() || m_saved_record_id.isEmpty()) {
-        return;
+void MusigAccountController::savedPsbtDeleted(const QString &id) {
+    if (id == m_saved_record_id || m_saved_record_id.isEmpty()) {
+        cancelSigning();
     }
-    auto *account = &*m_account.value();
-    auto generation = m_signing_generation;
-    auto result = std::make_shared<SavedPsbtRestore>();
-    enqueueStorage(
-        [account, result, id = m_saved_record_id.toStdString()] {
-            *result = account->restore_saved_psbt(id);
-        },
-        [this, result, generation] {
-            if (generation == m_signing_generation && result->is_ok) {
-                emit savedPsbtWarningChanged(toQString(result->entry.warning));
-            }
-        });
+}
+
+void MusigAccountController::activePsbtMerged() {
+    refreshAttempt();
+}
+
+void MusigAccountController::psbtClicked() {
+    loadPanel("psbt");
 }
