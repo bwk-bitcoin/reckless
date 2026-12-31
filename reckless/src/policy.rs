@@ -127,7 +127,7 @@ pub fn resolve_policy_draft(
             .map(|fingerprint| PolicyKey {
                 fingerprint: fingerprint.clone(),
                 account_path: account_path.clone(),
-                role_xpub: String::new(),
+                account_xpub: String::new(),
                 key_type: PolicyKeyType::Internal,
                 mandatory: picked > 1 && draft.mandatory.contains(fingerprint),
             })
@@ -333,9 +333,7 @@ fn to_path(
     Ok(Path::new(semantic, locktime, TapPosition::TapTree(vec![])))
 }
 
-/// `[fp/87'/coin'/account'/R]xpub` of `key`. Its xpub is either the account xpub
-/// (`87'/coin'/account'`), R then derived from it, or the role xpub itself
-/// (`87'/coin'/account'/R`), as keys are now fetched at R 0 (Internal).
+/// `[fp/87'/coin'/account'/R]xpub` of `key`, derived from its account xpub.
 fn role_key(
     key: &PolicyKey,
     network: bitcoin::Network,
@@ -350,29 +348,19 @@ fn role_key(
     let xpub = if placeholder_keys {
         placeholder_xpub(fingerprint, &path, network)?
     } else {
-        Xpub::from_str(&key.role_xpub)
-            .map_err(|e| format!("invalid xpub for key {fingerprint}: {e}"))?
+        let xpub = Xpub::from_str(&key.account_xpub)
+            .map_err(|e| format!("invalid xpub for key {fingerprint}: {e}"))?;
+        // Bip87Account does not check it: a role xpub would give the key of another path.
+        if usize::from(xpub.depth) != path.len() {
+            return Err(format!(
+                "key {fingerprint}: the xpub is not the one at {path}"
+            ));
+        }
+        xpub
     };
-    // Checks the account path and that its coin matches the xpub's network.
-    let account = Bip87Account::new(fingerprint, path.clone(), xpub)
-        .map_err(|e| format!("key {fingerprint}: {e}"))?;
-    if placeholder_keys || usize::from(xpub.depth) == path.len() {
-        return account
-            .role_key(key_type, 0)
-            .map_err(|e| format!("key {fingerprint}: {e}"));
-    }
-    let r = key_type
-        .child_index(0)
-        .map_err(|e| format!("key {fingerprint}: {e}"))?;
-    let child = ChildNumber::from_normal_idx(r).map_err(|e| format!("key {fingerprint}: {e}"))?;
-    // A role xpub: it must be the one at R, it cannot give another role.
-    if usize::from(xpub.depth) != path.len() + 1 || xpub.child_number != child {
-        return Err(format!(
-            "key {fingerprint}: the xpub is not the one at {}",
-            path.child(child)
-        ));
-    }
-    Ok(OXpub::new(Some((fingerprint, path.child(child))), xpub))
+    Bip87Account::new(fingerprint, path, xpub)
+        .and_then(|account| account.role_key(key_type, 0))
+        .map_err(|e| format!("key {fingerprint}: {e}"))
 }
 
 /// A stand-in account xpub, the same for the same fingerprint and account path, so a

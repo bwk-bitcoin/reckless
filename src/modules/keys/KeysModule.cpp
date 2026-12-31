@@ -43,20 +43,6 @@ auto failedOp(const QString &error) -> KeyOpResult {
     return result;
 }
 
-// One derivation path written two ways: with or without the leading "m/", hardened
-// steps as ' or h. The cache writes "84'/1'/0'", callers ask "m/84'/1'/0'".
-auto samePath(QString lhs, QString rhs) -> bool {
-    auto normalize = [](QString &path) {
-        path.replace(QChar('h'), QChar('\''));
-        if (path.startsWith(QStringLiteral("m/"))) {
-            path.remove(0, 2);
-        }
-    };
-    normalize(lhs);
-    normalize(rhs);
-    return lhs == rhs;
-}
-
 } // namespace
 
 Network KeysModule::s_network = Network::Bitcoin;
@@ -1099,19 +1085,15 @@ void KeysModule::fetchXpubOnDevice(ReqId req_id, const QString &fingerprint, con
             qontrol::UNIQUE);
     connect(query, &flow::DeviceQuery::failed, this, &KeysModule::onDeviceQueryFailed,
             qontrol::UNIQUE);
-    query->fetchXpub(path);
+    query->fetchXpub(storedXpubPath(path));
 }
 
 auto KeysModule::cachedXpub(const QString &fingerprint, const QString &path) const -> QString {
     if (rust() == nullptr) {
         return {};
     }
-    for (const auto &cached : rust()->key_xpubs(rust::String(fingerprint.toStdString()))) {
-        if (samePath(toQt(cached.path), path)) {
-            return toQt(cached.xpub);
-        }
-    }
-    return {};
+    return toQt(rust()->cached_xpub(rust::String(fingerprint.toStdString()),
+                                    rust::String(path.toStdString())));
 }
 
 auto KeysModule::registrationHmac(const QString &fingerprint, const QString &descriptor) const
@@ -1707,11 +1689,22 @@ void KeysModule::onDeviceQueryFailed(flow::UsbError error, const QString &messag
 void KeysModule::onFlowXpubFetched(ReqId req_id, const QString &xpub, const QString &fingerprint,
                                    const QString &path) {
     // Cached even when the caller is gone: the next ask needs no device.
-    auto cached = cacheXpub(fingerprint, path, xpub);
+    auto stored = storedXpubPath(path);
+    auto cached = cacheXpub(fingerprint, stored, xpub);
     if (!cached.is_ok) {
         qWarning() << "keys:" << toQt(cached.error);
     }
-    m_bus->deliverXpub(req_id, xpub, fingerprint, path);
+    if (stored == path) {
+        m_bus->deliverXpub(req_id, xpub, fingerprint, path);
+        return;
+    }
+    // A role key's comes from the account xpub just cached.
+    auto role = cachedXpub(fingerprint, path);
+    if (role.isEmpty()) {
+        m_bus->deliverError(req_id, toQt(cached.error));
+        return;
+    }
+    m_bus->deliverXpub(req_id, role, fingerprint, path);
 }
 
 void KeysModule::onFlowDescriptorFetched(ReqId req_id, const QString &descriptor,
@@ -1959,17 +1952,20 @@ auto KeysModule::defaultXpubPath() -> QString {
     return QStringLiteral("m/84'/%1'/0'").arg(coinType());
 }
 
+auto KeysModule::storedXpubPath(const QString &path) -> QString {
+    return toQt(::stored_xpub_path(rust::String(path.toStdString())));
+}
+
 auto KeysModule::accountXpubPaths() -> QStringList {
     int coin = coinType();
     return {defaultXpubPath(), QStringLiteral("m/86'/%1'/0'").arg(coin),
-            QStringLiteral("m/48'/%1'/0'/2'").arg(coin),
-            QStringLiteral("m/87'/%1'/0'/0").arg(coin)};
+            QStringLiteral("m/48'/%1'/0'/2'").arg(coin), QStringLiteral("m/87'/%1'/0'").arg(coin)};
 }
 
 auto KeysModule::deviceXpubPaths(quint32 capabilities) -> QStringList {
     int coin = coinType();
     QStringList paths = {defaultXpubPath(), QStringLiteral("m/86'/%1'/0'").arg(coin),
-                         QStringLiteral("m/87'/%1'/0'/0").arg(coin)};
+                         QStringLiteral("m/87'/%1'/0'").arg(coin)};
     if (::supports_silent_payments(capabilities)) {
         paths.append(QStringLiteral("m/352'/%1'/0'").arg(coin));
     }

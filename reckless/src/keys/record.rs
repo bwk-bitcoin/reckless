@@ -1,5 +1,5 @@
 use bitcoin::{
-    bip32::{DerivationPath, Fingerprint, Xpub},
+    bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub},
     Network,
 };
 use serde::{Deserialize, Serialize};
@@ -215,6 +215,17 @@ pub struct XpubEntry {
     /// that account is deleted: a used xpub is never offered as a fresh one again.
     #[serde(default)]
     pub used: bool,
+}
+
+/// The BIP87 account path and the role of a role key's path, `87'/coin'/account'/R`. None
+/// for any other path.
+pub(crate) fn split_role_path(path: &DerivationPath) -> Option<(DerivationPath, ChildNumber)> {
+    let [purpose @ ChildNumber::Hardened { index: 87 }, coin @ ChildNumber::Hardened { .. }, account @ ChildNumber::Hardened { .. }, role @ ChildNumber::Normal { .. }] =
+        path.as_ref()
+    else {
+        return None;
+    };
+    Some((vec![*purpose, *coin, *account].into(), *role))
 }
 
 pub(crate) fn validate_xpub_chain(entries: &[XpubEntry]) -> Result<(), Error> {

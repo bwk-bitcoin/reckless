@@ -231,6 +231,9 @@ public:
     // The path a device exports an xpub at without asking: BIP84, account 0, the coin
     // type of the network.
     [[nodiscard]] static auto defaultXpubPath() -> QString;
+    // The path the xpub at `path` is fetched and cached at: the account of a BIP87 role
+    // key, whose own xpub is derived from it, `path` itself for any other.
+    [[nodiscard]] static auto storedXpubPath(const QString &path) -> QString;
     // The paths a key added over QR has its xpubs fetched at: account 0 of BIP84,
     // BIP86, BIP48 P2WSH and BIP87, at the coin type of the network.
     [[nodiscard]] static auto accountXpubPaths() -> QStringList;
@@ -292,7 +295,8 @@ public:
     // The xpub at `path` of `fingerprint`'s key: from its cache, else from its
     // connected USB device with no window, then cached. Answers through the bus.
     void fetchXpubOnDevice(ReqId req_id, const QString &fingerprint, const QString &path);
-    // The key's cached xpub at `path`, empty when not cached.
+    // The key's xpub at `path` from its cache, a BIP87 role key's derived from its account's,
+    // empty when the cache does not give it.
     [[nodiscard]] auto cachedXpub(const QString &fingerprint, const QString &path) const -> QString;
     // The stored registration proof of `descriptor` on the key, empty when none.
     [[nodiscard]] auto registrationHmac(const QString &fingerprint, const QString &descriptor) const

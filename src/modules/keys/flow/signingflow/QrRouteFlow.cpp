@@ -14,6 +14,7 @@
 #include "catalog/panels/receive/ChunkedAddress.h"
 #include "i18n/Tr.h"
 #include "modules/keys/BwkQrEngine.h"
+#include "modules/keys/KeysModule.h"
 #include "modules/keys/flow/CameraStep.h"
 #include "qr/QrCameraEngine.h"
 #include "qr/QrDisplay.h"
@@ -66,7 +67,7 @@ void QrRouteFlow::start() {
         m_qr_engine->getSpDescriptor();
         return;
     case Context::FetchXpub:
-        m_qr_engine->getXpubs({request().path});
+        m_qr_engine->getXpubs({KeysModule::storedXpubPath(request().path)});
         return;
     case Context::Register:
         m_qr_engine->registerDescriptor(row().fingerprint, request().descriptor);

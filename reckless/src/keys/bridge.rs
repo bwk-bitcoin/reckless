@@ -47,7 +47,8 @@ use crate::{
         portable::{self, PortableError},
         psbt, qr,
         record::{
-            validate_xpub_chain, DescriptorEntry, KeyRecord, RouteKind, SecretEnvelope, XpubEntry,
+            split_role_path, validate_xpub_chain, DescriptorEntry, KeyRecord, RouteKind,
+            SecretEnvelope, XpubEntry,
         },
         store::KeyStore,
         Error, KEYS_DIR_NAME,
@@ -619,6 +620,20 @@ impl KeysModule {
                 used: entry.used,
             })
             .collect()
+    }
+
+    pub fn cached_xpub(&self, fingerprint: &str, path: &str) -> String {
+        let (Some(manager), Ok(fp), Ok(path)) = (
+            self.inner.as_ref(),
+            parse_fingerprint(fingerprint),
+            DerivationPath::from_str(path),
+        ) else {
+            return String::new();
+        };
+        manager
+            .xpub(fp, &path)
+            .map(|xpub| xpub.to_string())
+            .unwrap_or_default()
     }
 
     /// Applies usage metadata already persisted by the account discovery worker.
@@ -1650,6 +1665,13 @@ pub fn hot_sp_descriptor(material: &HotMaterial, password: &str) -> ffi::HotSpDe
             ..failed_hot_sp_descriptor(&format!("hot_sp_descriptor {}: {e}", record.fingerprint))
         },
     }
+}
+
+pub fn stored_xpub_path(path: &str) -> String {
+    DerivationPath::from_str(path)
+        .ok()
+        .and_then(|path| split_role_path(&path))
+        .map_or_else(|| path.to_string(), |(account, _)| format!("m/{account}"))
 }
 
 /// The xpub at `path` of `material`'s hot secret.

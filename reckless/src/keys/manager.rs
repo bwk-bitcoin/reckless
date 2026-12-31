@@ -31,7 +31,8 @@ use crate::keys::{
         ordinary_signature_complete, parse_v2, PsbtArtifacts,
     },
     record::{
-        DescriptorEntry, DeviceRecord, KeyRecord, RouteKind, SecretEnvelope, XpubEntry, QR_MODULE,
+        split_role_path, DescriptorEntry, DeviceRecord, KeyRecord, RouteKind, SecretEnvelope,
+        XpubEntry, QR_MODULE,
     },
     store::KeyStore,
     supports_musig, supports_nonce_cache, supports_sp_accounts, CAPABILITY_MUSIG,
@@ -201,13 +202,14 @@ pub trait KeyManagerImpl {
         xpub: Xpub,
     ) -> Result<(), Error>;
     /// Marks used every xpub `descriptor` carries under the origin of a registered key,
-    /// caching it when the cache lacks it. One conflicting with the xpub cached at its
-    /// path is left alone.
+    /// caching it when the cache lacks it. A BIP87 role key marks its account's xpub when
+    /// that one is cached. One conflicting with the xpub cached at its path is left alone.
     fn mark_xpubs_used(&mut self, descriptor: &str) -> Result<(), Error>;
     /// Drops the xpub cached at `path`, unless it is used or a registered descriptor
     /// carries it.
     fn remove_xpub(&mut self, fingerprint: Fingerprint, path: &DerivationPath)
         -> Result<(), Error>;
+    /// The xpub at `path` from the cache, a BIP87 role key's derived from its account's.
     fn xpub(&self, fingerprint: Fingerprint, path: &DerivationPath) -> Option<Xpub>;
 
     fn set_descriptor_registered(
@@ -1252,6 +1254,11 @@ impl KeyManagerImpl for KeyManager {
             let Some(record) = self.records.get(&fingerprint) else {
                 continue;
             };
+            let (path, xpub) = role_account(record, &path)
+                .filter(|(_, role)| *role == xpub)
+                .map_or((path, xpub), |(account, _)| {
+                    (account.path.clone(), account.xpub)
+                });
             if let Some(cached) = record.xpubs.iter().find(|entry| entry.path == path) {
                 if cached.xpub != xpub {
                     log::warn!(
@@ -1316,12 +1323,13 @@ impl KeyManagerImpl for KeyManager {
     }
 
     fn xpub(&self, fingerprint: Fingerprint, path: &DerivationPath) -> Option<Xpub> {
-        self.records
-            .get(&fingerprint)?
+        let record = self.records.get(&fingerprint)?;
+        record
             .xpubs
             .iter()
             .find(|entry| entry.path == *path)
             .map(|entry| entry.xpub)
+            .or_else(|| role_account(record, path).map(|(_, role)| role))
     }
 
     fn set_descriptor_registered(
@@ -1517,6 +1525,18 @@ impl KeyManagerImpl for KeyManager {
         }
         Ok(plan)
     }
+}
+
+/// The account xpub `record` caches above the BIP87 role key at `path`, and the role xpub
+/// it gives. None when `path` is not a role key's or its account is not cached.
+fn role_account<'a>(record: &'a KeyRecord, path: &DerivationPath) -> Option<(&'a XpubEntry, Xpub)> {
+    let (account, role) = split_role_path(path)?;
+    let entry = record.xpubs.iter().find(|entry| entry.path == account)?;
+    let xpub = entry
+        .xpub
+        .ckd_pub(&Secp256k1::verification_only(), role)
+        .ok()?;
+    Some((entry, xpub))
 }
 
 /// Inserts `entry` into `record`'s cache, kept sorted by path.
@@ -2951,6 +2971,78 @@ mod tests {
                 used: true
             }),
             "expected the xpub cached and used, got {entry:?}"
+        );
+    }
+
+    #[test]
+    fn a_bip87_role_key_comes_from_its_account_xpub() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut manager = manager_over(tmp.path(), Network::Regtest);
+        let record = KeyRecord::new(fingerprint(1), Network::Regtest, "alias".to_string());
+        manager.add_key(record).expect("add key");
+        let account = DerivationPath::from_str("m/87'/1'/0'").expect("account path");
+        let role = DerivationPath::from_str("m/87'/1'/0'/2").expect("role path");
+        let xpub = test_xpub();
+        let role_xpub = xpub
+            .derive_pub(
+                &Secp256k1::new(),
+                &DerivationPath::from_str("m/2").expect("role step"),
+            )
+            .expect("role xpub");
+        assert_eq!(
+            manager.xpub(fingerprint(1), &role),
+            None,
+            "nothing gives it before the account is cached"
+        );
+        manager
+            .cache_xpub(fingerprint(1), account.clone(), xpub)
+            .expect("cache the account xpub");
+        assert_eq!(
+            manager.xpub(fingerprint(1), &role),
+            Some(role_xpub),
+            "the role xpub is derived"
+        );
+        let hardened = DerivationPath::from_str("m/87'/1'/0'/2'").expect("hardened path");
+        assert_eq!(
+            manager.xpub(fingerprint(1), &hardened),
+            None,
+            "a hardened step cannot be derived"
+        );
+
+        manager
+            .mark_xpubs_used(&format!("tr([00000001/87'/1'/0'/2]{role_xpub}/<0;1>/*)"))
+            .expect("mark xpubs used");
+        let record = manager.key(fingerprint(1)).expect("the key");
+        assert_eq!(
+            record.xpubs,
+            vec![XpubEntry {
+                path: account,
+                xpub,
+                used: true
+            }],
+            "the account xpub is used, the role xpub is not stored"
+        );
+    }
+
+    #[test]
+    fn an_unknown_bip87_account_keeps_the_role_xpub_of_its_descriptor() {
+        let tmp = temp_dir::TempDir::new().expect("create temp dir");
+        let mut manager = manager_over(tmp.path(), Network::Regtest);
+        let record = KeyRecord::new(fingerprint(1), Network::Regtest, "alias".to_string());
+        manager.add_key(record).expect("add key");
+        let role = DerivationPath::from_str("m/87'/1'/0'/2").expect("role path");
+        let xpub = test_xpub();
+        manager
+            .mark_xpubs_used(&format!("tr([00000001/87'/1'/0'/2]{xpub}/<0;1>/*)"))
+            .expect("mark xpubs used");
+        assert_eq!(
+            cached_entry(&manager, &role),
+            Some(XpubEntry {
+                path: role.clone(),
+                xpub,
+                used: true
+            }),
+            "the only xpub known is kept"
         );
     }
 

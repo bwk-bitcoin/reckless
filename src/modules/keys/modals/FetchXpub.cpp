@@ -164,7 +164,7 @@ auto FetchXpub::pathFor(const QString &purpose, int account) const -> QString {
 
 auto FetchXpub::path() const -> QString {
     if (purpose() == PURPOSE_CUSTOM) {
-        return m_custom->text().trimmed();
+        return KeysModule::storedXpubPath(m_custom->text().trimmed());
     }
     bool ok = false;
     int account = m_account->text().toInt(&ok);

@@ -99,7 +99,8 @@ void UsbRouteFlow::start() {
     case Context::FetchXpub:
         connect(m_device, &ISigner::xpub, this, &UsbRouteFlow::onDeviceXpub, qontrol::UNIQUE);
         connect(m_device, &ISigner::error, this, &UsbRouteFlow::onDeviceError, qontrol::UNIQUE);
-        m_device_req = host::signerRequest(m_device.data(), &ISigner::getXpub, request().path);
+        m_device_req = host::signerRequest(m_device.data(), &ISigner::getXpub,
+                                           KeysModule::storedXpubPath(request().path));
         break;
     }
     m_usb_status->setSpinner();

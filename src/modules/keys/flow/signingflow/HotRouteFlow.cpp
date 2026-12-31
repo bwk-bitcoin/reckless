@@ -213,7 +213,8 @@ void HotRouteFlow::onPasswordEntered(const QString &password) {
         module()->fetchHotSpDescriptor(m_hot_req, row().fingerprint, password);
         break;
     case Context::FetchXpub:
-        module()->fetchHotXpub(m_hot_req, row().fingerprint, password, request().path);
+        module()->fetchHotXpub(m_hot_req, row().fingerprint, password,
+                               KeysModule::storedXpubPath(request().path));
         break;
     case Context::Verify:
     case Context::Register:

@@ -2163,15 +2163,15 @@ mod ffi {
         pub path: PolicyPath,
     }
 
-    /// One key of a path, as the creator gathered it. The role key
-    /// `[fp/87'/coin'/account'/R]xpub` is its role xpub, fetched at R 0 (Internal).
+    /// One key of a path, as the creator gathered it. Its role key
+    /// `[fp/87'/coin'/account'/R]xpub` is derived from the account xpub.
     #[derive(Debug, Clone)]
     pub struct PolicyKey {
         pub fingerprint: String,
         /// The BIP-87 account path `m/87'/coin'/account'`.
         pub account_path: String,
-        /// The xpub at `account_path`/0, the Internal role's; ignored by preview_policy.
-        pub role_xpub: String,
+        /// The xpub at `account_path`; ignored by preview_policy.
+        pub account_xpub: String,
         pub key_type: PolicyKeyType,
         /// MultiMandatory only: the key signs every leaf.
         pub mandatory: bool,
@@ -2285,10 +2285,10 @@ mod ffi {
         fn bip87_account_path(network: Network, account: u32) -> String;
         /// `target` rounded up to the grid a renewable absolute timelock sits on.
         fn renewable_height(target: u32) -> u32;
-        /// Compiles with placeholder keys (role_xpub ignored): leaf count, cap and
+        /// Compiles with placeholder keys (account_xpub ignored): leaf count, cap and
         /// shape errors before any device is asked. descriptor stays empty.
         fn preview_policy(spec: PolicySpec) -> PolicyCompileResult;
-        /// Takes each key's role xpub as its role key, builds the bwk-bup Policy and
+        /// Derives each key's role key from its account xpub, builds the bwk-bup Policy and
         /// compiles it, every multisig to MuSig2.
         fn compile_policy(spec: PolicySpec) -> PolicyCompileResult;
         /// The spend paths of BIP-390 text: `Policy::from_descriptor` for a tr(), key types
@@ -3231,6 +3231,12 @@ mod ffi {
         /// carries.
         fn remove_xpub(self: &mut KeysModule, fingerprint: &str, path: &str) -> KeyOpResult;
         fn key_xpubs(self: &KeysModule, fingerprint: &str) -> Vec<KeyXpub>;
+        /// The xpub at `path` from the key's cache, a BIP87 role key's derived from its
+        /// account's. Empty when the cache does not give it.
+        fn cached_xpub(self: &KeysModule, fingerprint: &str, path: &str) -> String;
+        /// The path the xpub at `path` is fetched and cached at: the BIP87 account of a role
+        /// key's `m/87'/coin'/account'/R`, `path` itself for any other.
+        fn stored_xpub_path(path: &str) -> String;
         /// Applies usage metadata already persisted by the account discovery worker.
         fn apply_xpub_usage(self: &mut KeysModule, usage: &AccountXpubUsage) -> bool;
         fn register_descriptor(
@@ -4516,9 +4522,10 @@ pub use keys::{
         ledger_nonce_refresh, ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt,
         musig_session_count, musig_session_limit, musig_session_plan, musig_session_refresh,
         musig_session_restart, new_keys_module, qr_musig_accept, qr_musig_prepare_material,
-        qr_musig_sign_material, saved_key_name, usb_bound_request, usb_merge_signed,
-        usb_sign_payload, AccountXpubUsage, HotMaterial, KeyFileCommit, KeyFilePreview, KeysModule,
-        LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse, SealedHotKey,
+        qr_musig_sign_material, saved_key_name, stored_xpub_path, usb_bound_request,
+        usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial, KeyFileCommit,
+        KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse,
+        SealedHotKey,
     },
     capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };
