@@ -33,7 +33,10 @@ use reckless::keys::{
     psbt::{inspect_bytes, merge_signatures_bytes},
     Error,
 };
-use reckless::{KeyRouteKind, KeyUnusableReason, Network as FfiNetwork};
+use reckless::{
+    KeyRouteKind, KeyUnusableReason, Network as FfiNetwork, RustDeviceRegistration,
+    RustWalletRegistration,
+};
 
 // ===== Datadir =====
 
@@ -805,4 +808,109 @@ fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
     let saved = module.set_descriptor_registration(TEST_FINGERPRINT_HEX, POLICY, false, "");
     assert!(saved.is_ok, "record it forgot it: {}", saved.error);
     assert!(!recorded(), "a forgotten wallet is not registered");
+}
+
+fn device_registration(
+    route: KeyRouteKind,
+    fingerprint: &str,
+    proof: &str,
+) -> RustDeviceRegistration {
+    RustDeviceRegistration {
+        fingerprint: fingerprint.into(),
+        route,
+        proof: proof.into(),
+        stored: false,
+    }
+}
+
+#[test]
+fn registrations_of_another_wallet_fill_what_keys_lacks_and_replace_nothing() {
+    const POLICY: &str = "wsh(sortedmulti(2,[73c5da0a/87h/1h/0h]tpubDCChhoz5Qdrkn7Z7KXawq6Ad6r3A4MUkCoVTqeWxfTkA6bHNJ3CHUEtALQdkNeixNz4446PcAmw4WKcj3mV2vb29H7sg9EPzbyCU1y2merw/<0;1>/*,[b8688df1/87h/1h/0h]tpubDC44ZFebbFm5ZXnG5Xt8k9PpdSZXUQ4HyuU8e8u5zfutYuu8EW4MLKS54EFTfGYgeqt7P2jEEd1iCF5kSPi7Xrj6EZcsStCcAjPy97DSiLb/<0;1>/*))";
+    datadir();
+    let mut module = reckless::new_keys_module(FfiNetwork::Signet);
+    let added = module.add_key(TEST_FINGERPRINT_HEX, "device");
+    assert!(added.is_ok, "add key: {}", added.error);
+    assert!(
+        module.wallet_registrations(POLICY).is_empty(),
+        "no device registered the wallet yet"
+    );
+    let wallet = |alias: &str, devices| RustWalletRegistration {
+        descriptor: POLICY.into(),
+        alias: alias.into(),
+        devices,
+    };
+    let hmac = "11".repeat(32);
+
+    let refused = module.record_registrations(vec![wallet(
+        "family",
+        vec![
+            device_registration(KeyRouteKind::Usb, TEST_FINGERPRINT_HEX, "1234"),
+            device_registration(KeyRouteKind::Usb, "00000001", &hmac),
+        ],
+    )]);
+    assert!(
+        !refused.is_ok,
+        "a short HMAC and a key out of the wallet are refused"
+    );
+    assert!(
+        module.wallet_registrations(POLICY).is_empty(),
+        "nothing invalid is recorded"
+    );
+
+    let recorded = module.record_registrations(vec![wallet(
+        "family",
+        vec![
+            device_registration(KeyRouteKind::Usb, TEST_FINGERPRINT_HEX, &hmac),
+            device_registration(KeyRouteKind::Qr, TEST_FINGERPRINT_HEX, "5a5a5a"),
+            device_registration(KeyRouteKind::Usb, "b8688df1", &hmac),
+        ],
+    )]);
+    assert!(recorded.is_ok, "record: {}", recorded.error);
+    let known = |module: &reckless::keys::bridge::KeysModule| {
+        module
+            .wallet_registrations(POLICY)
+            .into_iter()
+            .map(|wallet| {
+                let proofs: Vec<_> = wallet
+                    .devices
+                    .into_iter()
+                    .map(|device| (device.fingerprint, device.route, device.proof))
+                    .collect();
+                (wallet.alias, proofs)
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = vec![(
+        "family".to_string(),
+        vec![
+            (TEST_FINGERPRINT_HEX.into(), KeyRouteKind::Usb, hmac.clone()),
+            (
+                TEST_FINGERPRINT_HEX.into(),
+                KeyRouteKind::Qr,
+                "5a5a5a".to_string(),
+            ),
+        ],
+    )];
+    assert_eq!(
+        known(&module),
+        expected,
+        "both proofs are kept under their name, a key Reckless has not is ignored"
+    );
+
+    for alias in ["family", "other"] {
+        let again = module.record_registrations(vec![wallet(
+            alias,
+            vec![device_registration(
+                KeyRouteKind::Usb,
+                TEST_FINGERPRINT_HEX,
+                &"22".repeat(32),
+            )],
+        )]);
+        assert!(again.is_ok, "record again as {alias}: {}", again.error);
+        assert_eq!(
+            known(&module),
+            expected,
+            "a registration held is never replaced, as {alias}"
+        );
+    }
 }

@@ -325,6 +325,47 @@ impl KeyManager {
         Ok(entries)
     }
 
+    /// The keys' entries of `descriptor` a device answered for.
+    pub(crate) fn device_registrations(&self, descriptor: &str) -> Vec<AccountDescriptor> {
+        self.records
+            .keys()
+            .filter_map(|fingerprint| {
+                let entry = self.descriptor_entry(*fingerprint, descriptor)?;
+                (entry.hmac.is_some() || entry.proof.is_some() || entry.stored).then(|| {
+                    AccountDescriptor {
+                        fingerprint: *fingerprint,
+                        entry: entry.clone(),
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// Adds what the entry of `registered` lacks on its key. A proof only holds for the name
+    /// it was made under: with another one the key's entry is left as it is.
+    pub(crate) fn record_device_registration(
+        &mut self,
+        registered: &AccountDescriptor,
+    ) -> Result<(), Error> {
+        let new = &registered.entry;
+        self.refuse_sp_spend_descriptor(&new.descriptor)?;
+        self.mark_xpubs_used(&new.descriptor)?;
+        self.mutate(registered.fingerprint, |record| {
+            let entry = upsert_descriptor_entry(record, new.alias.clone(), new.descriptor.clone());
+            if entry.alias != new.alias {
+                return Ok(());
+            }
+            if entry.hmac.is_none() {
+                entry.hmac.clone_from(&new.hmac);
+            }
+            if !entry.stored && entry.proof.is_none() {
+                entry.stored = new.stored;
+                entry.proof.clone_from(&new.proof);
+            }
+            Ok(())
+        })
+    }
+
     fn descriptor_entry(
         &self,
         fingerprint: Fingerprint,

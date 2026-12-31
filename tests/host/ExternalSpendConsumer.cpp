@@ -58,6 +58,10 @@ public:
         return ++m_next;
     }
 
+    auto registrations() -> ReqId override {
+        return ++m_next;
+    }
+
     auto transactionIds() -> ReqId override {
         return ++m_next;
     }

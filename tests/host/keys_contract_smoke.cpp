@@ -5,6 +5,7 @@
 #include "MockPlugin.h"
 #include "account/Spending.h"
 #include "account/TransactionJob.h"
+#include "account/services/Conversions.h"
 #include "catalog/containers/Tabs.h"
 #include "host/CallerHandles.h"
 #include "host/Host.h"
@@ -297,7 +298,7 @@ void invalidEnums(keys::KeysModule &module) {
                      &KeysBoundaryProbe::onCoordinationError, qontrol::UNIQUE);
     plugin::SigningRequest valid;
     valid.inputs.append(plugin::SelectedInput{});
-    for (auto field : {0, 1, 2, 3, 4, 5, 6}) {
+    for (auto field : {0, 1, 2, 3, 4, 5, 6, 7}) {
         auto request = valid;
         auto &variant = request.inputs.first().variant;
         switch (field) {
@@ -322,6 +323,10 @@ void invalidEnums(keys::KeysModule &module) {
         case 6:
             variant.availability = static_cast<plugin::SpendAvailability>(256);
             break;
+        case 7:
+            request.registrations = {
+                {.devices = {{.route = static_cast<plugin::KeyRouteKind>(256)}}}};
+            break;
         }
         require(!account::validRequest(request), "invalid nested enum fails request validation");
         module.bus()->coordinate(91, request);
@@ -335,6 +340,49 @@ void invalidEnums(keys::KeysModule &module) {
                 "transaction service rejects invalid public enum before Rust");
     }
 }
+
+void externalInputTemplate() {
+    backend::TransactionTemplate transaction;
+    transaction.inputs = {QStringLiteral("aa:0")};
+    transaction.externalInputs = {
+        {.outpoint = QStringLiteral("bb:1"),
+         .amount = 5000,
+         .account = QStringLiteral("other"),
+         .variant = {.pathId = QStringLiteral("path"),
+                     .keychain = 1,
+                     .derivationIndex = 7,
+                     .descriptor = QStringLiteral("wsh(...)"),
+                     .requiredKeys = {QStringLiteral("key")},
+                     .satisfactionWu = 200,
+                     .relativeLock = {.kind = plugin::SpendLockKind::RelativeBlocks, .value = 10},
+                     .maturity = plugin::SpendMaturity::Mature,
+                     .availability = plugin::SpendAvailability::Available},
+         .registrations = {{.descriptor = QStringLiteral("wsh(...)"),
+                            .alias = QStringLiteral("family"),
+                            .devices = {{.fingerprint = QStringLiteral("00112233"),
+                                         .route = plugin::KeyRouteKind::Usb,
+                                         .proof = QStringLiteral("ab")}}}}}};
+    require(account::validTemplate(transaction), "a well formed external input is taken");
+    auto back = account::services::fromTemplate(account::services::toTemplate(transaction));
+    require(back.inputs == transaction.inputs && back.externalInputs.size() == 1,
+            "the inputs of both kinds cross the bridge");
+    const auto &input = back.externalInputs.first();
+    require(input.outpoint == QStringLiteral("bb:1") && input.amount == 5000 &&
+                input.account == QStringLiteral("other"),
+            "an external input keeps its coin and account");
+    require(input.variant.derivationIndex == 7 && input.variant.keychain == 1 &&
+                input.variant.satisfactionWu == 200 &&
+                input.variant.relativeLock.kind == plugin::SpendLockKind::RelativeBlocks &&
+                input.variant.relativeLock.value == 10 &&
+                input.variant.requiredKeys == QStringList{QStringLiteral("key")},
+            "an external input keeps its spend path");
+    require(input.registrations.size() == 1 &&
+                input.registrations.first().alias == QStringLiteral("family") &&
+                input.registrations.first().devices.first().proof == QStringLiteral("ab"),
+            "an external input keeps how devices know its wallet");
+    transaction.externalInputs.first().variant.maturity = static_cast<plugin::SpendMaturity>(256);
+    require(!account::validTemplate(transaction), "an invalid enum in an external input refuses");
+}
 } // namespace
 
 void keysContractSmoke(const QString &screenshots) {
@@ -342,6 +390,7 @@ void keysContractSmoke(const QString &screenshots) {
     auto module = std::make_unique<keys::KeysModule>();
     publicEnums(*module);
     invalidEnums(*module);
+    externalInputTemplate();
     signerCapabilities(*module);
     auto *keysModule = module.get();
     AppController::get()->registerBuiltinPlugin(std::move(module));

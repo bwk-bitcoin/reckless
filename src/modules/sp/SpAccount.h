@@ -23,6 +23,7 @@ public:
     ReqId newReceiveAddress() override;
     ReqId newChangeAddress() override;
     ReqId descriptor() override;
+    ReqId registrations() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;
     ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;

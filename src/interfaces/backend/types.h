@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QtGlobal>
 
+#include <interfaces/spend.h>
 #include <optional>
 
 namespace backend {
@@ -46,6 +47,21 @@ struct Output {
     bool maximum{};
 };
 
+// A coin of another account a transaction spends.
+struct ExternalInput {
+    // Canonical txid:vout identifier.
+    QString outpoint;
+    // In satoshis.
+    quint64 amount{};
+    // The name of the account it is from, as the user is shown it.
+    QString account;
+    // The spend path taken, one of the coin's plugin::Coin::variants.
+    plugin::SpendVariant variant;
+    // How signing devices know the wallet of `variant`, as IAccount::registrations() of that
+    // account answered it. Empty when none does.
+    QList<plugin::WalletRegistration> registrations;
+};
+
 // A transaction to build: its recipients, its inputs and its fee.
 struct TransactionTemplate {
     // The recipients, in the order of the transaction's outputs; change is not among them.
@@ -53,6 +69,9 @@ struct TransactionTemplate {
     // Canonical txid:vout identifiers of the coins spent, empty while none is picked: such a
     // template stays incomplete until ITransaction::selectCoins() picks them.
     QStringList inputs;
+    // Coins of other accounts, spent with those of `inputs`: selectCoins() keeps them all and
+    // picks what is missing. The transaction still spends a coin of the account itself.
+    QList<ExternalInput> externalInputs;
 
     // In sat/vB, used while `fee` is 0.
     double feeRate{};

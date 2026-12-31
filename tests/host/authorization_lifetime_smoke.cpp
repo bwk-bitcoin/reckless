@@ -90,6 +90,10 @@ public:
         return 0;
     }
 
+    auto registrations() -> ReqId override {
+        return 0;
+    }
+
     auto transactionIds() -> ReqId override {
         return 0;
     }

@@ -64,6 +64,7 @@ impl Funded {
             fee_rate: 1.0,
             fee: 0,
             input_outpoints: vec![],
+            external_inputs: Vec::new(),
         };
         common::sp_unsigned_psbt(&self.account, tx_template)
             .unwrap_or_else(|e| panic!("Prepare should succeed: {e}"))

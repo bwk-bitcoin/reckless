@@ -1612,6 +1612,7 @@ impl MusigAccount {
                 .iter()
                 .map(|input| input.previous_output.to_string())
                 .collect(),
+            external_inputs: Vec::new(),
         };
         import_change(scanner, chain, &psbt)?;
         let saved = self
@@ -3253,6 +3254,7 @@ mod tests {
             fee: 1000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint],
+            external_inputs: Vec::new(),
         };
         let psbt = account.finalize_transaction(template.clone());
         assert!(psbt.is_ok, "finalize: {}", psbt.error);
@@ -3649,6 +3651,7 @@ mod tests {
             fee: 0,
             fee_rate: 2.0,
             input_outpoints: inputs,
+            external_inputs: Vec::new(),
         }
     }
 

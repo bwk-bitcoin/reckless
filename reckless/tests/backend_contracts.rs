@@ -126,6 +126,7 @@ fn builder_previews_and_active_attempt_transitions_keep_unsaved_progress() {
         fee: 1000,
         fee_rate: 0.0,
         input_outpoints: vec![outpoint.clone()],
+        external_inputs: Vec::new(),
     };
     let preview = account.simulate_transaction(template.clone());
     assert!(preview.is_valid, "builder preview: {}", preview.error);
@@ -645,6 +646,7 @@ fn real_store_details_labels_selected_path_signatures_and_reopen() {
             fee: 1_000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint.clone()],
+            external_inputs: Vec::new(),
         },
         primary,
     );
@@ -837,6 +839,7 @@ fn real_store_details_labels_selected_path_signatures_and_reopen() {
             fee: 2_000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint.clone()],
+            external_inputs: Vec::new(),
         },
         spend.leaves[1].clone(),
     );

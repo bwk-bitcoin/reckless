@@ -1149,6 +1149,7 @@ impl Account {
                 fee_rate: 0.0,
                 fee,
                 input_outpoints,
+                external_inputs: Vec::new(),
             },
         })
     }

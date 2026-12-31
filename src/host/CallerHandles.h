@@ -100,6 +100,10 @@ public:
                                         const QString &descriptor) const -> QString override;
     auto storeRegistrationHmac(plugin::Network network, const QString &fingerprint,
                                const QString &descriptor, const QString &hmac) -> bool override;
+    [[nodiscard]] auto registrations(plugin::Network network, const QString &descriptor) const
+        -> QList<plugin::WalletRegistration> override;
+    void recordRegistrations(plugin::Network network,
+                             const QList<plugin::WalletRegistration> &registrations) override;
     void registerDescriptor(ReqId req_id, plugin::Network network, const QString &fingerprint,
                             const QString &descriptor) override;
     void checkDescriptorRegistered(ReqId req_id, plugin::Network network,
@@ -200,6 +204,7 @@ public:
     ReqId newReceiveAddress() override;
     ReqId newChangeAddress() override;
     ReqId descriptor() override;
+    ReqId registrations() override;
     ReqId transactionIds() override;
     ReqId transaction(const QString &txid) override;
     ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;
@@ -221,6 +226,7 @@ private slots:
     void onReceiveAddress(ReqId req_id, const QString &address);
     void onChangeAddress(ReqId req_id, const QString &address);
     void onDescriptor(ReqId req_id, const QString &descriptor);
+    void onRegistrations(ReqId req_id, const QList<plugin::WalletRegistration> &registrations);
     void onTransactionIds(ReqId req_id, const QStringList &txids);
     void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction);
     void onLabelSaved(ReqId req_id);

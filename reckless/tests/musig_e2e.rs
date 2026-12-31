@@ -285,6 +285,7 @@ fn fund_and_prepare_at_rate(
             fee_rate,
             fee: 0,
             input_outpoints: vec![outpoint],
+            external_inputs: Vec::new(),
         },
         leaf,
     );

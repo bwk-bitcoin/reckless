@@ -26,6 +26,7 @@ public:
     auto newReceiveAddress() -> ReqId override;
     auto newChangeAddress() -> ReqId override;
     auto descriptor() -> ReqId override;
+    auto registrations() -> ReqId override;
     // Syncing from a blockchain backend plugin, both answer what that plugin knows.
     auto transactionIds() -> ReqId override;
     auto transaction(const QString &txid) -> ReqId override;

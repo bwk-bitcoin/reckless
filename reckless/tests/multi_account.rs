@@ -225,6 +225,7 @@ fn test_insufficient_funds_error() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template);
@@ -256,6 +257,7 @@ fn test_invalid_sp_address_error() {
             fee_rate: 1.0,
             fee: 0,
             input_outpoints: vec![],
+            external_inputs: Vec::new(),
         };
 
         let simulation = account.simulate_transaction(tx_template.clone());
@@ -330,6 +332,7 @@ fn test_zero_balance_send_attempt() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template.clone());
@@ -364,6 +367,7 @@ fn test_dust_output_detection() {
             fee_rate: 1.0,
             fee: 0,
             input_outpoints: vec![],
+            external_inputs: Vec::new(),
         };
 
         let simulation = account.simulate_transaction(tx_template);
@@ -425,6 +429,7 @@ fn test_max_send_entire_balance() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template.clone());
@@ -506,6 +511,7 @@ fn test_max_output_combined_with_fixed_outputs() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template);
@@ -552,6 +558,7 @@ fn test_multiple_outputs_single_transaction() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template);
@@ -645,6 +652,7 @@ fn test_manual_coin_selection() {
         fee_rate: 1.0,
         fee: 0,
         input_outpoints: selected_outpoints.clone(),
+        external_inputs: Vec::new(),
     };
 
     let simulation = account.simulate_transaction(tx_template.clone());

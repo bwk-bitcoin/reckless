@@ -99,6 +99,7 @@ set(RECKLESS_APP_SOURCES
     src/host/StorageHandle.cpp
     src/interfaces/host.h
     src/interfaces/module.h
+    src/interfaces/spend.h
     src/interfaces/account.h
     src/interfaces/feed.h
     src/interfaces/keys.h

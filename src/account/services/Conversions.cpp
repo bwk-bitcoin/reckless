@@ -1,6 +1,7 @@
 #include "account/services/Conversions.h"
 
 #include "account/Extensions.h"
+#include "account/Spending.h"
 #include "i18n/Tr.h"
 
 #include <QJsonArray>
@@ -239,6 +240,13 @@ auto toTemplate(const backend::TransactionTemplate &transaction) -> TransactionT
     for (const auto &input : transaction.inputs) {
         result.input_outpoints.push_back(rust::String(input.toStdString()));
     }
+    for (const auto &input : transaction.externalInputs) {
+        result.external_inputs.push_back({.outpoint = input.outpoint.toStdString(),
+                                          .amount = input.amount,
+                                          .account = input.account.toStdString(),
+                                          .variant = toRust(input.variant),
+                                          .registrations = toRust(input.registrations)});
+    }
     return result;
 }
 
@@ -252,6 +260,13 @@ auto fromTemplate(const TransactionTemplate &transaction) -> backend::Transactio
     }
     for (const auto &input : transaction.input_outpoints) {
         result.inputs.append(toQString(input));
+    }
+    for (const auto &input : transaction.external_inputs) {
+        result.externalInputs.append({.outpoint = toQString(input.outpoint),
+                                      .amount = input.amount,
+                                      .account = toQString(input.account),
+                                      .variant = fromRust(input.variant),
+                                      .registrations = fromRust(input.registrations)});
     }
     return result;
 }

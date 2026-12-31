@@ -20,6 +20,7 @@ public:
     ReqId newReceiveAddress() override { return 0; }
     ReqId newChangeAddress() override { return 0; }
     ReqId descriptor() override { return 0; }
+    ReqId registrations() override { return 0; }
     ReqId transactionIds() override { return 0; }
     ReqId transaction(const QString &txid) override {
         Q_UNUSED(txid);

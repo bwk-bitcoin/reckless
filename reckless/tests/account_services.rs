@@ -160,6 +160,7 @@ fn template(recipient: String, inputs: Vec<String>) -> TransactionTemplate {
         fee: FEE,
         fee_rate: 0.0,
         input_outpoints: inputs,
+        external_inputs: Vec::new(),
     }
 }
 

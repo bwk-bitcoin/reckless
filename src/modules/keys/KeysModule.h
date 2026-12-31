@@ -115,6 +115,10 @@ public:
                                         const QString &descriptor) const -> QString override;
     auto storeRegistrationHmac(plugin::Network network, const QString &fingerprint,
                                const QString &descriptor, const QString &hmac) -> bool override;
+    [[nodiscard]] auto registrations(plugin::Network network, const QString &descriptor) const
+        -> QList<plugin::WalletRegistration> override;
+    void recordRegistrations(plugin::Network network,
+                             const QList<plugin::WalletRegistration> &registrations) override;
     void registerDescriptor(ReqId req_id, plugin::Network network, const QString &fingerprint,
                             const QString &descriptor) override;
     void checkDescriptorRegistered(ReqId req_id, plugin::Network network,
@@ -292,6 +296,11 @@ public:
     // Stores it with the registration of `descriptor`; false when refused.
     auto storeRegistrationHmac(const QString &fingerprint, const QString &descriptor,
                                const QString &hmac) -> bool;
+    // How the keys' devices know the wallet of `descriptor`.
+    [[nodiscard]] auto registrations(const QString &descriptor) const
+        -> QList<plugin::WalletRegistration>;
+    // Records what the keys lack of `registrations`, replacing nothing.
+    void recordRegistrations(const QList<plugin::WalletRegistration> &registrations);
     // Records `descriptor` as registered with `fingerprint`'s key, then registers it on
     // the key's connected USB device (checked first, registered when not), or on a QR
     // key through its QR window (ws-plaude/silent#114), and answers `req_id` through

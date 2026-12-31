@@ -45,7 +45,9 @@ use crate::{
         musig_sessions,
         portable::{self, PortableError},
         psbt, qr,
-        record::{validate_xpub_chain, KeyRecord, RouteKind, SecretEnvelope, XpubEntry},
+        record::{
+            validate_xpub_chain, DescriptorEntry, KeyRecord, RouteKind, SecretEnvelope, XpubEntry,
+        },
         store::KeyStore,
         Error, KEYS_DIR_NAME,
     },
@@ -666,6 +668,81 @@ impl KeysModule {
         match manager.set_descriptor_hmac(fp, alias, descriptor.to_string(), hmac) {
             Ok(()) => ok_op(),
             Err(e) => failed_op(&format!("set_descriptor_hmac {fingerprint}: {e}")),
+        }
+    }
+
+    pub fn wallet_registrations(&self, descriptor: &str) -> Vec<ffi::RustWalletRegistration> {
+        let Some(manager) = self.inner.as_ref() else {
+            log::error!("KeysModule::wallet_registrations(): {}", self.error);
+            return Vec::new();
+        };
+        let mut wallets: BTreeMap<String, Vec<ffi::RustDeviceRegistration>> = BTreeMap::new();
+        for AccountDescriptor { fingerprint, entry } in manager.device_registrations(descriptor) {
+            let devices = wallets.entry(entry.alias).or_default();
+            if let Some(proof) = entry.hmac {
+                devices.push(ffi::RustDeviceRegistration {
+                    fingerprint: fingerprint.to_string(),
+                    route: ffi::KeyRouteKind::Usb,
+                    proof,
+                    stored: false,
+                });
+            }
+            if entry.stored || entry.proof.is_some() {
+                devices.push(ffi::RustDeviceRegistration {
+                    fingerprint: fingerprint.to_string(),
+                    route: ffi::KeyRouteKind::Qr,
+                    proof: entry.proof.unwrap_or_default(),
+                    stored: entry.stored,
+                });
+            }
+        }
+        wallets
+            .into_iter()
+            .map(|(alias, devices)| ffi::RustWalletRegistration {
+                descriptor: descriptor.to_string(),
+                alias,
+                devices,
+            })
+            .collect()
+    }
+
+    pub fn record_registrations(
+        &mut self,
+        registrations: Vec<ffi::RustWalletRegistration>,
+    ) -> ffi::KeyOpResult {
+        let Some(manager) = self.inner.as_mut() else {
+            return failed_op(&self.error);
+        };
+        let mut errors = Vec::new();
+        for wallet in &registrations {
+            for device in &wallet.devices {
+                let registered = match device_registration(wallet, device) {
+                    Ok(registered) => registered,
+                    Err(error) => {
+                        errors.push(error);
+                        continue;
+                    }
+                };
+                if manager.key(registered.fingerprint).is_none() {
+                    continue;
+                }
+                if let Err(error) = manager.record_device_registration(&registered) {
+                    errors.push(error.to_string());
+                }
+            }
+        }
+        // After the devices: a key without a proof takes any of the names.
+        for wallet in &registrations {
+            let recorded =
+                manager.record_account_descriptor(&registration_alias(wallet), &wallet.descriptor);
+            if let Err(error) = recorded {
+                errors.push(error.to_string());
+            }
+        }
+        if errors.is_empty() {
+            ok_op()
+        } else {
+            failed_op(&format!("record_registrations: {}", errors.join("; ")))
         }
     }
 
@@ -1571,6 +1648,46 @@ pub fn hot_xpub(material: &HotMaterial, password: &str, path: &str) -> ffi::HotX
             ..failed_hot_xpub(&format!("hot_xpub {}: {e}", record.fingerprint))
         },
     }
+}
+
+/// The name `wallet` is recorded under.
+fn registration_alias(wallet: &ffi::RustWalletRegistration) -> String {
+    if wallet.alias.is_empty() {
+        wallet_name(&wallet.descriptor)
+    } else {
+        wallet.alias.clone()
+    }
+}
+
+/// The entry `device` gives its key for `wallet`. Refused when the key is not in the
+/// descriptor or the proof has not the form its route reads.
+fn device_registration(
+    wallet: &ffi::RustWalletRegistration,
+    device: &ffi::RustDeviceRegistration,
+) -> Result<AccountDescriptor, String> {
+    let fingerprint = registration_key(&device.fingerprint, &wallet.descriptor)?;
+    let mut entry = DescriptorEntry {
+        alias: registration_alias(wallet),
+        descriptor: wallet.descriptor.clone(),
+        hmac: None,
+        stored: false,
+        proof: None,
+    };
+    match device.route {
+        ffi::KeyRouteKind::Usb => {
+            entry.hmac = parse_hmac(&device.proof)
+                .map_err(|e| format!("invalid hmac: {e}"))?
+                .map(hex::encode);
+        }
+        ffi::KeyRouteKind::Qr => {
+            let proof = hex::decode(&device.proof)
+                .map_err(|e| format!("invalid proof of registration: {e}"))?;
+            entry.stored = device.stored;
+            entry.proof = (!proof.is_empty()).then(|| hex::encode(proof));
+        }
+        _ => return Err("a wallet registers over USB or QR".into()),
+    }
+    Ok(AccountDescriptor { fingerprint, entry })
 }
 
 /// The key `fingerprint` of a registration of `descriptor`, refused when the

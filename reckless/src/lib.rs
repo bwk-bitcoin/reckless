@@ -183,7 +183,7 @@ mod ffi {
     /// `Unknown` never appears in `add_route`/`remove_route`/`set_route_order` calls;
     /// it only shows up in a `SigningCandidate.route` for a fingerprint with no
     /// configured route, where `can_sign` is false.
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
     pub enum KeyRouteKind {
         Hot,
         Usb,
@@ -408,7 +408,7 @@ mod ffi {
         pub account_type: String,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
     pub enum SpendLockKind {
         None,
         AbsoluteHeight,
@@ -417,14 +417,14 @@ mod ffi {
         RelativeTime512,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
     pub enum SpendMaturity {
         Mature,
         Immature,
         Unknown,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
     pub enum SpendAvailability {
         Available,
         Immature,
@@ -441,13 +441,13 @@ mod ffi {
         Spent,
     }
 
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct RustSpendLock {
         pub kind: SpendLockKind,
         pub value: u32,
     }
 
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct RustSpendVariant {
         pub path_id: String,
         pub keychain: u32,
@@ -881,6 +881,38 @@ mod ffi {
         pub max: bool,
     }
 
+    /// How one signing device knows a wallet it registered.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct RustDeviceRegistration {
+        pub fingerprint: String,
+        /// Usb (a Ledger's wallet HMAC) or Qr.
+        pub route: KeyRouteKind,
+        /// Hex, empty for a device that gives none.
+        pub proof: String,
+        /// The device keeps the wallet itself.
+        pub stored: bool,
+    }
+
+    /// A wallet as signing devices know it.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct RustWalletRegistration {
+        pub descriptor: String,
+        /// Empty for none: Keys then names the wallet itself.
+        pub alias: String,
+        pub devices: Vec<RustDeviceRegistration>,
+    }
+
+    /// A coin of another account a transaction spends.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct RustExternalInput {
+        pub outpoint: String,
+        pub amount: u64,
+        /// The name of the account it is from.
+        pub account: String,
+        pub variant: RustSpendVariant,
+        pub registrations: Vec<RustWalletRegistration>,
+    }
+
     /// Template for creating a transaction.
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
     pub struct TransactionTemplate {
@@ -892,6 +924,9 @@ mod ffi {
         pub fee: u64,
         /// Optional: specific UTXOs to use (empty = automatic selection)
         pub input_outpoints: Vec<String>,
+        /// Coins of other accounts, always spent with those above
+        #[serde(default)]
+        pub external_inputs: Vec<RustExternalInput>,
     }
 
     /// Result of transaction simulation.
@@ -3080,6 +3115,16 @@ mod ffi {
             stored: bool,
             proof_hex: &str,
         ) -> KeyOpResult;
+        /// How the keys' devices know the wallet of `descriptor`: one entry per name they
+        /// registered it under, none when no device did.
+        fn wallet_registrations(self: &KeysModule, descriptor: &str)
+            -> Vec<RustWalletRegistration>;
+        /// Records what Keys lacks of `registrations` on the keys they name. What it holds
+        /// already is never replaced, and a proof only taken under the name it was made for.
+        fn record_registrations(
+            self: &mut KeysModule,
+            registrations: Vec<RustWalletRegistration>,
+        ) -> KeyOpResult;
         fn unregister_descriptor(
             self: &mut KeysModule,
             fingerprint: &str,
@@ -4285,8 +4330,9 @@ pub use ffi::{
     PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
     PsbtImport, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
     ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
-    RustChainTip, RustCoin, RustSelectedInput, RustSpendCoin, RustSpendLock, RustSpendVariant,
-    RustTx, RustTxDetails, RustTxIo, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
+    RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput, RustSelectedInput,
+    RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,
+    RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
     SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
     SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate, SigningPlan,
     SigningProgress, SigningStage, SpCreationRequest, SpendAvailability, SpendCoinStatus,

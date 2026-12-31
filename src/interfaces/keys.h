@@ -151,6 +151,16 @@ public:
     // is unknown or `hmac` is not 32 bytes of hex.
     virtual auto storeRegistrationHmac(plugin::Network network, const QString &fingerprint,
                                        const QString &descriptor, const QString &hmac) -> bool = 0;
+    // How the keys' devices know the wallet of `descriptor`: one entry per name they
+    // registered it under, none when no device did. No request.
+    [[nodiscard]] virtual auto registrations(plugin::Network network,
+                                             const QString &descriptor) const
+        -> QList<plugin::WalletRegistration> = 0;
+    // Records what the keys lack of `registrations`, for a wallet registered by another
+    // module: what a key holds already is never replaced, and registrations of keys Reckless
+    // has not are ignored. A SigningRequest's are recorded by coordinate().
+    virtual void recordRegistrations(plugin::Network network,
+                                     const QList<plugin::WalletRegistration> &registrations) = 0;
     // Records that `descriptor` is registered with this key, and registers it on the
     // devices that need it.
     virtual void registerDescriptor(ReqId req_id, plugin::Network network,

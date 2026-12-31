@@ -7,7 +7,10 @@
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
+#include "interfaces/host.h"
+#include "interfaces/keys.h"
 #include "modules/multikey/MusigAccountController.h"
+#include "modules/multikey/MusigModule.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountTransactions.h"
 
@@ -121,6 +124,21 @@ auto MusigAccountAdapter::descriptor() -> ReqId {
     return reqId;
 }
 
+auto MusigAccountAdapter::registrations() -> ReqId {
+    ReqId reqId = nextReqId();
+    if (!accountReady(reqId)) {
+        return reqId;
+    }
+    auto *keys = Host::get()->keys(MusigModule::get());
+    QList<plugin::WalletRegistration> known;
+    if (keys != nullptr) {
+        known = keys->registrations(account::toPublic<plugin::Network>(m_controller->network()),
+                                    toQString(m_controller->getDescriptor()));
+    }
+    emit IAccount::registrations(reqId, known);
+    return reqId;
+}
+
 auto MusigAccountAdapter::transactionIds() -> ReqId {
     ReqId reqId = nextReqId();
     if (!accountReady(reqId)) {
@@ -197,6 +215,10 @@ auto MusigAccountAdapter::setPsbtTemplate(const QString &txid,
                                           const backend::TransactionTemplate &transaction)
     -> ReqId {
     ReqId reqId = nextReqId();
+    if (!account::validTemplate(transaction)) {
+        emit error(reqId, QStringLiteral("invalid public enum value"));
+        return reqId;
+    }
     if (accountReady(reqId)) {
         m_psbt_requests.insert(reqId);
         m_controller->setPsbtTemplate(reqId, txid.toLower(), transaction);

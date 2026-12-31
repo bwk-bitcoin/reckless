@@ -381,6 +381,7 @@ fn test_send_receive_sp_flow() {
         fee_rate: 0.5,
         fee: 0,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     // Simulate transaction
@@ -520,6 +521,7 @@ fn test_self_send_produces_two_coins() {
         fee_rate: 0.0,
         fee: 1000,
         input_outpoints: vec![],
+        external_inputs: Vec::new(),
     };
 
     // Simulate

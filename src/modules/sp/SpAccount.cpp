@@ -134,6 +134,14 @@ ReqId SpAccount::setLabel(plugin::LabelKind kind, const QString &id, const QStri
     return reqId;
 }
 
+ReqId SpAccount::registrations() {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        emit IAccount::registrations(reqId, {});
+    }
+    return reqId;
+}
+
 ReqId SpAccount::savedPsbts() {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {

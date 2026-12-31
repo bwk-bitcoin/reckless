@@ -551,6 +551,26 @@ auto KeysHandle::storeRegistrationHmac(plugin::Network network, const QString &f
     return target->storeRegistrationHmac(network, fingerprint, descriptor, hmac);
 }
 
+auto KeysHandle::registrations(plugin::Network network, const QString &descriptor) const
+    -> QList<plugin::WalletRegistration> {
+    auto *target = allowedTarget(std::nullopt, network);
+    if (target == nullptr) {
+        return {};
+    }
+    CallerScope scope(target, HostImpl::caller(m_module));
+    return target->registrations(network, descriptor);
+}
+
+void KeysHandle::recordRegistrations(plugin::Network network,
+                                     const QList<plugin::WalletRegistration> &registrations) {
+    auto *target = allowedTarget(std::nullopt, network);
+    if (target == nullptr) {
+        return;
+    }
+    CallerScope scope(target, HostImpl::caller(m_module));
+    target->recordRegistrations(network, registrations);
+}
+
 void KeysHandle::registerDescriptor(ReqId req_id, plugin::Network network,
                                     const QString &fingerprint, const QString &descriptor) {
     auto *target = allowedTarget(req_id, network);
@@ -695,6 +715,8 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
             qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QString>(&IAccount::descriptor), this,
             &AccountHandle::onDescriptor, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, QList<plugin::WalletRegistration>>(&IAccount::registrations),
+            this, &AccountHandle::onRegistrations, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QStringList>(&IAccount::transactionIds), this,
             &AccountHandle::onTransactionIds, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, plugin::TransactionDetails>(&IAccount::transaction), this,
@@ -860,6 +882,10 @@ ReqId AccountHandle::transactionIds() {
     return forward([](IAccount *account) { return account->transactionIds(); });
 }
 
+ReqId AccountHandle::registrations() {
+    return forward([](IAccount *account) { return account->registrations(); });
+}
+
 ReqId AccountHandle::transaction(const QString &txid) {
     return forward([&txid](IAccount *account) { return account->transaction(txid); });
 }
@@ -922,6 +948,12 @@ void AccountHandle::onChangeAddress(ReqId req_id, const QString &address) {
 
 void AccountHandle::onDescriptor(ReqId req_id, const QString &descriptor) {
     relay(req_id, [this, req_id, descriptor]() { emit IAccount::descriptor(req_id, descriptor); });
+}
+
+void AccountHandle::onRegistrations(ReqId req_id,
+                                    const QList<plugin::WalletRegistration> &registrations) {
+    relay(req_id,
+          [this, req_id, registrations]() { emit IAccount::registrations(req_id, registrations); });
 }
 
 void AccountHandle::onTransactionIds(ReqId req_id, const QStringList &txids) {

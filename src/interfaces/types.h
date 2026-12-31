@@ -7,6 +7,7 @@
 #include <QtGlobal>
 #include <interfaces/backend/types.h>
 #include <interfaces/enums.h>
+#include <interfaces/spend.h>
 #include <optional>
 
 using ReqId = quint64;
@@ -15,33 +16,6 @@ class IModule;
 class ISigner;
 
 namespace plugin {
-
-struct SpendLock {
-    SpendLockKind kind = SpendLockKind::None;
-    quint32 value{};
-};
-
-struct SpendVariant {
-    QString pathId;
-    quint32 keychain{};
-    quint32 derivationIndex{};
-    QString display;
-    // PSBTv2, one input and no outputs. Merge maps with conflict detection, not combine().
-    QString psbtV2Hex;
-    QString descriptor;
-    // Set instead of descriptor for SP; contains no scan secret.
-    QString spSpendKey;
-    QList<QString> requiredKeys;
-    QList<QString> requiredPreimages;
-    // Added WU over empty scriptSig/witness, including witness count; no base input/marker/flag.
-    quint64 satisfactionWu{};
-    SpendLock absoluteLock;
-    SpendLock relativeLock;
-    // Timelocks only, not coinbase maturity or signer availability.
-    SpendMaturity maturity = SpendMaturity::Unknown;
-    // Spendable in the block after the tip: timelocks, coinbase maturity and spent status.
-    SpendAvailability availability = SpendAvailability::Unknown;
-};
 
 // The validated chain tip a coins() answer was computed against: maturity holds for
 // the block after it. Height, hash and MTP come from one view of the chain.
@@ -131,6 +105,8 @@ struct SigningRequest {
     QString walletName;
     QString fingerprint;
     QString sessionId;
+    // Of the wallets of `inputs`, for the devices that sign. Keys records those it lacks.
+    QList<WalletRegistration> registrations;
 };
 
 // One message of a keys call with a signing device (IKeys::exchange,
@@ -216,6 +192,7 @@ Q_DECLARE_METATYPE(QList<plugin::Coin>)
 Q_DECLARE_METATYPE(std::optional<plugin::ChainTip>)
 Q_DECLARE_METATYPE(std::optional<ReqId>)
 Q_DECLARE_METATYPE(plugin::SavedPsbt)
+Q_DECLARE_METATYPE(QList<plugin::WalletRegistration>)
 Q_DECLARE_METATYPE(plugin::SignError)
 Q_DECLARE_METATYPE(plugin::SigningResult)
 Q_DECLARE_METATYPE(plugin::KeyExchange)

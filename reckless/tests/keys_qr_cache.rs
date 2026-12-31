@@ -287,6 +287,7 @@ impl FundedAttempt {
             fee: 1000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint],
+            external_inputs: Vec::new(),
         };
         let psbt = account.finalize_transaction(template.clone());
         assert!(psbt.is_ok, "finalize the attempt: {}", psbt.error);

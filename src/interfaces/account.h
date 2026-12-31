@@ -28,6 +28,10 @@ public:
     // The account's full descriptor, answered on descriptor(ReqId, QString). For an sp
     // account too: whoever holds it can scan the account.
     virtual ReqId descriptor() = 0;
+    // How signing devices know the wallets of the account's coins, by their descriptors: what
+    // another account spending one of these coins needs to have it signed. Empty when no
+    // device registers them, as for an sp account.
+    virtual ReqId registrations() = 0;
     // The txid of every transaction of the account: those creating or spending one of its
     // coins. In no particular order.
     virtual ReqId transactionIds() = 0;
@@ -89,6 +93,7 @@ signals:
     void receiveAddress(ReqId req_id, QString address);
     void changeAddress(ReqId req_id, QString address);
     void descriptor(ReqId req_id, QString descriptor);
+    void registrations(ReqId req_id, QList<plugin::WalletRegistration> registrations);
     void transactionIds(ReqId req_id, QStringList txids);
     void transaction(ReqId req_id, plugin::TransactionDetails transaction);
     void labelSaved(ReqId req_id);

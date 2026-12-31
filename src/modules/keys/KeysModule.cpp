@@ -147,6 +147,7 @@ void KeysBus::coordinate(ReqId req_id, const plugin::SigningRequest &request) {
     emit coordinationStarted(req_id, {.psbtV2Hex = active.psbtV2Hex,
                                       .progress = plugin::SigningProgress::Partial,
                                       .sessionId = active.sessionId});
+    recordRegistrations(request.network, request.registrations);
     QStringList descriptors;
     for (const auto &input : request.inputs) {
         if (!input.variant.descriptor.isEmpty() &&
@@ -315,6 +316,31 @@ auto KeysBus::storeRegistrationHmac(plugin::Network network, const QString &fing
     }
     NetworkScope scope(m_module, *converted);
     return m_module->storeRegistrationHmac(fingerprint, descriptor, hmac);
+}
+
+auto KeysBus::registrations(plugin::Network network, const QString &descriptor) const
+    -> QList<plugin::WalletRegistration> {
+    auto converted = requestNetwork(network, std::nullopt);
+    if (!converted.has_value()) {
+        return {};
+    }
+    NetworkScope scope(m_module, *converted);
+    return m_module->registrations(descriptor);
+}
+
+void KeysBus::recordRegistrations(plugin::Network network,
+                                  const QList<plugin::WalletRegistration> &registrations) {
+    if (!account::validRegistrations(registrations)) {
+        emit error(std::nullopt, QStringLiteral("invalid registration route"),
+                   plugin::SignError::InvalidRequest);
+        return;
+    }
+    auto converted = requestNetwork(network, std::nullopt);
+    if (!converted.has_value()) {
+        return;
+    }
+    NetworkScope scope(m_module, *converted);
+    m_module->recordRegistrations(registrations);
 }
 
 void KeysBus::registerDescriptor(ReqId req_id, plugin::Network network, const QString &fingerprint,
@@ -1107,6 +1133,26 @@ auto KeysModule::storeRegistrationHmac(const QString &fingerprint, const QString
     }
     emit keysChanged();
     return true;
+}
+
+auto KeysModule::registrations(const QString &descriptor) const
+    -> QList<plugin::WalletRegistration> {
+    if (rust() == nullptr) {
+        return {};
+    }
+    return account::fromRust(rust()->wallet_registrations(rust::Str(descriptor.toStdString())));
+}
+
+void KeysModule::recordRegistrations(const QList<plugin::WalletRegistration> &registrations) {
+    if (rust() == nullptr || registrations.isEmpty()) {
+        return;
+    }
+    auto result = rust()->record_registrations(account::toRust(registrations));
+    if (!result.is_ok) {
+        // The key signs all the same: a device lacking its registration offers it again.
+        qWarning() << "keys:" << toQt(result.error);
+    }
+    emit keysChanged();
 }
 
 void KeysModule::registerDescriptor(ReqId req_id, const QString &fingerprint,

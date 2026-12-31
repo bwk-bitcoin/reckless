@@ -706,6 +706,7 @@ mod tests {
             fee_rate: 2.0,
             fee: 0,
             input_outpoints: Vec::new(),
+            external_inputs: Vec::new(),
         };
         let spend = MusigSpendLeaf {
             key_path: true,

@@ -148,6 +148,7 @@ impl Funded {
                 fee: 1000,
                 fee_rate: 0.0,
                 input_outpoints: vec![outpoint],
+                external_inputs: Vec::new(),
             },
             paths.leaves[0].clone(),
         );

@@ -851,6 +851,7 @@ public:
     virtual ReqId newReceiveAddress() = 0;
     virtual ReqId newChangeAddress()  = 0;
     virtual ReqId descriptor() = 0;    // the full descriptor
+    virtual ReqId registrations() = 0;                       // how devices know its wallets
     virtual ReqId transactionIds() = 0;                      // every txid of the account
     virtual ReqId transaction(const QString &txid) = 0;      // one of them, in full
     virtual ReqId setLabel(plugin::LabelKind, const QString &id, const QString &text) = 0;
@@ -868,6 +869,7 @@ signals:
     void receiveAddress(ReqId, QString address);
     void changeAddress(ReqId, QString address);
     void descriptor(ReqId, QString descriptor);
+    void registrations(ReqId, QList<plugin::WalletRegistration>);
     void transactionIds(ReqId, QStringList txids);
     void transaction(ReqId, plugin::TransactionDetails);
     void labelSaved(ReqId);
@@ -2017,6 +2019,21 @@ An export failure answers `error`, never a successful empty list.
 Legacy non-Segwit coins are unsupported when the full previous transaction is
 unavailable; a witness-UTXO-only template is not exported as a complete legacy
 construction envelope.
+
+### Registrations
+
+A signing device signs for a wallet it registered, under the name it was registered with.
+`IAccount::registrations()` answers how devices know the wallets of the account's coins: the
+descriptor, spelled as in `SpendVariant::descriptor`, the name, and each device with its
+proof of registration if it gave one (a Ledger's HMAC over `Usb`, the proof of a `Qr`
+device) or whether it keeps the wallet itself. A wallet registered under several names has
+one entry per name: a proof holds for its name only. An SP account answers an empty list.
+
+Hand these entries with the coins they are for: in `SigningRequest::registrations`, in
+`backend::ExternalInput::registrations`, or to `IKeys::recordRegistrations()` before another
+signing request. Reckless records what it lacks on the keys it has. A registration already
+held is never replaced, and a proof is checked for its form only: a device refusing it is
+offered to register the wallet again.
 
 ### Account transactions
 

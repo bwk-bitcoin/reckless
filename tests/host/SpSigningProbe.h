@@ -122,6 +122,17 @@ public:
         return {};
     }
 
+    [[nodiscard]] auto registrations([[maybe_unused]] plugin::Network network,
+                                     [[maybe_unused]] const QString &descriptor) const
+        -> QList<plugin::WalletRegistration> override {
+        return {};
+    }
+
+    void recordRegistrations(
+        [[maybe_unused]] plugin::Network network,
+        [[maybe_unused]] const QList<plugin::WalletRegistration> &registrations) override {
+    }
+
     auto storeRegistrationHmac([[maybe_unused]] plugin::Network network,
                                [[maybe_unused]] const QString &fingerprint,
                                [[maybe_unused]] const QString &descriptor,

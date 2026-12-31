@@ -192,6 +192,7 @@ fn round_trip(policy: Policy, base: u8) {
             fee: 1000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint.clone()],
+            external_inputs: Vec::new(),
         },
         paths.leaves[0].clone(),
     );
@@ -349,6 +350,7 @@ fn foreign_invalid_and_wrong_network_psbts_are_refused() {
             fee: 1000,
             fee_rate: 0.0,
             input_outpoints: vec![outpoint],
+            external_inputs: Vec::new(),
         },
         paths.leaves[0].clone(),
     );
@@ -434,6 +436,7 @@ fn sp_send_psbt_exports_and_imports_back() {
             fee_rate: 1.0,
             fee: 0,
             input_outpoints: vec![],
+            external_inputs: Vec::new(),
         },
     )
     .unwrap_or_else(|e| panic!("Prepare should succeed: {e}"));
