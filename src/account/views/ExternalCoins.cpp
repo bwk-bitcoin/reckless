@@ -357,8 +357,8 @@ ExternalCoins::ExternalCoins(const Services &services, IModule *caller, const Se
                    ->spacing(resolve(Spacing::S))
                    ->push(m_notice)
                    ->push((new qontrol::Row)->push(m_add_btn)->pushSpacer());
-    m_column->layout()->setContentsMargins(0, 0, 0, 0);
-    setLayout(m_column->layout());
+    // Keeps its own layout: updateRows() goes on adding to it.
+    m_column->into(this);
 }
 
 auto ExternalCoins::inputs() const -> QList<backend::ExternalInput> {
