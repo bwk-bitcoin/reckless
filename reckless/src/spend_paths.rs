@@ -101,25 +101,17 @@ pub(crate) fn keep_path_origins(
     descriptor: &WalletDescriptor,
 ) -> Result<(), String> {
     let paths = policy::paths(descriptor).map_err(|e| e.to_string())?;
-    // An input of another wallet carries its own timelock.
-    let of_wallet: Vec<_> = psbt
-        .inputs
-        .iter()
-        .map(|input| {
-            let taproot = input.tap_key_origins.values().map(|(_, source)| source);
-            input
-                .bip32_derivation
-                .values()
-                .chain(taproot)
-                .any(|source| paths.iter().any(|path| has_key(path, source)))
-        })
-        .collect();
-    let mut spending = psbt.unsigned_tx.clone();
-    let mut own = of_wallet.into_iter();
-    spending.input.retain(|_| own.next().unwrap_or(false));
-    let paths = paths_of_tx(&spending, paths, |path| timelocks(path.locks));
-    let signs = |source: &KeySource| paths.iter().any(|path| has_key(path, source));
-    for input in &mut psbt.inputs {
+    for (input, spent) in psbt.inputs.iter_mut().zip(&psbt.unsigned_tx.input) {
+        // Each input may take its own path, and carries its timelock.
+        let spending = Transaction {
+            input: vec![spent.clone()],
+            output: Vec::new(),
+            ..psbt.unsigned_tx
+        };
+        let paths = paths_of_tx(&spending, paths.iter().collect(), |path| {
+            timelocks(path.locks)
+        });
+        let signs = |source: &KeySource| paths.iter().any(|path| has_key(path, source));
         let leaf_only = is_partial_tap_tree(input);
         let internal_key = input
             .tap_internal_key

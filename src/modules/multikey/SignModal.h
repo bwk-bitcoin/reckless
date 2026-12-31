@@ -131,6 +131,8 @@ protected:
     // counted in `progress`. `partial` shows the signatures, not the nonces.
     [[nodiscard]] auto signerRows(int wallet, const MusigRoundStatus &status, bool partial,
                                   Progress &progress) -> QList<catalog::SelectRow *>;
+    // The keys of `wallet` with nothing left to sign, in lower case.
+    [[nodiscard]] auto signedKeys(int wallet) const -> QSet<QString>;
     [[nodiscard]] auto planOf(int wallet) const -> const SigningPlan &;
     // The name of the account of `wallet`, over its signers when there are several.
     void pushWalletName(int wallet);

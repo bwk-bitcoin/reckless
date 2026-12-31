@@ -1151,6 +1151,13 @@ musig-backend-save-failed
 musig-backend-saving
 => "The blockchain backend is being saved"
 => "Se está guardando el backend de blockchain";;
+musig-coin-paths => "Spend path of each coin" => "Ruta de gasto de cada moneda"
+musig-coin-paths-allow
+=> "Allow coins to take different spend paths"
+=> "Permitir que las monedas tomen rutas de gasto distintas";;
+musig-coin-paths-text
+=> "Send then lists the coins of a payment, each with its spend path to pick. Otherwise they all take the same one."
+=> "Al enviar se muestran entonces las monedas de un pago, cada una con su ruta de gasto para elegir. Si no, todas toman la misma.";;
 musig-count-block => "1 block" => "1 bloque"
 musig-count-blocks => "%1 blocks" => "%1 bloques"
 musig-count-day => "1 day" => "1 día"
@@ -1380,6 +1387,7 @@ musig-review-reason-backup
 => "Respalde primero el descriptor.";;
 musig-review-total-leaves => "%1 tap leaves in total" => "%1 hojas taproot en total"
 musig-send-after-blocks => "after %1 blocks" => "después de %1 bloques"
+musig-send-coin-paths => "Spend path of each coin" => "Ruta de gasto de cada moneda"
 musig-send-finalize-failed
 => "Could not finalize the transaction: cancel to restart the signing"
 => "No se pudo finalizar la transacción: cancele para reiniciar la firma";;

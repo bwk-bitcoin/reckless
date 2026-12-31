@@ -1177,6 +1177,13 @@ musig-backend-save-failed
 musig-backend-saving
 => "The blockchain backend is being saved"
 => "Das Blockchain-Backend wird gespeichert";;
+musig-coin-paths => "Spend path of each coin" => "Ausgabepfad jeder Coin"
+musig-coin-paths-allow
+=> "Allow coins to take different spend paths"
+=> "Coins dürfen verschiedene Ausgabepfade nehmen";;
+musig-coin-paths-text
+=> "Send then lists the coins of a payment, each with its spend path to pick. Otherwise they all take the same one."
+=> "Beim Senden werden dann die Coins einer Zahlung aufgelistet, jede mit ihrem wählbaren Ausgabepfad. Sonst nehmen alle denselben.";;
 musig-count-block => "1 block" => "1 Block"
 musig-count-blocks => "%1 blocks" => "%1 Blöcke"
 musig-count-day => "1 day" => "1 Tag"
@@ -1406,6 +1413,7 @@ musig-review-reason-backup
 => "Sichern Sie zuerst den Deskriptor.";;
 musig-review-total-leaves => "%1 tap leaves in total" => "%1 Tap-Blätter insgesamt"
 musig-send-after-blocks => "after %1 blocks" => "nach %1 Blöcken"
+musig-send-coin-paths => "Spend path of each coin" => "Ausgabepfad jeder Coin"
 musig-send-finalize-failed
 => "Could not finalize the transaction: cancel to restart the signing"
 => "Die Transaktion konnte nicht finalisiert werden: Brechen Sie ab, um die Signierung neu zu beginnen";;

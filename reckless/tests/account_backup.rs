@@ -28,10 +28,10 @@ use reckless::{
     config_from_file, create_musig_account, create_sp_account, inspect_account_backup,
     keys::{KeyManager, KeyManagerImpl, KeyRecord, KeyStore, KEYS_DIR_NAME},
     new_account_offline, new_keys_module, new_musig_account_offline, restore_account_backup,
-    review_policy, save_allow_locked_paths, saved_key_name, segwit_descriptor_for,
-    sp_backup_key_path, BackendServer, BackupBackend, BackupContents, BackupEndpoint,
-    BackupFailure, BackupRestore, LabelKind, LabelSnapshot, MusigCreationRequest, Network,
-    PolicyLocktime, SpCreationRequest, MUSIG_PLUGIN_ID,
+    review_policy, save_allow_coin_paths, save_allow_locked_paths, saved_key_name,
+    segwit_descriptor_for, sp_backup_key_path, BackendServer, BackupBackend, BackupContents,
+    BackupEndpoint, BackupFailure, BackupRestore, LabelKind, LabelSnapshot, MusigCreationRequest,
+    Network, PolicyLocktime, SpCreationRequest, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -453,6 +453,10 @@ fn a_multikey_backup_restores_its_indexes_and_labels() {
         save_allow_locked_paths(name.clone(), true),
         "allow the locked paths"
     );
+    assert!(
+        save_allow_coin_paths(name.clone(), true),
+        "allow a path per coin"
+    );
     let config = config_from_file(name.clone());
     let mut account = new_musig_account_offline(&config);
     assert!(
@@ -569,6 +573,10 @@ fn a_multikey_backup_restores_its_indexes_and_labels() {
     assert!(
         config.get_allow_locked_paths(),
         "a locked path can still be picked"
+    );
+    assert!(
+        config.get_allow_coin_paths(),
+        "a coin can still take its own path"
     );
     assert!(
         account.shutdown_backend().is_empty(),

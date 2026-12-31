@@ -134,6 +134,8 @@ struct Settings {
     path_names: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     allow_locked_paths: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    allow_coin_paths: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     blockchain_backend: Option<BackendSettings>,
 }
@@ -172,6 +174,7 @@ impl Settings {
             dust_limit: entry(settings, "dust_limit"),
             path_names: entry(settings, "path_names").unwrap_or_default(),
             allow_locked_paths: entry(settings, "allow_locked_paths").unwrap_or_default(),
+            allow_coin_paths: entry(settings, "allow_coin_paths").unwrap_or_default(),
             blockchain_backend: settings
                 .get("blockchain_backend")
                 .and_then(BackendSettings::read),
@@ -578,6 +581,7 @@ fn settings_of(config: &Config, backend: &BackupBackend) -> Settings {
         dust_limit: config.dust_limit,
         path_names: config.path_names.clone(),
         allow_locked_paths: config.allow_locked_paths,
+        allow_coin_paths: config.allow_coin_paths,
         blockchain_backend: BackendSettings::new(backend),
     }
 }
@@ -1253,6 +1257,7 @@ impl Restorable {
         config.birthday_height = self.birthday_height;
         config.path_names = self.settings.path_names.clone();
         config.allow_locked_paths = self.settings.allow_locked_paths;
+        config.allow_coin_paths = self.settings.allow_coin_paths;
         config
     }
 }

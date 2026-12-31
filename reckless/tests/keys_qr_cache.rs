@@ -291,7 +291,8 @@ impl FundedAttempt {
         };
         let psbt = account.finalize_transaction(template.clone());
         assert!(psbt.is_ok, "finalize the attempt: {}", psbt.error);
-        let prepared = account.adopt_transaction(template, paths.leaves[0].clone(), &psbt.psbt);
+        let prepared =
+            account.adopt_transaction(template, paths.leaves[0].clone(), &[], &psbt.psbt);
         assert!(
             prepared.is_ok(),
             "prepare the attempt: {}",

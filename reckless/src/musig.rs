@@ -7,6 +7,7 @@ use std::{
 };
 
 use bitcoin::{
+    absolute::LockTime,
     bip32::Fingerprint,
     consensus::encode::{deserialize_hex, serialize_hex},
     taproot::TapLeafHash,
@@ -49,15 +50,18 @@ use crate::{
         AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackupBackend,
         BroadcastRecord, BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome,
         FundsSnapshot, LabelEditResult, LabelKind, LabelSnapshot, MusigAttemptSnapshot,
-        MusigCoinLock, MusigCoinLocks, MusigDescriptorResult, MusigElectrumUrlResult,
-        MusigExternalWallet, MusigFinalizeResult, MusigPathLock, MusigReceiveAddress, MusigRound,
-        MusigRoundStatus, MusigSpendLeaf, MusigSpendLeaves, Network, Output, PsbtDraft,
-        ReceiveAddress, ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx,
-        RustTxDetails, SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList,
-        SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore,
-        TransactionSimulation, TransactionTemplate, UnsignedPsbt,
+        MusigCoinLeaves, MusigCoinLock, MusigCoinLocks, MusigCoinPath, MusigDescriptorResult,
+        MusigElectrumUrlResult, MusigExternalWallet, MusigFinalizeResult, MusigPathLock,
+        MusigReceiveAddress, MusigRound, MusigRoundStatus, MusigSpendLeaf, MusigSpendLeaves,
+        Network, Output, PsbtDraft, ReceiveAddress, ReceiveAddressResult, ReceiveKind,
+        RustChainTip, RustCoin, RustTx, RustTxDetails, SavedPsbtAttemptState, SavedPsbtEntry,
+        SavedPsbtImport, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset,
+        SavedPsbtRestore, TransactionSimulation, TransactionTemplate, UnsignedPsbt,
     },
-    keys::{bridge::musig_session_restart, psbt::ordinary_signature_complete},
+    keys::{
+        bridge::musig_session_restart,
+        psbt::{forget_signers, ordinary_signature_complete},
+    },
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
@@ -66,6 +70,9 @@ use crate::{
     spending::{account_type, spenders, with_spender},
     tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
 };
+
+/// A spend path the coins do not have.
+const PATH_UNAVAILABLE: &str = "Selected spend path is not available for these inputs";
 
 /// A MuSig2 policy account, wrapping bwk::Account.
 /// Always constructible; check is_ok() before use.
@@ -1012,6 +1019,7 @@ impl MusigAccount {
             is_ok: false,
             error,
             leaves: Vec::new(),
+            coins: Vec::new(),
         };
         let Some(inner) = &self.inner else {
             return error(NOT_INITIALIZED.to_string());
@@ -1033,9 +1041,27 @@ impl MusigAccount {
                 is_ok: true,
                 error: String::new(),
                 leaves,
+                coins: Vec::new(),
             },
             Err(e) => error(format!("Failed to list spend paths: {e}")),
         }
+    }
+
+    pub fn coin_spend_leaves(&self, outpoints: Vec<String>) -> MusigSpendLeaves {
+        let mut listed = self.spend_leaves(outpoints.clone());
+        for outpoint in outpoints {
+            if !listed.is_ok {
+                break;
+            }
+            let coin = self.spend_leaves(vec![outpoint.clone()]);
+            listed.is_ok = coin.is_ok;
+            listed.error = coin.error;
+            listed.coins.push(MusigCoinLeaves {
+                outpoint,
+                leaves: coin.leaves,
+            });
+        }
+        listed
     }
 
     /// How long each spend path still has to wait for each unspent coin, at the tip
@@ -1126,21 +1152,23 @@ impl MusigAccount {
         &self,
         tx_template: TransactionTemplate,
         spend: MusigSpendLeaf,
+        coin_paths: &[MusigCoinPath],
         psbt: &[u8],
     ) -> Box<PsbtResult> {
         match parse_unsigned_psbt(psbt) {
-            Ok(psbt) => self.adopt(tx_template, spend, psbt),
+            Ok(psbt) => self.adopt(tx_template, spend, coin_paths, psbt),
             Err(error) => Box::new(PsbtResult::failed(error)),
         }
     }
 
     /// Hands `psbt` out as it would be adopted: registers its change index durably,
-    /// refusing one an adoption or export took, and restricts it to `spend`. Starts no
-    /// signing session and saves no PSBT.
+    /// refusing one an adoption or export took, and restricts it to `spend` and `coin_paths`.
+    /// Starts no signing session and saves no PSBT.
     pub fn export_transaction(
         &self,
         tx_template: TransactionTemplate,
         spend: MusigSpendLeaf,
+        coin_paths: &[MusigCoinPath],
         psbt: &[u8],
     ) -> Box<PsbtResult> {
         let failed = |error: String| {
@@ -1166,7 +1194,14 @@ impl MusigAccount {
             Ok(chain) => chain,
             Err(error) => return failed(error),
         };
-        if let Err(error) = Self::claim(inner, chain.as_ref(), &tx_template, &spend, &mut psbt) {
+        if let Err(error) = Self::claim(
+            inner,
+            chain.as_ref(),
+            &tx_template,
+            &spend,
+            coin_paths,
+            &mut psbt,
+        ) {
             return failed(error);
         }
         match prepared_psbt(&psbt) {
@@ -1175,19 +1210,20 @@ impl MusigAccount {
         }
     }
 
-    /// Ties `psbt` to `spend`: refuses it unless that spend path is available for its
-    /// own inputs and it pays `tx_template` with its external inputs, restricts it to that
-    /// path, and registers its change index durably, refusing one another transaction took.
-    /// Returns the spend path as resolved for its inputs, the coins of `chain` while the
-    /// account syncs from it.
+    /// Ties `psbt` to `spend`, and its inputs of `coin_paths` each to its own path: refuses it
+    /// unless these spend paths are available for its own inputs and it pays `tx_template` with
+    /// its external inputs, restricts it to them, and registers its change index durably,
+    /// refusing one another transaction took. Returns the spend paths as resolved for its
+    /// inputs, the coins of `chain` while the account syncs from it: `spend` is taken by one
+    /// of them at least, and by none of the others.
     fn claim(
         inner: &MusigAccountInner,
         chain: Option<&ChainView>,
         tx_template: &TransactionTemplate,
         spend: &MusigSpendLeaf,
+        coin_paths: &[MusigCoinPath],
         psbt: &mut bitcoin::Psbt,
-    ) -> Result<MusigSpendLeaf, String> {
-        let path = spend_path(spend)?;
+    ) -> Result<(MusigSpendLeaf, Vec<MusigCoinPath>), String> {
         let externals = Self::external_coins(inner, chain, tx_template)?;
         externals.placed_in(psbt)?;
         let outpoints: Vec<_> = psbt
@@ -1197,27 +1233,56 @@ impl MusigAccount {
             .map(|input| input.previous_output)
             .filter(|outpoint| !externals.spends(outpoint))
             .collect();
-        let spend = spend_leaves(&inner.account, chain, &outpoints)
-            .map_err(|error| format!("Cannot resolve selected spend path: {error}"))?
-            .into_iter()
-            .find(|leaf| spend_path(leaf).is_ok_and(|found| found == path))
-            .ok_or("Selected spend path is not available for these inputs")?;
+        if let Some(other) = coin_paths.iter().find(|coin| {
+            !outpoints
+                .iter()
+                .any(|outpoint| outpoint.to_string() == coin.outpoint)
+        }) {
+            return Err(format!(
+                "The transaction does not spend {}, given its own spend path",
+                other.outpoint
+            ));
+        }
+        let leaves_of = |outpoints: &[OutPoint]| {
+            spend_leaves(&inner.account, chain, outpoints)
+                .map_err(|error| format!("Cannot resolve selected spend path: {error}"))
+        };
+        // A path keeps its position from a coin to another, not its leaf hash.
+        let common = position_of(&leaves_of(&outpoints)?, spend)?;
+        let paths = outpoints
+            .iter()
+            .map(|outpoint| {
+                let leaves = leaves_of(&[*outpoint])?;
+                let position = match coin_paths
+                    .iter()
+                    .find(|coin| coin.outpoint == outpoint.to_string())
+                {
+                    Some(coin) => position_of(&leaves, &coin.spend)?,
+                    None => common,
+                };
+                let leaf = leaves.into_iter().nth(position).ok_or(PATH_UNAVAILABLE)?;
+                Ok((*outpoint, leaf))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let network = inner.config.network.into();
         pays_template(inner.account.scanner(), chain, psbt, tx_template, network)?;
-        restrict_spend_path(&inner.account, chain, psbt, &spend)
-            .map_err(|e| format!("Failed to restrict the spend path: {e}"))?;
+        for (outpoint, leaf) in &paths {
+            restrict_spend_path(&inner.account, chain, psbt, outpoint, leaf)
+                .map_err(|e| format!("Failed to restrict the spend path: {e}"))?;
+        }
         // The path of the account's own coins wrote its own locktime.
         externals.apply_locks(&mut psbt.unsigned_tx)?;
         let recipients = template_recipients(tx_template, network);
         register_change(inner.account.scanner(), chain, psbt, &recipients)?;
-        Ok(spend)
+        split_paths(paths, Some(spend)).ok_or_else(|| PATH_UNAVAILABLE.to_string())
     }
 
-    /// Claims `psbt` for `spend`, saves it and makes it the active attempt.
+    /// Claims `psbt` for `spend` and `coin_paths`, saves it and makes it the active attempt.
     fn adopt(
         &self,
         tx_template: TransactionTemplate,
         spend: MusigSpendLeaf,
+        coin_paths: &[MusigCoinPath],
         mut psbt: bitcoin::Psbt,
     ) -> Box<PsbtResult> {
         let failed = |error: String| {
@@ -1240,8 +1305,16 @@ impl MusigAccount {
             Ok(chain) => chain,
             Err(error) => return failed(error),
         };
-        let spend = match Self::claim(inner, chain.as_ref(), &tx_template, &spend, &mut psbt) {
-            Ok(spend) => spend,
+        let claimed = Self::claim(
+            inner,
+            chain.as_ref(),
+            &tx_template,
+            &spend,
+            coin_paths,
+            &mut psbt,
+        );
+        let (spend, coin_paths) = match claimed {
+            Ok(paths) => paths,
             Err(error) => return failed(error),
         };
 
@@ -1258,11 +1331,19 @@ impl MusigAccount {
             Err(error) => return failed(error),
         };
         let psbt_v2_hex = result.bytes_v2_hex();
-        let signers = spend.fingerprints.clone();
-        let signatures_required = spend.threshold;
+        let mut snapshot = MusigAttemptSnapshot {
+            is_ok: true,
+            psbt_v2_hex: psbt_v2_hex.clone(),
+            external_wallets,
+            signers: signers_of(&spend, &coin_paths),
+            signatures_required: own_signatures_needed(&spend, &coin_paths),
+            spend: spend.clone(),
+            coin_paths: coin_paths.clone(),
+            ..Default::default()
+        };
         match self
             .saved_store()
-            .and_then(|mut store| store.create(tx_template, spend, psbt_v2_hex.clone()))
+            .and_then(|mut store| store.create(tx_template, spend, coin_paths, psbt_v2_hex))
         {
             Ok(saved) => {
                 result.saved_record_id = saved.record_id;
@@ -1272,17 +1353,9 @@ impl MusigAccount {
                 result.save_error = format!("Prepared transaction is not persisted: {error}")
             }
         }
-        let mut snapshot = MusigAttemptSnapshot {
-            is_ok: true,
-            psbt_v2_hex,
-            external_wallets,
-            signers,
-            signatures_required,
-            record_id: result.saved_record_id.clone(),
-            save_error: result.save_error.clone(),
-            ..Default::default()
-        };
-        if let Err(error) = update_requests(&mut snapshot) {
+        snapshot.record_id = result.saved_record_id.clone();
+        snapshot.save_error = result.save_error.clone();
+        if let Err(error) = self.update_requests(&mut snapshot) {
             return failed(error);
         }
         *active = Some(snapshot);
@@ -1445,13 +1518,39 @@ impl MusigAccount {
         }
         let mut wallets = wallets.to_vec();
         let request = signing_wallets::update(psbt_v2_hex, &mut wallets)?;
-        let own = signing_wallets::signed_by(
-            &record.spend.fingerprints,
-            &request,
-            &self.round_status(&request),
-        )?;
+        let (_, own) = self.own_signatures(&record.spend, &record.coin_paths, &request)?;
         let external: usize = wallets.iter().map(|wallet| wallet.signers_done.len()).sum();
-        Ok((own.len() as u32).min(record.spend.threshold) + external as u32)
+        Ok(own + external as u32)
+    }
+
+    /// Of the signers of the account's coins, spent by `spend` and `coin_paths`, those who
+    /// signed `request`, theirs, on every path of theirs, and how many of the signatures these
+    /// paths need are in.
+    fn own_signatures(
+        &self,
+        spend: &MusigSpendLeaf,
+        coin_paths: &[MusigCoinPath],
+        request: &str,
+    ) -> Result<(Vec<String>, u32), String> {
+        if coin_paths.is_empty() {
+            let round = self.round_status(request);
+            let done = signing_wallets::signed_by(&spend.fingerprints, request, &round)?;
+            let count = (done.len() as u32).min(spend.threshold);
+            return Ok((done, count));
+        }
+        let mut done = signers_of(spend, coin_paths);
+        let mut count = 0;
+        for path in distinct_paths(spend, coin_paths) {
+            let request = signing_wallets::path_request(request, |outpoint| {
+                let own = coin_paths.iter().find(|coin| coin.outpoint == *outpoint);
+                same_path(own.map_or(spend, |coin| &coin.spend), path)
+            })?;
+            let round = self.round_status(&request);
+            let signed = signing_wallets::signed_by(&path.fingerprints, &request, &round)?;
+            count += (signed.len() as u32).min(path.threshold);
+            done.retain(|signer| !path.fingerprints.contains(signer) || signed.contains(signer));
+        }
+        Ok((done, count))
     }
 
     pub fn saved_psbts(&self, include_confirmed: bool) -> SavedPsbtList {
@@ -1595,9 +1694,9 @@ impl MusigAccount {
     }
 
     /// Saves the PSBT `text` holds, ready to sign: it must spend at least one of the
-    /// account's coins, all of them on one of its spend paths, which these inputs are then
-    /// restricted to, its change carrying the derivation of its index. A PSBT of a transaction already saved is merged into that
-    /// saved PSBT instead.
+    /// account's coins, each on one of its spend paths, which its input is then restricted
+    /// to, its change carrying the derivation of its index. A PSBT of a transaction already
+    /// saved is merged into that saved PSBT instead.
     pub fn import_psbt(&self, text: &[u8]) -> SavedPsbtImport {
         self.imported_psbt(text, true).unwrap_or_else(|error| {
             log::error!("import_psbt: {error}");
@@ -1654,9 +1753,17 @@ impl MusigAccount {
         if spent.is_empty() {
             return Err("The PSBT does not spend this account's coins".into());
         }
-        let leaves = spend_leaves(&inner.account, chain, &spent)?;
-        let (spend, restricted) = path_of_psbt(&inner.account, chain, &psbt, leaves)
-            .ok_or("The PSBT is not restricted to one spend path of this account")?;
+        let mut restricted = psbt.clone();
+        let mut paths = Vec::new();
+        for outpoint in &spent {
+            let leaves = spend_leaves(&inner.account, chain, &[*outpoint])?;
+            let (leaf, kept) =
+                path_of_psbt(&inner.account, chain, &restricted, outpoint, leaves)
+                    .ok_or("The PSBT does not tell the one spend path of a coin of this account")?;
+            paths.push((*outpoint, leaf));
+            restricted = kept;
+        }
+        let (spend, coin_paths) = split_paths(paths, None).ok_or(PATH_UNAVAILABLE)?;
         if restricted != psbt {
             psbt_v2_hex = prepared_psbt(&restricted)?.bytes_v2_hex();
         }
@@ -1692,7 +1799,7 @@ impl MusigAccount {
         import_change(scanner, chain, &psbt)?;
         let saved = self
             .saved_store()?
-            .create(tx_template, spend, psbt_v2_hex)?;
+            .create(tx_template, spend, coin_paths, psbt_v2_hex)?;
         Ok(SavedPsbtImport {
             is_ok: true,
             error: String::new(),
@@ -1740,13 +1847,25 @@ impl MusigAccount {
         if !leaves.is_ok {
             return Err(leaves.error);
         }
-        let spend = draft_path(leaves.leaves, previous.map(|record| record.spend))
-            .ok_or("The account has no spend path")?;
+        let (previous, kept) = previous.map_or((None, Vec::new()), |record| {
+            (Some(record.spend), record.coin_paths)
+        });
+        let spend = draft_path(leaves.leaves, previous).ok_or("The account has no spend path")?;
+        let coin_paths = kept
+            .into_iter()
+            .filter(|coin| tx_template.input_outpoints.contains(&coin.outpoint))
+            .filter(|coin| {
+                let now = self.spend_leaves(vec![coin.outpoint.clone()]).leaves;
+                now.iter()
+                    .any(|leaf| leaf.spendable && same_path(leaf, &coin.spend))
+            })
+            .collect();
         Ok(PsbtDraft {
             is_ok: true,
             error: String::new(),
             tx_template,
             spend,
+            coin_paths,
             psbt: unsigned.psbt,
         })
     }
@@ -1770,19 +1889,26 @@ impl MusigAccount {
         let previous = self.replaceable(replaced, active.as_ref())?;
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let chain = self.chain_view()?;
-        let spend = Self::claim(
+        let (spend, coin_paths) = Self::claim(
             inner,
             chain.as_ref(),
             &draft.tx_template,
             &draft.spend,
+            &draft.coin_paths,
             &mut psbt,
         )?;
         crate::keys::ledger_nonces::start_attempt(&mut psbt)?;
         let psbt_v2_hex = prepared_psbt(&psbt)?.bytes_v2_hex();
         let mut store = self.saved_store()?;
         let saved = match previous {
-            Some(record) => store.replace(&record.id, draft.tx_template, spend, psbt_v2_hex),
-            None => store.create(draft.tx_template, spend, psbt_v2_hex),
+            Some(record) => store.replace(
+                &record.id,
+                draft.tx_template,
+                spend,
+                coin_paths,
+                psbt_v2_hex,
+            ),
+            None => store.create(draft.tx_template, spend, coin_paths, psbt_v2_hex),
         }?;
         Ok(SavedPsbtImport {
             is_ok: true,
@@ -2011,12 +2137,25 @@ impl MusigAccount {
         self.with_allocation(active.clone())
     }
 
+    /// Writes what the signers of each wallet of `active` are asked to sign now, and who of
+    /// them signed.
+    fn update_requests(&self, active: &mut MusigAttemptSnapshot) -> Result<(), String> {
+        active.request_psbt_v2_hex =
+            signing_wallets::update(&active.psbt_v2_hex, &mut active.external_wallets)?;
+        (active.signers_done, active.signatures_complete) = self.own_signatures(
+            &active.spend,
+            &active.coin_paths,
+            &active.request_psbt_v2_hex,
+        )?;
+        Ok(())
+    }
+
     fn advance_attempt(&self, active: &mut MusigAttemptSnapshot) {
         active.finalize_error.clear();
         if active.reset_pending || !active.tx_hex.is_empty() {
             return;
         }
-        if let Err(error) = update_requests(active) {
+        if let Err(error) = self.update_requests(active) {
             active.error = error;
             active.is_ok = false;
             return;
@@ -2038,6 +2177,7 @@ impl MusigAccount {
         let readiness = if at(MusigRound::Nonces) || at(MusigRound::PartialSigs) {
             Ok(false)
         } else if at(MusigRound::NotMusig)
+            || !active.coin_paths.is_empty()
             || signing_wallets::on_several_paths(&active.external_wallets)
         {
             self.ordinary_transaction_ready(&active.psbt_v2_hex, &active.external_wallets)
@@ -2125,8 +2265,10 @@ impl MusigAccount {
             external_wallets,
             tx_hex: record.finalized_tx_hex.clone(),
             record_id: record.id.clone(),
-            signers: record.spend.fingerprints.clone(),
-            signatures_required: record.spend.threshold,
+            signers: signers_of(&record.spend, &record.coin_paths),
+            signatures_required: own_signatures_needed(&record.spend, &record.coin_paths),
+            spend: record.spend.clone(),
+            coin_paths: record.coin_paths.clone(),
             reset_pending: record.reset_pending,
             save_error: restored.save_error.clone(),
             ..Default::default()
@@ -2165,7 +2307,7 @@ impl MusigAccount {
         active.psbt_v2_hex = reset.psbt_v2_hex;
         active.tx_hex.clear();
         active.finalize_error.clear();
-        if let Err(error) = update_requests(active) {
+        if let Err(error) = self.update_requests(active) {
             return attempt_error(error);
         }
         active.clone()
@@ -2198,14 +2340,7 @@ fn wallets_of(record: &SavedPsbtRecord) -> Result<Vec<MusigExternalWallet>, Stri
 /// The signatures `record` needs, those of the other `wallets` it spends coins of included.
 fn signatures_needed(record: &SavedPsbtRecord, wallets: &[MusigExternalWallet]) -> u32 {
     let external: usize = wallets.iter().map(|wallet| wallet.signers.len()).sum();
-    record.spend.threshold + external as u32
-}
-
-/// Writes what the signers of each wallet of `active` are asked to sign now.
-fn update_requests(active: &mut MusigAttemptSnapshot) -> Result<(), String> {
-    active.request_psbt_v2_hex =
-        signing_wallets::update(&active.psbt_v2_hex, &mut active.external_wallets)?;
-    Ok(())
+    own_signatures_needed(&record.spend, &record.coin_paths) + external as u32
 }
 
 fn attempt_error(error: String) -> MusigAttemptSnapshot {
@@ -2854,48 +2989,122 @@ fn own_inputs(account: &BwkAccount, chain: Option<&ChainView>, tx: &Transaction)
         .collect()
 }
 
+/// The position of the path of `leaf` in `leaves`.
+fn position_of(leaves: &[MusigSpendLeaf], leaf: &MusigSpendLeaf) -> Result<usize, String> {
+    let path = spend_path(leaf)?;
+    leaves
+        .iter()
+        .position(|leaf| spend_path(leaf).is_ok_and(|found| found == path))
+        .ok_or_else(|| PATH_UNAVAILABLE.to_string())
+}
+
+/// Whether two coins of the account take the same path: the same keys after the same
+/// timelocks. The leaf hash changes with the coin.
+fn same_path(a: &MusigSpendLeaf, b: &MusigSpendLeaf) -> bool {
+    a.key_path == b.key_path
+        && a.policy_index == b.policy_index
+        && a.fingerprints == b.fingerprints
+        && a.threshold == b.threshold
+        && a.relative == b.relative
+        && a.absolute == b.absolute
+}
+
+/// `paths`, the spend path of each coin, as the one of all of them and those of the coins that
+/// take another one. The first is `common` while a coin takes it, else that of the first coin.
+fn split_paths(
+    paths: Vec<(OutPoint, MusigSpendLeaf)>,
+    common: Option<&MusigSpendLeaf>,
+) -> Option<(MusigSpendLeaf, Vec<MusigCoinPath>)> {
+    let mut spend = paths
+        .iter()
+        .find(|(_, leaf)| common.is_some_and(|common| same_path(leaf, common)))
+        .or(paths.first())?
+        .1
+        .clone();
+    let mut coins = Vec::new();
+    for (outpoint, leaf) in paths {
+        if same_path(&leaf, &spend) {
+            spend.spendable &= leaf.spendable;
+        } else {
+            coins.push(MusigCoinPath {
+                outpoint: outpoint.to_string(),
+                spend: leaf,
+            });
+        }
+    }
+    Some((spend, coins))
+}
+
+/// `spend` and the paths of `coin_paths`, each once.
+fn distinct_paths<'a>(
+    spend: &'a MusigSpendLeaf,
+    coin_paths: &'a [MusigCoinPath],
+) -> Vec<&'a MusigSpendLeaf> {
+    let mut paths = vec![spend];
+    for coin in coin_paths {
+        if !paths.iter().any(|path| same_path(path, &coin.spend)) {
+            paths.push(&coin.spend);
+        }
+    }
+    paths
+}
+
+/// The keys of `spend` and `coin_paths`, each once.
+fn signers_of(spend: &MusigSpendLeaf, coin_paths: &[MusigCoinPath]) -> Vec<String> {
+    let mut signers = Vec::new();
+    for path in distinct_paths(spend, coin_paths) {
+        for signer in &path.fingerprints {
+            if !signers.contains(signer) {
+                signers.push(signer.clone());
+            }
+        }
+    }
+    signers
+}
+
+/// The signatures `spend` and `coin_paths` need, those of each path counted apart.
+fn own_signatures_needed(spend: &MusigSpendLeaf, coin_paths: &[MusigCoinPath]) -> u32 {
+    distinct_paths(spend, coin_paths)
+        .iter()
+        .map(|path| path.threshold)
+        .sum()
+}
+
 /// The spend path of a draft: `previous`, that of the PSBT it replaces, while its coins have
 /// it, else the first one they can take now, else the first one.
 fn draft_path(
     leaves: Vec<MusigSpendLeaf>,
     previous: Option<MusigSpendLeaf>,
 ) -> Option<MusigSpendLeaf> {
-    // Without the leaf hash, which changes with the coins.
-    let path = |leaf: &MusigSpendLeaf| {
-        (
-            leaf.key_path,
-            leaf.policy_index,
-            leaf.fingerprints.clone(),
-            leaf.threshold,
-            leaf.relative,
-            leaf.absolute,
-        )
-    };
-    let previous = previous.as_ref().map(path);
     let spendable = |leaf: &&MusigSpendLeaf| leaf.spendable;
     leaves
         .iter()
         .filter(spendable)
-        .find(|leaf| previous.as_ref() == Some(&path(leaf)))
+        .find(|leaf| {
+            previous
+                .as_ref()
+                .is_some_and(|previous| same_path(leaf, previous))
+        })
         .or_else(|| leaves.iter().find(spendable))
         .or(leaves.first())
         .cloned()
 }
 
-/// The one of `leaves` that `psbt`, built elsewhere, spends, and `psbt` restricted to it with
-/// its transaction as it is: the one it is restricted to already, else the one whose timelock
+/// The one of `leaves`, those of the coin at `outpoint`, that `psbt`, built elsewhere, spends
+/// it through, and `psbt` with this input restricted to it and its transaction as it is: the one it is restricted to already, else the one whose timelock
 /// its transaction carries, or the one without timelock. Of several, the one already signed.
 fn path_of_psbt(
     account: &BwkAccount,
     chain: Option<&ChainView>,
     psbt: &bitcoin::Psbt,
+    outpoint: &OutPoint,
     leaves: Vec<MusigSpendLeaf>,
 ) -> Option<(MusigSpendLeaf, bitcoin::Psbt)> {
     let restricted: Vec<_> = leaves
         .into_iter()
         .filter_map(|leaf| {
             let mut restricted = psbt.clone();
-            restrict_spend_path(account, chain, &mut restricted, &leaf).ok()?;
+            restrict_spend_path(account, chain, &mut restricted, outpoint, &leaf).ok()?;
             (restricted.unsigned_tx == psbt.unsigned_tx).then_some((leaf, restricted))
         })
         .collect();
@@ -2907,16 +3116,28 @@ fn path_of_psbt(
         return Some(found.clone());
     }
     let mut spending = psbt.unsigned_tx.clone();
-    // An input of another wallet carries its own timelock.
-    spending.input = own_inputs(account, chain, &psbt.unsigned_tx);
+    // Each input carries its own timelock.
+    spending
+        .input
+        .retain(|input| input.previous_output == *outpoint);
     let mut fitting = paths_of_tx(&spending, restricted, |(leaf, _)| {
         (leaf.relative, leaf.absolute)
     });
     if fitting.len() > 1 {
         fitting.retain(|(leaf, restricted)| {
+            let mut restricted = restricted.clone();
+            for (input, spent) in restricted
+                .inputs
+                .iter_mut()
+                .zip(&restricted.unsigned_tx.input)
+            {
+                if spent.previous_output != *outpoint {
+                    forget_signers(input);
+                }
+            }
             leaf.fingerprints.iter().any(|fingerprint| {
                 Fingerprint::from_str(fingerprint)
-                    .is_ok_and(|signer| ordinary_signature_complete(restricted, signer))
+                    .is_ok_and(|signer| ordinary_signature_complete(&restricted, signer))
             })
         });
     }
@@ -2924,30 +3145,37 @@ fn path_of_psbt(
     fitting.is_empty().then_some(found)
 }
 
-/// Keeps only the path of `leaf` in every input of `psbt` spending a coin of `chain` while the
-/// account syncs from it, of the Electrum scanner otherwise. A path of a wsh() policy only
-/// sets its timelocks: the script and its key origins are the same for all of them.
+/// Keeps only the path of `leaf` in the input of `psbt` spending the coin at `outpoint`, of
+/// `chain` while the account syncs from it, of the Electrum scanner otherwise. A path of a wsh()
+/// policy only sets its timelocks: the script and its key origins are the same for all of them.
+/// The locktime meets those the paths of the other inputs wrote.
 fn restrict_spend_path(
     account: &BwkAccount,
     chain: Option<&ChainView>,
     psbt: &mut bitcoin::Psbt,
+    outpoint: &OutPoint,
     leaf: &MusigSpendLeaf,
 ) -> Result<(), String> {
-    let path = spend_path(leaf)?;
-    let Some(chain) = chain else {
-        return account
-            .restrict_spend_path(psbt, path)
-            .map_err(|e| e.to_string());
-    };
-    let coins: Vec<_> = psbt
-        .unsigned_tx
-        .input
-        .iter()
-        .filter_map(|txin| chain.coin(&txin.previous_output).cloned())
-        .collect();
+    let coin = match chain {
+        Some(chain) => chain.coin(outpoint).cloned(),
+        None => account.scanner().get_coin(outpoint),
+    }
+    .ok_or_else(|| format!("unknown coin {outpoint}"))?;
+    let written = psbt.unsigned_tx.lock_time;
     account
-        .restrict_spend_path_for(psbt, path, &coins)
-        .map_err(|e| e.to_string())
+        .restrict_spend_path_for(psbt, spend_path(leaf)?, &[coin])
+        .map_err(|e| e.to_string())?;
+    let lock_time = &mut psbt.unsigned_tx.lock_time;
+    if written == LockTime::ZERO {
+        return Ok(());
+    }
+    if !lock_time.is_same_unit(written) {
+        return Err("a height and a date cannot both be waited for".into());
+    }
+    if lock_time.to_consensus_u32() < written.to_consensus_u32() {
+        *lock_time = written;
+    }
+    Ok(())
 }
 
 /// A TxBuilder over the coins of `chain`, its change past the index the chain used or the
@@ -3340,8 +3568,8 @@ mod tests {
         config::Config,
         ffi::{
             AccountLoadFailure, ChainOutput, ChainUsedIndex, ChainView, LabelKind,
-            MusigAttemptSnapshot, MusigRound, MusigSpendLeaf, Network, Output, RustExternalInput,
-            SavedPsbtImport, SpendAvailability, TransactionTemplate,
+            MusigAttemptSnapshot, MusigCoinPath, MusigRound, MusigSpendLeaf, Network, Output,
+            RustExternalInput, SavedPsbtImport, SpendAvailability, TransactionTemplate,
         },
         keys::bridge::usb_sign_payload,
         musig::{decode_psbt, MusigAccount},
@@ -3434,7 +3662,8 @@ mod tests {
         };
         let psbt = account.finalize_transaction(template.clone());
         assert!(psbt.is_ok, "finalize: {}", psbt.error);
-        let prepared = account.adopt_transaction(template, leaves.leaves[0].clone(), &psbt.psbt);
+        let prepared =
+            account.adopt_transaction(template, leaves.leaves[0].clone(), &[], &psbt.psbt);
         assert!(
             prepared.is_ok(),
             "prepared bytes: {}",
@@ -3793,7 +4022,7 @@ mod tests {
         unsigned: &[u8],
         seeds: &[u8],
     ) -> Transaction {
-        let prepared = account.adopt_transaction(template, spend, unsigned);
+        let prepared = account.adopt_transaction(template, spend, &[], unsigned);
         assert!(
             prepared.is_ok(),
             "the spend is adopted: {}",
@@ -4342,6 +4571,250 @@ mod tests {
         );
     }
 
+    /// An account of `descriptor` whose backend reports two coins of 60 000 sats, confirmed at
+    /// 150, and a payment of both with its PSBT.
+    fn two_coins(
+        descriptor: &str,
+    ) -> (
+        TempDir,
+        MusigAccount,
+        [String; 2],
+        TransactionTemplate,
+        Vec<u8>,
+    ) {
+        let (directory, account) = chain_account_of(descriptor);
+        let mut view = chain_view(&account, 20);
+        view.outputs = vec![
+            chain_output(&account, 0, 3, 60_000, 150),
+            chain_output(&account, 0, 7, 60_000, 150),
+        ];
+        let coins = [0, 1].map(|index: usize| view.outputs[index].outpoint.clone());
+        assert!(account.set_chain_view(view), "report taken");
+        let template = payment(coins.to_vec());
+        let unsigned = account.finalize_transaction(template.clone());
+        assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
+        (directory, account, coins, template, unsigned.psbt)
+    }
+
+    /// The path `path` of the coin at `outpoint`, as its own.
+    fn coin_path(account: &MusigAccount, outpoint: &str, path: usize) -> MusigCoinPath {
+        MusigCoinPath {
+            outpoint: outpoint.to_string(),
+            spend: account.spend_leaves(vec![outpoint.to_string()]).leaves[path].clone(),
+        }
+    }
+
+    fn input_of<'a>(tx: &'a Transaction, outpoint: &str) -> &'a TxIn {
+        tx.input
+            .iter()
+            .find(|input| input.previous_output.to_string() == outpoint)
+            .expect("the coin is spent")
+    }
+
+    #[test]
+    fn two_coins_take_each_their_own_path() {
+        // The path of each coin, the keys that sign and what each leaves of the signatures.
+        for (descriptor, paths, seeds, counts) in [
+            (liana_wsh(), [0, 1], [CHAIN_SEED, 92], [(2, 4), (4, 4)]),
+            (liana_tr(), [0, 2], [CHAIN_SEED, 94], [(1, 2), (2, 2)]),
+            (liana_tr(), [2, 0], [CHAIN_SEED, 94], [(1, 2), (2, 2)]),
+        ] {
+            let (_directory, account, coins, template, unsigned) = two_coins(&descriptor);
+            let spend = coin_path(&account, &coins[0], paths[0]).spend;
+            let own = coin_path(&account, &coins[1], paths[1]);
+            let locks = [spend.relative, own.spend.relative];
+            let adopted = account.adopt_transaction(template, spend, &[own], &unsigned);
+            assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+            assert_eq!(
+                account.saved_psbts(false).entries[0]
+                    .record
+                    .coin_paths
+                    .len(),
+                1,
+                "the path of the second coin is saved"
+            );
+            for (index, seed) in seeds.into_iter().enumerate() {
+                let id = account.saved_psbts(false).entries[0].record.id.clone();
+                assert!(account.clear_active_attempt(), "the session is closed");
+                let reopened = account.activate_saved_psbt(&id);
+                assert!(reopened.is_ok, "reopened: {}", reopened.error);
+                assert!(
+                    account.active_attempt().tx_hex.is_empty(),
+                    "key {seed} still has to sign"
+                );
+                let signed = sign_active(&account, seed);
+                assert!(
+                    signed.is_ok && signed.finalize_error.is_empty(),
+                    "the signature is accepted: {} {}",
+                    signed.error,
+                    signed.finalize_error
+                );
+                assert!(
+                    signed.signers_done.contains(&fingerprint_of_seed(seed)),
+                    "key {seed} has nothing left to sign"
+                );
+                let saved = account.saved_psbts(false).entries.remove(0);
+                assert_eq!(
+                    (saved.signatures_complete, saved.signatures_required),
+                    counts[index],
+                    "the signatures of both paths of {descriptor}"
+                );
+            }
+            let tx: Transaction =
+                deserialize_hex(&account.active_attempt().tx_hex).expect("finalized transaction");
+            for (coin, lock) in coins.iter().zip(locks) {
+                let sequence = input_of(&tx, coin).sequence;
+                assert_eq!(
+                    sequence
+                        .to_relative_lock_time()
+                        .map_or(0, |lock| lock.to_consensus_u32()),
+                    lock,
+                    "each input waits for the timelock of its own path"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_musig2_path_and_a_leaf_are_signed_together() {
+        let descriptor = format!(
+            "tr(musig({},{})/<0;1>/*,{{pk({}),pk({})}})",
+            participant(CHAIN_SEED),
+            participant(92),
+            chain_key(CHAIN_SEED, 2),
+            chain_key(93, 0)
+        );
+        let (_directory, account, coins, template, unsigned) = two_coins(&descriptor);
+        let spend = coin_path(&account, &coins[0], 0).spend;
+        let own = coin_path(&account, &coins[1], 2);
+        let adopted = account.adopt_transaction(template, spend, &[own], &unsigned);
+        assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+        let signers = [CHAIN_SEED, 92, 93].map(hot_signer);
+        for signer in [&signers[0], &signers[1], &signers[0], &signers[1]] {
+            let request = account.active_attempt().request_psbt_v2_hex;
+            sign_request(&account, signer, &request, &descriptor);
+        }
+        let snapshot = account.active_attempt();
+        assert!(
+            snapshot.tx_hex.is_empty(),
+            "the MuSig2 rounds over, the leaf still waits for its key"
+        );
+        assert_eq!(
+            (
+                snapshot.signers.len(),
+                snapshot.signers_done.len(),
+                snapshot.signatures_complete,
+                snapshot.signatures_required
+            ),
+            (3, 2, 2, 3),
+            "both cosigners are done"
+        );
+        let signed = sign_request(
+            &account,
+            &signers[2],
+            &snapshot.request_psbt_v2_hex,
+            &descriptor,
+        );
+        let tx: Transaction = deserialize_hex(&signed.tx_hex).expect("finalized transaction");
+        assert_eq!(
+            coins.map(|coin| input_of(&tx, &coin).witness.len()),
+            [1, 3],
+            "the first coin takes the key path, the second its leaf"
+        );
+    }
+
+    #[test]
+    fn the_locktime_meets_the_paths_of_both_coins_or_is_refused() {
+        for (locks, locktime) in [
+            ([150, 180], Some(180)),
+            ([180, 150], Some(180)),
+            ([150, 500_000_100], None),
+        ] {
+            let descriptor = format!(
+                "tr({},{{and_v(v:pk({}),after({})),and_v(v:pk({}),after({}))}})",
+                chain_key(CHAIN_SEED, 0),
+                chain_key(92, 0),
+                locks[0],
+                chain_key(93, 0),
+                locks[1]
+            );
+            let (_directory, account, coins, template, unsigned) = two_coins(&descriptor);
+            let spend = coin_path(&account, &coins[0], 1).spend;
+            let own = coin_path(&account, &coins[1], 2);
+            let exported = account.export_transaction(template, spend, &[own], &unsigned);
+            assert_eq!(
+                exported.is_ok(),
+                locktime.is_some(),
+                "after({}) with after({}): {}",
+                locks[0],
+                locks[1],
+                exported.get_psbt_error()
+            );
+            if let Some(locktime) = locktime {
+                let psbt = decode_psbt(&exported.bytes_v2_hex()).expect("exported PSBT");
+                assert_eq!(
+                    psbt.unsigned_tx.lock_time.to_consensus_u32(),
+                    locktime,
+                    "the highest of {locks:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_every_coin_takes_is_no_path_of_its_own() {
+        let (_directory, account, coins, template, unsigned) = two_coins(&liana_tr());
+        let spend = coin_path(&account, &coins[0], 0).spend;
+        let other = MusigCoinPath {
+            outpoint: OutPoint::null().to_string(),
+            spend: spend.clone(),
+        };
+        let refused =
+            account.adopt_transaction(template.clone(), spend.clone(), &[other], &unsigned);
+        assert!(
+            refused.get_psbt_error().contains("does not spend"),
+            "a coin not spent has no path: {}",
+            refused.get_psbt_error()
+        );
+        let paths = [0, 1].map(|index: usize| coin_path(&account, &coins[index], 2));
+        let adopted = account.adopt_transaction(template, spend, &paths, &unsigned);
+        assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+        let record = account.saved_psbts(false).entries.remove(0).record;
+        assert_eq!(
+            (record.spend.relative, record.coin_paths.len()),
+            (20, 0),
+            "the path both coins take is the transaction's"
+        );
+    }
+
+    #[test]
+    fn a_psbt_on_two_paths_is_imported_with_the_path_of_each_coin() {
+        for (descriptor, path) in [(liana_tr(), 1), (liana_wsh(), 1)] {
+            let (_directory, account, coins, template, unsigned) = two_coins(&descriptor);
+            let spend = coin_path(&account, &coins[0], 0).spend;
+            let own = coin_path(&account, &coins[1], path);
+            let exported = account.export_transaction(template, spend, &[own], &unsigned);
+            assert!(exported.is_ok(), "export: {}", exported.get_psbt_error());
+            let (_other_directory, cosigner, ..) = two_coins(&descriptor);
+            let bytes = hex::decode(exported.bytes_v2_hex()).expect("hex");
+            let imported = cosigner.import_psbt(&bytes);
+            assert!(imported.is_ok, "import: {}", imported.error);
+            let record = cosigner.saved_psbts(false).entries.remove(0).record;
+            let relative = |outpoint: &String| {
+                record
+                    .coin_paths
+                    .iter()
+                    .find(|coin| coin.outpoint == *outpoint)
+                    .map_or(record.spend.relative, |coin| coin.spend.relative)
+            };
+            assert_eq!(
+                (relative(&coins[0]), relative(&coins[1])),
+                (0, 10),
+                "each coin of {descriptor} keeps its path"
+            );
+        }
+    }
+
     /// The coin of 60 000 sats an account of `descriptor` received at index 7, confirmed at
     /// 150, spent by its path `path`.
     fn external_coin(descriptor: &str, path: usize) -> RustExternalInput {
@@ -4415,7 +4888,8 @@ mod tests {
                 "the timelock of path {path} is written in its input"
             );
             let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
-            let exported = account.export_transaction(crafted.transaction, spend, &unsigned.psbt);
+            let exported =
+                account.export_transaction(crafted.transaction, spend, &[], &unsigned.psbt);
             assert!(
                 exported.is_ok(),
                 "the account takes the transaction: {}",
@@ -4431,7 +4905,7 @@ mod tests {
         let unsigned = account.finalize_transaction(crafted.transaction.clone());
         assert!(unsigned.is_ok, "build: {}", unsigned.error);
         let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
-        let adopted = account.adopt_transaction(crafted.transaction, spend, &unsigned.psbt);
+        let adopted = account.adopt_transaction(crafted.transaction, spend, &[], &unsigned.psbt);
         assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
     }
 
@@ -4695,7 +5169,7 @@ mod tests {
         assert!(crafted.complete, "craft: {}", crafted.error);
         let unsigned = account.finalize_transaction(crafted.transaction.clone());
         let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
-        let adopted = account.adopt_transaction(crafted.transaction, spend, &unsigned.psbt);
+        let adopted = account.adopt_transaction(crafted.transaction, spend, &[], &unsigned.psbt);
         assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
         assert_eq!(
             account.active_attempt().external_wallets.len(),
@@ -4912,7 +5386,7 @@ mod tests {
             let unsigned = account.finalize_transaction(crafted.clone());
             assert!(unsigned.is_ok, "build: {}", unsigned.error);
             let spend = account.spend_leaves(vec![coin]).leaves[1].clone();
-            let exported = account.export_transaction(crafted, spend, &unsigned.psbt);
+            let exported = account.export_transaction(crafted, spend, &[], &unsigned.psbt);
             assert_eq!(
                 exported.is_ok(),
                 locktime.is_some(),
@@ -4938,7 +5412,7 @@ mod tests {
         let template = payment(vec![coin]);
         let unsigned = account.finalize_transaction(template.clone());
         assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
-        let adopted = account.adopt_transaction(template, recovery, &unsigned.psbt);
+        let adopted = account.adopt_transaction(template, recovery, &[], &unsigned.psbt);
         assert!(adopted.is_ok(), "adopted: {}", adopted.get_psbt_error());
         assert_eq!(
             account.active_attempt().signatures_required,
@@ -5054,7 +5528,7 @@ mod tests {
             .zip([["0/3", "0/3"].as_slice(), ["0/3", "2/3", "2/3"].as_slice()])
         {
             let unsigned = account.finalize_transaction(template.clone());
-            let exported = account.adopt_transaction(template.clone(), leaf, &unsigned.psbt);
+            let exported = account.adopt_transaction(template.clone(), leaf, &[], &unsigned.psbt);
             assert!(exported.is_ok(), "adopted: {}", exported.get_psbt_error());
             let origins = |one_path| {
                 let payload = usb_sign_payload(
@@ -5075,6 +5549,32 @@ mod tests {
             };
             assert_eq!(origins(true), kept, "only the keys of the path");
             assert_eq!(origins(false).len(), 5, "another device gets every key");
+        }
+    }
+
+    #[test]
+    fn a_bitbox_is_given_the_keys_of_the_path_of_each_coin() {
+        let (_directory, account, coins, template, unsigned) = two_coins(&liana_wsh());
+        let spend = coin_path(&account, &coins[0], 0).spend;
+        let own = coin_path(&account, &coins[1], 1);
+        let exported = account.export_transaction(template, spend, &[own], &unsigned);
+        assert!(exported.is_ok(), "export: {}", exported.get_psbt_error());
+        let payload =
+            usb_sign_payload(&exported.bytes_v2_hex(), &account.descriptor(), false, true);
+        assert!(payload.is_ok, "payload: {}", payload.error);
+        let psbt = Psbt::from_str(&payload.psbt_base64).expect("PSBT v0");
+        for (coin, keys) in coins.iter().zip([2, 3]) {
+            let index = psbt
+                .unsigned_tx
+                .input
+                .iter()
+                .position(|input| input.previous_output.to_string() == *coin)
+                .expect("the coin is spent");
+            assert_eq!(
+                psbt.inputs[index].bip32_derivation.len(),
+                keys,
+                "only the keys of its own path"
+            );
         }
     }
 
@@ -5148,7 +5648,7 @@ mod tests {
         assert!(unsigned.is_ok, "finalize: {}", unsigned.error);
         let refused = account.import_psbt(&unsigned.psbt);
         assert!(
-            !refused.is_ok && refused.error.contains("one spend path"),
+            !refused.is_ok && refused.error.contains("one spend path of a coin"),
             "nothing tells which key signs: {}",
             refused.error
         );
@@ -5584,8 +6084,12 @@ mod tests {
             (0, 1, 3, false),
             "change index 3 is the last the backend watches: no reveal"
         );
-        let exported =
-            account.export_transaction(template.clone(), leaves.leaves[0].clone(), &first.psbt);
+        let exported = account.export_transaction(
+            template.clone(),
+            leaves.leaves[0].clone(),
+            &[],
+            &first.psbt,
+        );
         assert!(
             exported.is_ok(),
             "the export registers change 3: {}",

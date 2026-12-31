@@ -1388,8 +1388,16 @@ musig-send-session-lost
 
 musig-send-spend-path => "Spend path"
 
+musig-send-coin-paths => "Spend path of each coin"
+
 musig-send-no-path => "No spend path for these coins"
 
+musig-coin-paths
+=> "Spend path of each coin";;
+musig-coin-paths-allow
+=> "Allow coins to take different spend paths";;
+musig-coin-paths-text
+=> "Send then lists the coins of a payment, each with its spend path to pick. Otherwise they all take the same one.";;
 musig-locked-paths
 => "Timelocked spend paths";;
 musig-locked-paths-allow

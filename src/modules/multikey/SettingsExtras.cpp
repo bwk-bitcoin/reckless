@@ -239,7 +239,7 @@ void SettingsExtras::init() {
 
     initBackend();
     initRescan();
-    initLockedPaths();
+    initPathToggles();
 }
 
 void SettingsExtras::initBackend() {
@@ -310,13 +310,37 @@ void SettingsExtras::initRescan() {
     m_rescan->setVisible(m_backend != nullptr);
 }
 
-void SettingsExtras::initLockedPaths() {
+void SettingsExtras::initPathToggles() {
     m_locked_paths = new catalog::Toggle;
     m_locked_paths->setChecked(m_controller->lockedPathsAllowed());
     m_locked_paths_error = new catalog::Label;
-    m_locked_paths_error->setTone(catalog::LabelTone::Error);
-    m_locked_paths_error->setWordWrap(true);
-    m_locked_paths_error->setVisible(false);
+    m_coin_paths = new catalog::Toggle;
+    m_coin_paths->setChecked(m_controller->coinPathsAllowed());
+    m_coin_paths_error = new catalog::Label;
+    for (auto *error : {m_locked_paths_error, m_coin_paths_error}) {
+        error->setTone(catalog::LabelTone::Error);
+        error->setWordWrap(true);
+        error->setVisible(false);
+    }
+}
+
+auto SettingsExtras::toggleSection(const QString &title, const QString &text, const QString &allow,
+                                   catalog::Toggle *toggle, catalog::Label *error) -> QWidget * {
+    auto *explained = new catalog::Label(text);
+    explained->setTone(catalog::LabelTone::Secondary);
+    explained->setWordWrap(true);
+    auto *row = (new qontrol::Row)
+                    ->spacing(resolve(Spacing::S))
+                    ->push(toggle)
+                    ->push(new catalog::Label(allow))
+                    ->pushSpacer();
+    auto *section = new catalog::Section(title);
+    section->setContent((new qontrol::Column)
+                            ->spacing(resolve(Spacing::S))
+                            ->push(explained)
+                            ->push(row)
+                            ->push(error));
+    return section;
 }
 
 void SettingsExtras::doConnect() {
@@ -324,6 +348,10 @@ void SettingsExtras::doConnect() {
             qontrol::UNIQUE);
     connect(m_controller, &MusigAccountController::lockedPathsSaved, this,
             &SettingsExtras::onLockedPathsSaved, qontrol::UNIQUE);
+    connect(m_coin_paths, &QCheckBox::clicked, this, &SettingsExtras::onCoinPathsClicked,
+            qontrol::UNIQUE);
+    connect(m_controller, &MusigAccountController::coinPathsSaved, this,
+            &SettingsExtras::onCoinPathsSaved, qontrol::UNIQUE);
     connect(m_register_btn, &QPushButton::clicked, this, &SettingsExtras::onRegisterClicked,
             qontrol::UNIQUE);
     connect(m_backend_picker, qOverload<int>(&QComboBox::activated), this,
@@ -360,20 +388,11 @@ void SettingsExtras::view() {
     policy->setContent(
         (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_policy)->push(registerRow));
 
-    auto *lockedText = new catalog::Label(TR("musig-locked-paths-text"));
-    lockedText->setTone(catalog::LabelTone::Secondary);
-    lockedText->setWordWrap(true);
-    auto *lockedRow = (new qontrol::Row)
-                          ->spacing(resolve(Spacing::S))
-                          ->push(m_locked_paths)
-                          ->push(new catalog::Label(TR("musig-locked-paths-allow")))
-                          ->pushSpacer();
-    auto *locked = new catalog::Section(TR("musig-locked-paths"));
-    locked->setContent((new qontrol::Column)
-                           ->spacing(resolve(Spacing::S))
-                           ->push(lockedText)
-                           ->push(lockedRow)
-                           ->push(m_locked_paths_error));
+    auto *locked =
+        toggleSection(TR("musig-locked-paths"), TR("musig-locked-paths-text"),
+                      TR("musig-locked-paths-allow"), m_locked_paths, m_locked_paths_error);
+    auto *byCoin = toggleSection(TR("musig-coin-paths"), TR("musig-coin-paths-text"),
+                                 TR("musig-coin-paths-allow"), m_coin_paths, m_coin_paths_error);
 
     auto *descriptorCard = new catalog::Card(catalog::Card::Role::Inset);
     descriptorCard->setPad(catalog::Card::Pad::M);
@@ -386,6 +405,7 @@ void SettingsExtras::view() {
                     ->push(backend)
                     ->push(policy)
                     ->push(locked)
+                    ->push(byCoin)
                     ->push(descriptor);
     setLayout(col->layout());
 }
@@ -433,6 +453,19 @@ void SettingsExtras::onLockedPathsSaved(const QString &error) {
     m_locked_paths->setChecked(m_controller->lockedPathsAllowed());
     m_locked_paths_error->setText(error);
     m_locked_paths_error->setVisible(!error.isEmpty());
+}
+
+void SettingsExtras::onCoinPathsClicked(bool checked) {
+    m_coin_paths->setEnabled(false);
+    m_coin_paths_error->setVisible(false);
+    m_controller->allowCoinPaths(checked);
+}
+
+void SettingsExtras::onCoinPathsSaved(const QString &error) {
+    m_coin_paths->setEnabled(true);
+    m_coin_paths->setChecked(m_controller->coinPathsAllowed());
+    m_coin_paths_error->setText(error);
+    m_coin_paths_error->setVisible(!error.isEmpty());
 }
 
 void SettingsExtras::onPluginsChanged() {

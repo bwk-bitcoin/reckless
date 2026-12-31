@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <Qontrol>
+#include <functional>
 #include <optional>
 #include <reckless.h>
 
@@ -84,6 +85,10 @@ public slots:
     void onSaveWarningChanged(const QString &message);
     // Settings may offer the paths still timelocked, or no longer.
     void onLockedPathsSaved(const QString &error);
+    // The same for a path of its own for each coin.
+    void onCoinPathsSaved(const QString &error);
+    // The user picked the path of the coin of the sending picker.
+    void onCoinPathActivated(int index);
 
 protected:
     void init();
@@ -99,6 +104,22 @@ protected:
     // its position: its leaf hash changes with the first coin spent.
     [[nodiscard]] auto keptLeafIndex(std::size_t previous_count,
                                      const QHash<QString, KeyEntry> &keys) const -> int;
+    // Shows the path of each coin under the picker, when Settings lets them differ.
+    void updateCoinRows();
+    [[nodiscard]] auto coinPicker(const MusigCoinLeaves &coin, const QHash<QString, KeyEntry> &keys)
+        -> catalog::ComboBox *;
+    // The names of the paths of `coin`.
+    [[nodiscard]] auto namesOf(const MusigCoinLeaves &coin) const -> QStringList;
+    // The position of the path of `coin`: the one picked for it while it can be, else the one
+    // of every coin.
+    [[nodiscard]] auto coinLeafIndex(const MusigCoinLeaves &coin) const -> int;
+    // The paths of the coins that do not take chosenLeaf().
+    [[nodiscard]] auto coinPaths() const -> rust::Vec<MusigCoinPath>;
+    // Whether `test` holds for the path of a coin.
+    [[nodiscard]] auto anyLeaf(const std::function<bool(const MusigSpendLeaf &)> &test) const
+        -> bool;
+    // The names of the paths the transaction takes, for the Sign modal.
+    [[nodiscard]] auto pathTitle() const -> QString;
     // Spendable now, or offered while still timelocked.
     [[nodiscard]] auto canPick(const MusigSpendLeaf &leaf) const -> bool;
     void selectLeaf(int index);
@@ -152,6 +173,10 @@ private:
     int m_leaf_index = -1;
     // The path the user picked, -1 while the selected one is the default.
     int m_picked_index = -1;
+    qontrol::Column *m_coin_column = nullptr;
+    QWidget *m_coin_rows = nullptr;
+    // The position of the path the user picked for a coin, by outpoint.
+    QHash<QString, int> m_coin_picks;
 
     catalog::Label *m_reason_label = nullptr;
     catalog::Label *m_save_warning_label = nullptr;

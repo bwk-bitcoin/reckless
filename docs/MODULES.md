@@ -1535,6 +1535,10 @@ account's `account::ServiceContext`, which the account controller owns:
   as `allow_locked_paths`, lets a path still locked be picked there and for a coin of another
   account, to sign in advance: the network refuses the transaction until the lock is met, so
   it waits in the PSBT tab. An SP account, which keeps no signed transaction, has no toggle.
+- "Spend path of each coin", next to it and off by default too (`allow_coin_paths`), lists
+  under Send's picker each of the coins spent, when several are, with a path of its own to
+  pick. The transaction stays one signing session: `adopt_transaction()` restricts each input
+  to its path, and the saved PSBT keeps in `coin_paths` the ones that are not `spend`.
 - A coin may be published before the transaction funding it is written (the pinned bwk SP
   scanner notifies coins first). Such a read is not taken as complete: the context reads the
   funds again every second, for up to two minutes or until the history covers every coin,
@@ -1636,8 +1640,8 @@ titles, endpoints and their presentation), and the amount and fee rules from
   (`account::ImportPsbt`) through the account itself, not a service: an SP account checks
   that it spends one of its unspent coins at least and shows it in Send as if crafted there
   (`restoreTransaction()`), Sign signing it; a Multikey account saves it among its saved
-  PSBTs once it spends the account's coins on one spend path, or merges it into the saved
-  PSBT of the same transaction.
+  PSBTs once it tells the spend path of each of the account's coins, or merges it into the
+  saved PSBT of the same transaction.
 
 - Send also spends coins of other accounts (`account::view::ExternalCoins`). Its picker lists
   what `Host::instances()` gives the account's module: the accounts holding an unspent coin
@@ -1645,7 +1649,8 @@ titles, endpoints and their presentation), and the amount and fee rules from
   timelocked cannot be picked, unless Settings allows it. One that needs a hash preimage can:
   the transaction then waits for it once signed. The coin goes in `externalInputs` with its
   account's `registrations()`, whatever the selection mode: the account's own coins complete
-  the amount. A coin its account pushes as spent leaves the transaction, with a message.
+  the amount. A coin with several paths can take another one from the list, with the same
+  limits. A coin its account pushes as spent leaves the transaction, with a message.
 - Settings ends with Backup, which opens `account::view::BackupAccount` over
   `IAccountBackend` (see Backup and restore).
 - History, Coins and the transaction details keep their rows while a label is being edited
@@ -1883,7 +1888,7 @@ opens only for whoever can already see its payments. The document holds:
 | Transactions             | `transactions`: `{txid: {hex, blockheight?, block_time?}}`, their txids on the first account |
 | Saved PSBTs (Multikey)   | `psbts`: `{txid: base64 PSBT v0}`, their txids on the first account; the whole records in `proprietary.silent.saved_psbts` |
 | Signing devices          | `signers`: the devices of each of the account's keys; with its descriptors, their aliases and registrations in `proprietary.silent.keys`, `{fingerprint: {devices, registrations}}` |
-| Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit, spend path names, `allow_locked_paths` |
+| Servers and settings     | `proprietary.silent`: module, BlindBit and Electrum servers, certificate check, dust limit, spend path names, `allow_locked_paths`, `allow_coin_paths` |
 | Blockchain backend       | `proprietary.silent.blockchain_backend`, with a plugin chosen: `{module_id, plugin_id, name, endpoints: [{id, url, verify_certificate}]}`, the plugin on or off |
 
 and leave out, as `BackupInfo` says:
@@ -2103,7 +2108,7 @@ answers `psbtSaved` with the txid of the PSBT saved; none signs or broadcasts, w
 does in Reckless.
 
 - `addPsbt()` saves a PSBT to sign. At least one input must spend a coin of the account, and
-  its inputs of the account are all spent on one spend path, told by their timelocks or their
+  each of its inputs of the account is spent on one spend path, told by its timelock or its
   signatures. The other inputs may be of other wallets: each must carry the output it spends,
   and the transaction is complete once their owners' signatures are merged too. A PSBT whose
   transaction is already saved is merged into it.
@@ -2117,7 +2122,7 @@ does in Reckless.
 - `setPsbtTemplate(txid, transaction)` builds a transaction from recipients, inputs and a fee,
   the account picking its coins when no input is named, and saves its PSBT. With an empty
   `txid` it is a new one. Otherwise it takes the place of the saved PSBT of `txid`, to edit
-  what `savedPsbts()` gave: the label and the spend path stay, the signatures are dropped and
+  what `savedPsbts()` gave: the label and the spend paths stay, the signatures are dropped and
   the txid changes. It is refused on a finalized PSBT and on the one the user has open to
   sign. `inputs` are coins of the account, one at least, and `externalInputs` coins of other
   accounts: each names a path its account exports in `Coin::variants`, which the account

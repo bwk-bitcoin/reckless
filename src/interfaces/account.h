@@ -50,8 +50,8 @@ public:
     // first. This and the three requests below need the PSBTs grant with the Accounts one.
     // An sp account saves none: it answers an empty list here and error() to the others.
     virtual ReqId savedPsbts() = 0;
-    // Saves a PSBT for the user to sign. It must spend at least one coin of the account, its
-    // inputs of the account all on one spend path. Merged when its transaction is already
+    // Saves a PSBT for the user to sign. It must spend at least one coin of the account, and
+    // tell the spend path of each of its inputs of the account. Merged when its transaction is already
     // saved, as updatePsbt().
     virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;
     // Merges the signatures and MuSig2 data `psbt_v2_hex` holds into the saved PSBT of the

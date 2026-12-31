@@ -97,6 +97,10 @@ public:
     [[nodiscard]] auto lockedPathsAllowed() const -> bool;
     // Saves it, answered by lockedPathsSaved().
     void allowLockedPaths(bool allowed);
+    // Whether Send lets each coin take its own spend path, off until the user allows it.
+    [[nodiscard]] auto coinPathsAllowed() const -> bool;
+    // Saves it, answered by coinPathsSaved().
+    void allowCoinPaths(bool allowed);
     // Adds to `entries`, the keys in Keys by lowercase fingerprint, an entry holding its name
     // alone for each key of the policy not in Keys that has one, a restored backup's.
     void nameAbsentKeys(QHash<QString, KeyEntry> &entries);
@@ -131,8 +135,13 @@ public:
     // The fingerprints of the spend path the prepared transaction spends with, empty
     // with no transaction prepared.
     [[nodiscard]] auto spendSigners() const -> QStringList;
-    // How many of spendSigners() have to sign.
+    // Those of spendSigners() with nothing left to sign.
+    [[nodiscard]] auto signersDone() const -> QStringList;
+    // How many signatures the spend paths need, and how many are in.
     [[nodiscard]] auto signaturesRequired() const -> int;
+    [[nodiscard]] auto signaturesComplete() const -> int;
+    // Whether every one of spendSigners() has to sign, no path taking some of its keys.
+    [[nodiscard]] auto everySignerSigns() const -> bool;
     // The other wallets the prepared transaction spends coins of, each signed on its own.
     // A `wallet` below is 0 for the account's own, then their position from 1.
     [[nodiscard]] auto externalWallets() const -> const QList<MusigExternalWallet> &;
@@ -143,8 +152,9 @@ public:
     // signingPlanReady() answers the id returned, 0 when there is nothing to sign now.
     auto requestSigningPlan() -> uint64_t;
     // Lists the spend paths of the coins at `outpoints` on a worker: spendLeavesListed()
-    // answers the id returned, 0 when the account cannot be read now.
-    auto requestSpendLeaves(const QStringList &outpoints) -> uint64_t;
+    // answers the id returned, 0 when the account cannot be read now. `by_coin` lists those
+    // of each coin too.
+    auto requestSpendLeaves(const QStringList &outpoints, bool by_coin = false) -> uint64_t;
     [[nodiscard]] auto saveWarning() const -> QString;
     [[nodiscard]] auto activeRecordId() const -> QString;
     void listSavedPsbts(bool include_confirmed);
@@ -211,6 +221,8 @@ signals:
     void blockchainBackendFailed(QString message);
     // Answers allowLockedPaths(): why nothing changed, empty once saved.
     void lockedPathsSaved(QString error);
+    // The same for allowCoinPaths().
+    void coinPathsSaved(QString error);
     // The services were assembled again: blockchainBackendService() may have changed.
     void blockchainBackendChanged();
 
@@ -229,17 +241,18 @@ public slots:
     void onSettingsIdle();
     void stop();
     // Takes `psbt`, ITransaction::finalize() of the crafted `tx`, as the transaction in
-    // flight: registers its change, restricts it to `spend` and saves it before round 1.
+    // flight: registers its change, restricts it to `spend`, the coins of `coin_paths` each
+    // to its own path, and saves it before round 1.
     // A change index another adoption took refuses it: `tx` is to be crafted again. A change
     // past what a blockchain backend plugin watches is revealed to it first.
     void adoptTransaction(const backend::TransactionTemplate &tx, const MusigSpendLeaf &spend,
-                          const QByteArray &psbt);
+                          const rust::Vec<MusigCoinPath> &coin_paths, const QByteArray &psbt);
     // Hands `psbt`, ITransaction::finalize() of the crafted `tx`, out with no signing
-    // session: registers its change and restricts it to `spend`, saving nothing. A change
+    // session: registers its change and restricts it as above, saving nothing. A change
     // index another adoption or export took refuses it: `tx` is to be crafted again. A
     // change past what a blockchain backend plugin watches is revealed to it first.
     void exportTransaction(const backend::TransactionTemplate &tx, const MusigSpendLeaf &spend,
-                           const QByteArray &psbt);
+                           const rust::Vec<MusigCoinPath> &coin_paths, const QByteArray &psbt);
     // keys()->sign() with the key `fingerprint` alone, for the current round of `wallet` in
     // the PSBT in flight.
     void signRound(const QString &fingerprint, int wallet);
@@ -322,9 +335,12 @@ protected:
                            const std::function<void(const QString &)> &next);
     // adoptTransaction() and exportTransaction() once the change is watched.
     void startAdoption(const backend::TransactionTemplate &tx, const MusigSpendLeaf &spend,
-                       const QByteArray &psbt);
+                       const rust::Vec<MusigCoinPath> &coin_paths, const QByteArray &psbt);
     void startExport(const backend::TransactionTemplate &tx, const MusigSpendLeaf &spend,
-                     const QByteArray &psbt);
+                     const rust::Vec<MusigCoinPath> &coin_paths, const QByteArray &psbt);
+    // Writes `allowed` with `save`, then in `setting`, and answers with `answer`.
+    void saveSetting(bool (*save)(rust::String, bool), bool &setting, bool allowed,
+                     void (MusigAccountController::*answer)(QString));
     void retireSignRequests();
     // Re-reads the active attempt from Rust and refreshes everything that follows it.
     void refreshAttempt();
@@ -404,7 +420,10 @@ private:
     bool m_broadcast_pending = false;
     // The signers of the spend path of the prepared transaction.
     QStringList m_spend_signers;
+    QStringList m_signers_done;
     int m_signatures_required = 0;
+    int m_signatures_complete = 0;
+    bool m_every_signer_signs = false;
     QList<MusigExternalWallet> m_external_wallets;
     // The PSBT in flight as the account's own keys are asked to sign it.
     QString m_request_psbt_v2_hex;
@@ -447,4 +466,5 @@ private:
     QPointer<IModule> m_chain_module;
     bool m_backend_saving = false;
     bool m_allow_locked_paths = false;
+    bool m_allow_coin_paths = false;
 };

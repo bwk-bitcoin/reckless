@@ -560,5 +560,5 @@ pub fn musig_prepared(
         .expect("coin selection for the template");
     let psbt = account.finalize_transaction(tx_template.clone());
     assert!(psbt.is_ok, "finalize the template: {}", psbt.error);
-    account.adopt_transaction(tx_template, spend, &psbt.psbt)
+    account.adopt_transaction(tx_template, spend, &[], &psbt.psbt)
 }

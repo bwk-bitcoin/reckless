@@ -280,7 +280,7 @@ fn multikey_crafting_selects_nothing_and_adoption_registers_change_once() {
     let mut other = tx.clone();
     other.outputs[0].amount = SENT - 1;
     let mismatched = finalized(&account, &other);
-    let refused = account.adopt_transaction(tx.clone(), leaf.clone(), &mismatched);
+    let refused = account.adopt_transaction(tx.clone(), leaf.clone(), &[], &mismatched);
     assert!(
         !refused.is_ok() && refused.get_psbt_error().contains("does not list"),
         "a PSBT paying other amounts than its template is refused: {}",
@@ -288,7 +288,7 @@ fn multikey_crafting_selects_nothing_and_adoption_registers_change_once() {
     );
     let mut more = tx.clone();
     more.outputs.push(more.outputs[0].clone());
-    let refused = account.adopt_transaction(more, leaf.clone(), &first);
+    let refused = account.adopt_transaction(more, leaf.clone(), &[], &first);
     assert!(
         !refused.is_ok() && refused.get_psbt_error().contains("every recipient"),
         "a PSBT missing a recipient of its template is refused: {}",
@@ -313,7 +313,7 @@ fn multikey_crafting_selects_nothing_and_adoption_registers_change_once() {
     let stripped = PsbtV2::from_bitcoin_psbt(stripped)
         .and_then(|v2| v2.serialize())
         .expect("PSBTv2 bytes");
-    let refused = account.adopt_transaction(tx.clone(), leaf.clone(), &stripped);
+    let refused = account.adopt_transaction(tx.clone(), leaf.clone(), &[], &stripped);
     assert!(
         !refused.is_ok()
             && refused
@@ -331,14 +331,14 @@ fn multikey_crafting_selects_nothing_and_adoption_registers_change_once() {
         change,
         "a refused adoption registers no change"
     );
-    let adopted = account.adopt_transaction(tx.clone(), leaf.clone(), &first);
+    let adopted = account.adopt_transaction(tx.clone(), leaf.clone(), &[], &first);
     assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
     let record = account.active_attempt().record_id;
     assert!(!record.is_empty(), "the adopted transaction is saved");
 
     let next = change_script(&finalized(&account, &tx));
     assert_ne!(next, change, "adoption registered the change index");
-    let refused = account.adopt_transaction(tx.clone(), leaf, &second);
+    let refused = account.adopt_transaction(tx.clone(), leaf, &[], &second);
     assert!(
         !refused.is_ok()
             && refused
@@ -367,7 +367,7 @@ fn multikey_crafting_selects_nothing_and_adoption_registers_change_once() {
         .to_string();
     let to_own = template(own_change, tx.input_outpoints.clone());
     let psbt = finalized(&reopened, &to_own);
-    let adopted = reopened.adopt_transaction(to_own, leaves.leaves[0].clone(), &psbt);
+    let adopted = reopened.adopt_transaction(to_own, leaves.leaves[0].clone(), &[], &psbt);
     assert!(
         adopted.is_ok(),
         "a recipient on a used change address is not taken for change: {}",
@@ -416,7 +416,7 @@ fn multikey_export_restricts_to_the_spend_path_and_registers_change() {
         "finalize leaves every script leaf in the PSBT"
     );
     let change = change_script(&finalized_psbt);
-    let exported = account.export_transaction(tx.clone(), leaf.clone(), &finalized_psbt);
+    let exported = account.export_transaction(tx.clone(), leaf.clone(), &[], &finalized_psbt);
     assert!(exported.is_ok(), "export: {}", exported.get_psbt_error());
     let exported = hex::decode(exported.bytes_v2_hex()).expect("exported PSBTv2 hex");
     assert_eq!(
@@ -430,7 +430,7 @@ fn multikey_export_restricts_to_the_spend_path_and_registers_change() {
         change,
         "exporting registered the change index"
     );
-    let refused = account.export_transaction(tx.clone(), leaf.clone(), &finalized_psbt);
+    let refused = account.export_transaction(tx.clone(), leaf.clone(), &[], &finalized_psbt);
     assert!(
         !refused.is_ok()
             && refused
@@ -537,7 +537,7 @@ fn a_restored_backup_brings_back_no_saved_psbt() {
     let psbt = finalized(&account, &tx);
     let leaves = account.spend_leaves(vec![outpoint]);
     assert!(leaves.is_ok, "spend leaves: {}", leaves.error);
-    let adopted = account.adopt_transaction(tx, leaves.leaves[0].clone(), &psbt);
+    let adopted = account.adopt_transaction(tx, leaves.leaves[0].clone(), &[], &psbt);
     assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
     let saved = account.saved_psbts(true);
     assert!(

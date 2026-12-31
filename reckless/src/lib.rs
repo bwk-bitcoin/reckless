@@ -1062,9 +1062,16 @@ mod ffi {
         pub external_wallets: Vec<MusigExternalWallet>,
         pub tx_hex: String,
         pub record_id: String,
+        /// The spend path of the account's coins, but those of `coin_paths`.
+        pub spend: MusigSpendLeaf,
+        pub coin_paths: Vec<MusigCoinPath>,
+        /// The keys of these paths, each once.
         pub signers: Vec<String>,
-        /// How many of `signers` have to sign.
+        /// Those of `signers` whose signature is in, on every path of theirs.
+        pub signers_done: Vec<String>,
+        /// How many signatures these paths need, a key of two of them giving two.
         pub signatures_required: u32,
+        pub signatures_complete: u32,
         pub reset_pending: bool,
         /// A nonce session was durably taken from cache for this attempt: Reset
         /// exists from here on, even when nothing was published with it.
@@ -1091,7 +1098,10 @@ mod ffi {
     pub struct SavedPsbtRecord {
         pub id: String,
         pub tx_template: TransactionTemplate,
+        /// The spend path of the account's coins, but those of `coin_paths`.
         pub spend: MusigSpendLeaf,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub coin_paths: Vec<MusigCoinPath>,
         pub original_psbt_v2_hex: String,
         pub current_psbt_v2_hex: String,
         #[serde(default)]
@@ -1246,6 +1256,7 @@ mod ffi {
         /// Its inputs picked, its MAX amount and its fee resolved.
         pub tx_template: TransactionTemplate,
         pub spend: MusigSpendLeaf,
+        pub coin_paths: Vec<MusigCoinPath>,
         /// PSBTv2.
         pub psbt: Vec<u8>,
     }
@@ -1964,6 +1975,24 @@ mod ffi {
         pub error: String,
         /// Key path first, then leaves in DFS order. A wsh() policy's by timelock.
         pub leaves: Vec<MusigSpendLeaf>,
+        /// The same paths for each coin alone, when asked: a leaf hash and a timelock are
+        /// those of a coin.
+        pub coins: Vec<MusigCoinLeaves>,
+    }
+
+    /// The spend paths of the coin at `outpoint`.
+    #[derive(Debug, Clone)]
+    pub struct MusigCoinLeaves {
+        pub outpoint: String,
+        pub leaves: Vec<MusigSpendLeaf>,
+    }
+
+    /// The spend path of the coin at `outpoint`, another one than the other coins of its
+    /// transaction take.
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    pub struct MusigCoinPath {
+        pub outpoint: String,
+        pub spend: MusigSpendLeaf,
     }
 
     /// Where one spend path stands for one coin.
@@ -2781,6 +2810,10 @@ mod ffi {
         /// Send. False, logged, when the config cannot be read or written. Blocks on I/O.
         fn save_allow_locked_paths(account_name: String, allowed: bool) -> bool;
 
+        /// Saves whether Send lets each coin of a Multikey account take its own spend path.
+        /// False, logged, when the config cannot be read or written. Blocks on I/O.
+        fn save_allow_coin_paths(account_name: String, allowed: bool) -> bool;
+
         /// List all existing configs.
         fn list_configs() -> Vec<String>;
         fn list_module_configs(plugin_id: &str) -> Vec<String>;
@@ -2884,6 +2917,9 @@ mod ffi {
 
         /// Whether a spend path still timelocked can be picked in Send.
         fn get_allow_locked_paths(self: &Config) -> bool;
+
+        /// Whether each coin can take its own spend path in Send.
+        fn get_allow_coin_paths(self: &Config) -> bool;
     }
 
     // ===== Account Methods =====
@@ -3777,6 +3813,8 @@ mod ffi {
         ) -> TransactionSimulation;
         /// Every spend path for the coins `outpoints`, `spendable` at the current tip.
         fn spend_leaves(self: &MusigAccount, outpoints: Vec<String>) -> MusigSpendLeaves;
+        /// `spend_leaves` with the spend paths of each coin alone too.
+        fn coin_spend_leaves(self: &MusigAccount, outpoints: Vec<String>) -> MusigSpendLeaves;
         /// How long each spend path still has to wait for each unspent coin.
         fn coin_locks(self: &MusigAccount) -> MusigCoinLocks;
         /// Per cosigner nonce / partial sig counts of the PSBT.
@@ -3857,20 +3895,23 @@ mod ffi {
         ) -> UnsignedPsbt;
         /// Takes `psbt`, a finalize_transaction answer, as the transaction in flight:
         /// registers its change index durably, refusing one an adoption or export
-        /// took, restricts it to `spend` and saves it.
+        /// took, restricts it to `spend`, the coins of `coin_paths` each to its own path, and
+        /// saves it.
         fn adopt_transaction(
             self: &MusigAccount,
             tx_template: TransactionTemplate,
             spend: MusigSpendLeaf,
+            coin_paths: &[MusigCoinPath],
             psbt: &[u8],
         ) -> Box<PsbtResult>;
         /// Hands `psbt`, a finalize_transaction answer, out without a signing session:
         /// registers its change index durably, refusing one an adoption or export took,
-        /// and restricts it to `spend`. Saves no PSBT.
+        /// and restricts it as adopt_transaction does. Saves no PSBT.
         fn export_transaction(
             self: &MusigAccount,
             tx_template: TransactionTemplate,
             spend: MusigSpendLeaf,
+            coin_paths: &[MusigCoinPath],
             psbt: &[u8],
         ) -> Box<PsbtResult>;
         fn broadcast_report(self: &MusigAccount, transaction: &[u8]) -> BroadcastReport;
@@ -4491,9 +4532,9 @@ pub use bbqr::{bbqr_frames, bbqr_scanner_new, bbqr_text_scanner_new, BbqrFrames,
 pub use camera::{camera_list, camera_open, CameraHandle};
 pub use config::{
     app_datadir_migration_error, config_from_file, create_musig_account, create_sp_account,
-    delete_config, list_configs, list_module_configs, new_config, save_allow_locked_paths,
-    save_blockchain_backend, segwit_descriptor_for, set_datadir, taproot_descriptor_for, Config,
-    CONFIG_FILE,
+    delete_config, list_configs, list_module_configs, new_config, save_allow_coin_paths,
+    save_allow_locked_paths, save_blockchain_backend, segwit_descriptor_for, set_datadir,
+    taproot_descriptor_for, Config, CONFIG_FILE,
 };
 pub use coordination::{
     coordination_accept, coordination_prepare, coordination_release, transaction_broadcast,
@@ -4515,24 +4556,25 @@ pub use ffi::{
     FeeParseResult, FeedPrice, FeedQuote, FeedSelection, FeedSourceState, FingerprintsResult,
     FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure, KeyInfo, KeyInfoResult, KeyOpResult,
     KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind,
-    LabelSnapshot, LiveDevice, LogLevel, MnemonicResult, MusigAttemptSnapshot, MusigCoinLock,
-    MusigCoinLocks, MusigCreationRequest, MusigFinalizeResult, MusigPathLock, MusigRound,
-    MusigSignerRoute, MusigSpendLeaf, Network, Notification, NotificationFlag, Output,
-    PluginAccess, PluginAccessHistory, PluginAccessRequest, PluginAppCatalog, PluginDescription,
-    PluginGrant, PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
-    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
-    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
-    PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
-    PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
-    QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,
-    ReceiveKind, RegtestDefaults, RetryDecision, RustChainTip, RustCoin, RustDeviceRegistration,
-    RustExternalInput, RustSelectedInput, RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx,
-    RustTxDetails, RustTxIo, RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState,
-    SavedPsbtEntry, SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation,
-    SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate,
-    SigningPlan, SigningProgress, SigningStage, SpCreationRequest, SpendAvailability,
-    SpendCoinStatus, SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity,
-    TransactionSimulation, TransactionTemplate, UnsignedPsbt,
+    LabelSnapshot, LiveDevice, LogLevel, MnemonicResult, MusigAttemptSnapshot, MusigCoinLeaves,
+    MusigCoinLock, MusigCoinLocks, MusigCoinPath, MusigCreationRequest, MusigFinalizeResult,
+    MusigPathLock, MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification,
+    NotificationFlag, Output, PluginAccess, PluginAccessHistory, PluginAccessRequest,
+    PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess, PluginMetadata,
+    PluginMetadataField, PluginMetadataKind, PluginRemovalEntry, PluginRemovalListResult,
+    PluginRemovalPhase, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
+    PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
+    PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
+    PsbtImport, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
+    ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
+    RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput, RustSelectedInput,
+    RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,
+    RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
+    SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
+    SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate, SigningPlan,
+    SigningProgress, SigningStage, SpCreationRequest, SpendAvailability, SpendCoinStatus,
+    SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity, TransactionSimulation,
+    TransactionTemplate, UnsignedPsbt,
 };
 pub use hwi::{new_hwi_service, HwiPoll, HwiReceiver, HwiService};
 pub use hwi_config::{

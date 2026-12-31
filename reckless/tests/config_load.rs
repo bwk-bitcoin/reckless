@@ -16,8 +16,8 @@ use std::{
 
 use common::{descriptor_from_mnemonic, TEST_MNEMONIC};
 use reckless::{
-    config_from_file, create_musig_account, save_allow_locked_paths, save_blockchain_backend,
-    set_datadir, Config, MusigCreationRequest, Network,
+    config_from_file, create_musig_account, save_allow_coin_paths, save_allow_locked_paths,
+    save_blockchain_backend, set_datadir, Config, MusigCreationRequest, Network,
 };
 use temp_dir::TempDir;
 
@@ -329,6 +329,31 @@ fn locked_paths_are_refused_until_allowed() {
     }
     assert!(
         !save_allow_locked_paths("no_such_account".to_string(), true),
+        "a missing account saves nothing"
+    );
+}
+
+#[test]
+fn coins_share_their_spend_path_until_allowed() {
+    shared_datadir();
+    let account_name = "coin_paths";
+    write_valid_config(account_name);
+    let fresh = config_from_file(account_name.to_string());
+    assert!(fresh.is_ok(), "the config loads: {}", fresh.get_error());
+    assert!(!fresh.get_allow_coin_paths(), "off by default");
+    for allowed in [true, false] {
+        assert!(
+            save_allow_coin_paths(account_name.to_string(), allowed),
+            "{allowed} saves"
+        );
+        assert_eq!(
+            config_from_file(account_name.to_string()).get_allow_coin_paths(),
+            allowed,
+            "{allowed} reads back"
+        );
+    }
+    assert!(
+        !save_allow_coin_paths("no_such_account".to_string(), true),
         "a missing account saves nothing"
     );
 }

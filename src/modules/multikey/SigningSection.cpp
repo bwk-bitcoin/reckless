@@ -9,6 +9,7 @@
 #include "catalog/Variants.h"
 #include "catalog/containers/ScrollArea.h"
 #include "catalog/display/Label.h"
+#include "catalog/display/TxIndicators.h"
 #include "catalog/feedback/MessageModal.h"
 #include "catalog/inputs/ComboBox.h"
 #include "host/PluginGuard.h"
@@ -51,6 +52,32 @@ auto spendsLockedCoin(const backend::TransactionTemplate &tx) -> bool {
     return std::ranges::any_of(tx.externalInputs, [](const backend::ExternalInput &input) {
         return input.variant.availability == plugin::SpendAvailability::Immature;
     });
+}
+
+const char *const K_OUTPOINT = "outpoint";
+
+auto samePaths(const rust::Vec<MusigSpendLeaf> &a, const rust::Vec<MusigSpendLeaf> &b) -> bool {
+    return std::ranges::equal(a, b, {}, &MusigSpendLeaf::spendable, &MusigSpendLeaf::spendable);
+}
+
+// The path of each coin of the saved PSBT `entry` alone, none when they all take the same.
+auto pathsOfCoins(const SavedPsbtEntry &entry) -> rust::Vec<MusigCoinLeaves> {
+    rust::Vec<MusigCoinLeaves> coins;
+    const auto &paths = entry.record.coin_paths;
+    if (paths.empty()) {
+        return coins;
+    }
+    for (const auto &outpoint : entry.frozen_template.input_outpoints) {
+        auto own = std::ranges::find(paths, outpoint, &MusigCoinPath::outpoint);
+        MusigCoinLeaves coin{.outpoint = outpoint};
+        coin.leaves.push_back(own == paths.end() ? entry.record.spend : own->spend);
+        coins.push_back(std::move(coin));
+    }
+    return coins;
+}
+
+auto sameCoin(const MusigCoinLeaves &a, const MusigCoinLeaves &b) -> bool {
+    return a.outpoint == b.outpoint && samePaths(a.leaves, b.leaves);
 }
 
 } // namespace
@@ -107,8 +134,15 @@ void SigningSection::init() {
     auto *comboRow = (new qontrol::Row)->push(m_leaf_combo, 1);
     comboRow->layout()->setContentsMargins(catalog::ScrollArea::insetH(), 0,
                                            catalog::ScrollArea::insetH(), 0);
-    m_leaf_widget =
-        (new qontrol::Column)->spacing(resolve(Spacing::S))->push(m_leaf_title)->push(comboRow);
+    m_coin_column = new qontrol::Column;
+    m_coin_column->layout()->setContentsMargins(catalog::ScrollArea::insetH(), 0,
+                                                catalog::ScrollArea::insetH(), 0);
+    m_coin_column->setVisible(false);
+    m_leaf_widget = (new qontrol::Column)
+                        ->spacing(resolve(Spacing::S))
+                        ->push(m_leaf_title)
+                        ->push(comboRow)
+                        ->push(m_coin_column);
 
     m_reason_label = new Label(LabelRole::Caption);
     m_reason_label->setWordWrap(true);
@@ -142,6 +176,8 @@ void SigningSection::doConnect() {
             &SigningSection::onSaveWarningChanged, qontrol::UNIQUE);
     connect(m_controller, &MusigAccountController::lockedPathsSaved, this,
             &SigningSection::onLockedPathsSaved, qontrol::UNIQUE);
+    connect(m_controller, &MusigAccountController::coinPathsSaved, this,
+            &SigningSection::onCoinPathsSaved, qontrol::UNIQUE);
     connect(m_leaf_combo, &QComboBox::currentIndexChanged, this, &SigningSection::onSpendLeafPicked,
             qontrol::UNIQUE);
     connect(m_sign_btn, &QPushButton::clicked, this, &SigningSection::onSignClicked,
@@ -202,6 +238,7 @@ void SigningSection::retranslateUi() {
         auto row = static_cast<int>(i);
         m_leaf_combo->setItemText(row, leafText(m_leaves.leaves[i], m_leaf_names.value(row), keys));
     }
+    updateCoinRows();
     m_sign_btn->setText(TR("btn-sign"));
     m_broadcast_btn->setText(TR("common-broadcast"));
     m_cancel_btn->setText(TR("common-cancel"));
@@ -319,8 +356,10 @@ void SigningSection::listLeaves() {
         return;
     }
     m_requested_outpoints = m_outpoints;
-    m_leaves_req =
-        m_controller->requestSpendLeaves(m_outpoints.isEmpty() ? unspentOutpoints() : m_outpoints);
+    // A coin alone takes the path of the picker.
+    bool byCoin = m_controller->coinPathsAllowed() && m_outpoints.size() > 1;
+    m_leaves_req = m_controller->requestSpendLeaves(
+        m_outpoints.isEmpty() ? unspentOutpoints() : m_outpoints, byCoin);
     if (m_leaves_req == 0) {
         MusigSpendLeaves none{};
         none.error = rust::String(TR("account-not-initialized").toStdString());
@@ -330,9 +369,8 @@ void SigningSection::listLeaves() {
 
 void SigningSection::showLeaves(const MusigSpendLeaves &leaves) {
     // Filled again only on a change: the picker may be open.
-    bool unchanged =
-        !leaves.is_ok || std::ranges::equal(leaves.leaves, m_leaves.leaves, {},
-                                            &MusigSpendLeaf::spendable, &MusigSpendLeaf::spendable);
+    bool unchanged = !leaves.is_ok || (samePaths(leaves.leaves, m_leaves.leaves) &&
+                                       std::ranges::equal(leaves.coins, m_leaves.coins, sameCoin));
     if (!m_refill && unchanged) {
         return;
     }
@@ -364,6 +402,108 @@ auto SigningSection::chosenLeaf() const -> const MusigSpendLeaf * {
         return nullptr;
     }
     return &m_leaves.leaves[m_leaf_index];
+}
+
+auto SigningSection::namesOf(const MusigCoinLeaves &coin) const -> QStringList {
+    // A running session lists the path of each coin alone.
+    return m_session ? m_controller->pathNames(coin.leaves) : m_leaf_names;
+}
+
+auto SigningSection::coinLeafIndex(const MusigCoinLeaves &coin) const -> int {
+    int picked = m_coin_picks.value(toQString(coin.outpoint), -1);
+    bool kept =
+        picked >= 0 && std::cmp_less(picked, coin.leaves.size()) && canPick(coin.leaves[picked]);
+    return kept ? picked : m_leaf_index;
+}
+
+auto SigningSection::coinPaths() const -> rust::Vec<MusigCoinPath> {
+    rust::Vec<MusigCoinPath> paths;
+    for (const auto &coin : m_leaves.coins) {
+        int index = coinLeafIndex(coin);
+        if (index >= 0 && index != m_leaf_index) {
+            paths.push_back({.outpoint = coin.outpoint, .spend = coin.leaves[index]});
+        }
+    }
+    return paths;
+}
+
+auto SigningSection::anyLeaf(const std::function<bool(const MusigSpendLeaf &)> &test) const
+    -> bool {
+    if (m_leaves.coins.empty()) {
+        const auto *leaf = chosenLeaf();
+        return leaf != nullptr && test(*leaf);
+    }
+    return std::ranges::any_of(m_leaves.coins, [this, &test](const MusigCoinLeaves &coin) {
+        int index = coinLeafIndex(coin);
+        return index >= 0 && std::cmp_less(index, coin.leaves.size()) && test(coin.leaves[index]);
+    });
+}
+
+auto SigningSection::pathTitle() const -> QString {
+    if (m_leaves.coins.empty()) {
+        return m_leaf_names.value(m_leaf_index);
+    }
+    QStringList names;
+    for (const auto &coin : m_leaves.coins) {
+        auto name = namesOf(coin).value(coinLeafIndex(coin));
+        if (!name.isEmpty() && !names.contains(name)) {
+            names.append(name);
+        }
+    }
+    return names.join(QStringLiteral(", "));
+}
+
+auto SigningSection::coinPicker(const MusigCoinLeaves &coin, const QHash<QString, KeyEntry> &keys)
+    -> catalog::ComboBox * {
+    auto *picker = new catalog::ComboBox;
+    picker->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    picker->setProperty(K_OUTPOINT, toQString(coin.outpoint));
+    auto names = namesOf(coin);
+    for (std::size_t i = 0; i < coin.leaves.size(); ++i) {
+        const auto row = static_cast<int>(i);
+        picker->addItem(leafText(coin.leaves[i], names.value(row), keys));
+        picker->setItemEnabled(row, canPick(coin.leaves[i]));
+    }
+    picker->setCurrentIndex(coinLeafIndex(coin));
+    connect(picker, &QComboBox::activated, this, &SigningSection::onCoinPathActivated,
+            qontrol::UNIQUE);
+    return picker;
+}
+
+void SigningSection::updateCoinRows() {
+    if (m_coin_rows != nullptr) {
+        m_coin_rows->hide();
+        m_coin_rows->deleteLater();
+        m_coin_rows = nullptr;
+    }
+    m_coin_column->setVisible(!m_leaves.coins.empty());
+    if (m_leaves.coins.empty()) {
+        return;
+    }
+    QHash<QString, uint64_t> amounts;
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
+        amounts.insert(coin.outpoint, coin.amount);
+    }
+    auto keys = keyEntries();
+    auto *rows = (new qontrol::Column)
+                     ->spacing(resolve(Spacing::S))
+                     ->push(new Label(TR("musig-send-coin-paths"), LabelRole::Caption));
+    for (const auto &coin : m_leaves.coins) {
+        auto outpoint = toQString(coin.outpoint);
+        auto *line =
+            (new qontrol::Row)
+                ->spacing(resolve(Spacing::S))
+                ->push(new Label(shortenOutpoint(outpoint), LabelRole::Mono))
+                ->pushSpacer()
+                ->push(catalog::amountLabel(amounts.value(outpoint), amounts.contains(outpoint)));
+        rows->push((new qontrol::Column)
+                       ->spacing(resolve(Spacing::XS))
+                       ->push(line)
+                       ->push(coinPicker(coin, keys)));
+    }
+    m_coin_rows = rows;
+    m_coin_column->push(m_coin_rows);
+    m_coin_rows->show();
 }
 
 void SigningSection::updateSignState() {
@@ -406,11 +546,12 @@ void SigningSection::updateSignState() {
         reason = toQString(m_leaves.error);
     } else if (leaf == nullptr) {
         reason = TR("musig-send-no-path");
-    } else if (!canPick(*leaf)) {
+    } else if (anyLeaf([this](const MusigSpendLeaf &path) { return !canPick(path); })) {
         reason = TR("musig-send-path-locked");
     }
     m_sign_btn->setEnabled(reason.isEmpty());
-    if (reason.isEmpty() && (!leaf->spendable || spendsLockedCoin(*m_tx))) {
+    if (reason.isEmpty() && (anyLeaf([](const MusigSpendLeaf &path) { return !path.spendable; }) ||
+                             spendsLockedCoin(*m_tx))) {
         reason = TR("musig-send-sign-early");
     }
     m_reason_label->setText(reason);
@@ -420,8 +561,7 @@ void SigningSection::updateSignState() {
 void SigningSection::openSignModal() {
     m_sent = false;
     // Returns once the modal has closed; onSent() sets m_sent meanwhile.
-    auto *modal =
-        new SignModal(m_controller, m_services.blockchain, m_leaf_names.value(m_leaf_index));
+    auto *modal = new SignModal(m_controller, m_services.blockchain, pathTitle());
     connect(modal, &SignModal::sent, this, &SigningSection::onSent, qontrol::UNIQUE);
     AppController::execModal(modal);
     if (!m_sent) {
@@ -431,6 +571,7 @@ void SigningSection::openSignModal() {
     // The next payment starts on the default path.
     m_picked_index = -1;
     m_leaf_index = -1;
+    m_coin_picks.clear();
     onCoinsSelected({});
     // Before the modal: Send must not show the payment again behind it.
     emit sent();
@@ -452,6 +593,7 @@ void SigningSection::closeSession() {
     m_session = false;
     m_loading = false;
     m_leaf_combo->setEnabled(true);
+    m_coin_column->setEnabled(true);
     emit lockedChanged(false);
     updateSignState();
     // The blocks found while the session ran.
@@ -515,6 +657,7 @@ void SigningSection::onSpendLeafPicked(int index) {
 
 void SigningSection::selectLeaf(int index) {
     m_leaf_index = index;
+    updateCoinRows();
     updateSignState();
     bool estimates = estimatesFee();
     if (estimates != m_estimates) {
@@ -548,7 +691,7 @@ void SigningSection::onSignClicked() {
         return;
     }
     // Starts the session: onPrepared() opens the Sign modal.
-    m_controller->adoptTransaction(m_tx.value(), *leaf, *psbt);
+    m_controller->adoptTransaction(m_tx.value(), *leaf, coinPaths(), *psbt);
 }
 
 void SigningSection::onTransactionReady() {
@@ -560,6 +703,7 @@ void SigningSection::onPrepared([[maybe_unused]] const QString &psbt_v2_hex,
     m_loading = false;
     m_session = true;
     m_leaf_combo->setEnabled(false);
+    m_coin_column->setEnabled(false);
     updateSignState();
     emit lockedChanged(true);
     openSignModal();
@@ -574,6 +718,7 @@ void SigningSection::onSessionLoading() {
     m_loading = true;
     m_session = true;
     m_leaf_combo->setEnabled(false);
+    m_coin_column->setEnabled(false);
     emit lockedChanged(true);
     updateSignState();
 }
@@ -606,7 +751,7 @@ void SigningSection::onExportClicked() {
     // onTransactionExported() shows it once restricted to the path, its change registered.
     m_exporting = true;
     updateSignState();
-    m_controller->exportTransaction(m_tx.value(), *leaf, *finalized);
+    m_controller->exportTransaction(m_tx.value(), *leaf, coinPaths(), *finalized);
 }
 
 void SigningSection::onTransactionExported(const QByteArray &psbt) {
@@ -640,6 +785,7 @@ void SigningSection::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
     m_leaves.is_ok = true;
     m_leaves.leaves.clear();
     m_leaves.leaves.push_back(entry.record.spend);
+    m_leaves.coins = pathsOfCoins(entry);
     m_leaf_names = m_controller->pathNames(m_leaves.leaves);
     m_leaf_index = 0;
     {
@@ -650,6 +796,8 @@ void SigningSection::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
         m_leaf_combo->setCurrentIndex(0);
     }
     m_leaf_combo->setEnabled(false);
+    m_coin_column->setEnabled(false);
+    updateCoinRows();
     auto *send =
         qobject_cast<account::view::Send *>(m_controller->screen("send").value_or(nullptr));
     if (send != nullptr) {
@@ -666,6 +814,16 @@ void SigningSection::onSavedPsbtRestored(const SavedPsbtEntry &entry) {
 void SigningSection::onLockedPathsSaved([[maybe_unused]] const QString &error) {
     m_refill = true;
     onChainChanged();
+}
+
+void SigningSection::onCoinPathsSaved([[maybe_unused]] const QString &error) {
+    m_refill = true;
+    onChainChanged();
+}
+
+void SigningSection::onCoinPathActivated(int index) {
+    m_coin_picks.insert(sender()->property(K_OUTPOINT).toString(), index);
+    updateSignState();
 }
 
 void SigningSection::onSaveWarningChanged(const QString &message) {

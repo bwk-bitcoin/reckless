@@ -1578,6 +1578,49 @@ void picksLockedPathOnceAllowed(MusigAccountWidget *widget) {
     waitFor([section] { return section->m_leaves_req == 0; }, "the paths are listed again");
 }
 
+// Each coin can take its own path only while Settings allows it.
+void picksPathOfEachCoinOnceAllowed(MusigAccountWidget *widget) {
+    auto *section = widget->findChild<musig::SigningSection *>();
+    auto *toggle = backendExtras(widget)->m_coin_paths;
+    require(!toggle->isChecked() && section->m_leaves.coins.empty() &&
+                section->m_coin_column->isHidden(),
+            "every coin takes the same path by default");
+    toggle->click();
+    waitFor([toggle] { return toggle->isEnabled(); }, "the setting is saved");
+    waitFor([section] { return section->m_leaves_req == 0; }, "the paths are listed");
+    require(toggle->isChecked(), "the setting is on");
+    const QString other = QString(64, QLatin1Char('6')) + QStringLiteral(":0");
+    auto listed = section->m_leaves;
+    for (const auto &outpoint : {CHAIN_COIN, other}) {
+        listed.coins.push_back(
+            {.outpoint = rust::String(outpoint.toStdString()), .leaves = listed.leaves});
+    }
+    const auto last = static_cast<int>(listed.leaves.size()) - 1;
+    section->m_refill = true;
+    section->showLeaves(listed);
+    section->m_leaf_combo->setCurrentIndex(0);
+    auto pickers = section->m_coin_rows->findChildren<catalog::ComboBox *>();
+    require(pickers.size() == 2 && pickers.at(1)->currentIndex() == 0 &&
+                section->coinPaths().empty(),
+            "each coin starts on the path of all");
+    pickers.at(1)->setCurrentIndex(last);
+    emit pickers.at(1)->activated(last);
+    auto paths = section->coinPaths();
+    require(paths.size() == 1 && QString::fromStdString(std::string(paths[0].outpoint)) == other,
+            "the second coin alone takes another path");
+    section->m_leaf_combo->setCurrentIndex(last);
+    require(section->coinPaths().empty(), "all the coins take the path picked for all");
+    section->m_leaf_combo->setCurrentIndex(0);
+    require(section->coinPaths().size() == 1, "the path of a coin is kept");
+    toggle->click();
+    waitFor([toggle] { return toggle->isEnabled(); }, "the setting is saved again");
+    waitFor([section] { return section->m_leaves_req == 0 && section->m_leaves.coins.empty(); },
+            "the coins share their path again");
+    require(section->coinPaths().empty() && section->m_coin_column->isHidden(),
+            "no coin has its own path");
+    section->m_coin_picks.clear();
+}
+
 auto publicAccount() -> IAccount * {
     for (auto *instance : dynamic_cast<HostImpl *>(Host::get())->liveInstances()) {
         if (instance->id() == MULTIKEY) {
@@ -1780,7 +1823,7 @@ void exportThroughWindow(MusigAccountController *account, backend::ITransaction 
     for (int count = 1; count <= window; ++count) {
         auto psbt = transaction->finalize(crafted);
         require(psbt.has_value(), "the spend finalizes on the next change index");
-        account->exportTransaction(crafted, leaf, *psbt);
+        account->exportTransaction(crafted, leaf, {}, *psbt);
         waitFor(
             [&replies, count] { return replies.exported == count || !replies.failure.isEmpty(); },
             "the export answers");
@@ -1797,7 +1840,7 @@ void spendThroughHotLeaf(MusigAccountController *account, backend::IBlockchain *
                          const ChainHotKey &key, const backend::TransactionTemplate &crafted,
                          const QByteArray &psbt, quint32 change_index) {
     SignModalDriver driver(account, key);
-    account->adoptTransaction(crafted, hotLeaf(account, key), psbt);
+    account->adoptTransaction(crafted, hotLeaf(account, key), {}, psbt);
     waitFor([&driver] { return !driver.finalized.isEmpty(); }, "the adopted spend is signed");
     require(driver.finalized.contains(CHAIN_COIN.section(QLatin1Char(':'), 0, 0)),
             "the finalized transaction spends the backend's coin");
@@ -1886,6 +1929,7 @@ void chainSpendSmoke() {
     unlocksOnNewBlock(widget, services.blockchain);
     keepsPickedPath(widget);
     picksLockedPathOnceAllowed(widget);
+    picksPathOfEachCoinOnceAllowed(widget);
     backendTransactions(services.blockchain, key.descriptor);
     ChainReplies replies;
     QObject::connect(services.transaction, &backend::ITransaction::coinsSelected, &replies,

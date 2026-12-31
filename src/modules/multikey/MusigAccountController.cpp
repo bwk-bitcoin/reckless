@@ -47,6 +47,14 @@ auto failedImport(const QString &error) -> SavedPsbtImport {
     return result;
 }
 
+auto pathSlice(const rust::Vec<MusigCoinPath> &paths) -> rust::Slice<const MusigCoinPath> {
+    return {paths.data(), paths.size()};
+}
+
+auto takesEveryKey(const MusigSpendLeaf &leaf) -> bool {
+    return leaf.threshold >= leaf.fingerprints.size();
+}
+
 } // namespace
 
 // The widget owns the controller: deleting it on stopped() frees both.
@@ -103,6 +111,7 @@ void MusigAccountController::onAccountLoaded() {
         m_blockchain_backend = toQString(accountConfig().get_blockchain_backend());
         m_backend_plugin = toQString(accountConfig().get_blockchain_backend_plugin());
         m_allow_locked_paths = accountConfig().get_allow_locked_paths();
+        m_allow_coin_paths = accountConfig().get_allow_coin_paths();
     }
     m_account = std::move(*m_loading_account);
     m_loading_account = nullptr;
@@ -430,20 +439,36 @@ auto MusigAccountController::lockedPathsAllowed() const -> bool {
 }
 
 void MusigAccountController::allowLockedPaths(bool allowed) {
+    saveSetting(&::save_allow_locked_paths, m_allow_locked_paths, allowed,
+                &MusigAccountController::lockedPathsSaved);
+}
+
+auto MusigAccountController::coinPathsAllowed() const -> bool {
+    return m_allow_coin_paths;
+}
+
+void MusigAccountController::allowCoinPaths(bool allowed) {
+    saveSetting(&::save_allow_coin_paths, m_allow_coin_paths, allowed,
+                &MusigAccountController::coinPathsSaved);
+}
+
+void MusigAccountController::saveSetting(bool (*save)(rust::String, bool), bool &setting,
+                                         bool allowed,
+                                         void (MusigAccountController::*answer)(QString)) {
     if (!m_account.has_value() || m_stopping || m_stop_requested || endpointsStopping() ||
         accountDeletionPending()) {
-        emit lockedPathsSaved(TR("account-busy"));
+        emit(this->*answer)(TR("account-busy"));
         return;
     }
     auto saved = std::make_shared<bool>(false);
-    enqueueStorage([account = m_services->account().toStdString(), allowed,
-                    saved] { *saved = ::save_allow_locked_paths(rust::String(account), allowed); },
-                   [this, allowed, saved] {
+    enqueueStorage([save, account = m_services->account().toStdString(), allowed,
+                    saved] { *saved = save(rust::String(account), allowed); },
+                   [this, &setting, allowed, saved, answer] {
                        if (*saved) {
-                           m_allow_locked_paths = allowed;
+                           setting = allowed;
                        }
-                       emit lockedPathsSaved(*saved ? QString()
-                                                    : TR("musig-locked-paths-save-failed"));
+                       emit(this->*answer)(*saved ? QString()
+                                                  : TR("musig-locked-paths-save-failed"));
                    });
 }
 
@@ -592,8 +617,20 @@ auto MusigAccountController::spendSigners() const -> QStringList {
     return m_spend_signers;
 }
 
+auto MusigAccountController::signersDone() const -> QStringList {
+    return m_signers_done;
+}
+
 auto MusigAccountController::signaturesRequired() const -> int {
     return m_signatures_required;
+}
+
+auto MusigAccountController::signaturesComplete() const -> int {
+    return m_signatures_complete;
+}
+
+auto MusigAccountController::everySignerSigns() const -> bool {
+    return m_every_signer_signs;
 }
 
 auto MusigAccountController::externalWallets() const -> const QList<MusigExternalWallet> & {
@@ -641,7 +678,8 @@ auto MusigAccountController::requestSigningPlan() -> uint64_t {
     return reqId;
 }
 
-auto MusigAccountController::requestSpendLeaves(const QStringList &outpoints) -> uint64_t {
+auto MusigAccountController::requestSpendLeaves(const QStringList &outpoints, bool by_coin)
+    -> uint64_t {
     if (!m_account.has_value() || !m_account.value()->is_ok() || m_stopping ||
         endpointsStopping() || accountDeletionPending()) {
         return 0;
@@ -652,8 +690,9 @@ auto MusigAccountController::requestSpendLeaves(const QStringList &outpoints) ->
     }
     auto reqId = ++m_next_leaves_id;
     startWorker(QThread::create(
-        [this, reqId, account = &*m_account.value(), list = std::move(list)]() mutable {
-            emit spendLeavesListed(reqId, account->spend_leaves(std::move(list)));
+        [this, reqId, by_coin, account = &*m_account.value(), list = std::move(list)]() mutable {
+            emit spendLeavesListed(reqId, by_coin ? account->coin_spend_leaves(std::move(list))
+                                                  : account->spend_leaves(std::move(list)));
         }));
     return reqId;
 }
@@ -930,22 +969,26 @@ void MusigAccountController::whenChangeWatched(const backend::TransactionTemplat
 }
 
 void MusigAccountController::adoptTransaction(const backend::TransactionTemplate &tx,
-                                              const MusigSpendLeaf &spend, const QByteArray &psbt) {
+                                              const MusigSpendLeaf &spend,
+                                              const rust::Vec<MusigCoinPath> &coin_paths,
+                                              const QByteArray &psbt) {
     if (!preparable()) {
         emit prepareFailed(TR("send-no-account-loaded"));
         return;
     }
-    whenChangeWatched(tx, psbt, [this, tx, spend, psbt](const QString &error) {
+    whenChangeWatched(tx, psbt, [this, tx, spend, coin_paths, psbt](const QString &error) {
         if (!error.isEmpty()) {
             emit prepareFailed(error);
             return;
         }
-        startAdoption(tx, spend, psbt);
+        startAdoption(tx, spend, coin_paths, psbt);
     });
 }
 
 void MusigAccountController::startAdoption(const backend::TransactionTemplate &tx,
-                                           const MusigSpendLeaf &spend, const QByteArray &psbt) {
+                                           const MusigSpendLeaf &spend,
+                                           const rust::Vec<MusigCoinPath> &coin_paths,
+                                           const QByteArray &psbt) {
     if (!preparable()) {
         emit prepareFailed(TR("send-no-account-loaded"));
         return;
@@ -957,9 +1000,10 @@ void MusigAccountController::startAdoption(const backend::TransactionTemplate &t
     auto snapshot = std::make_shared<MusigAttemptSnapshot>();
     auto *account = &*m_account.value();
     enqueueStorage(
-        [account, result, snapshot, tx = account::services::toTemplate(tx), spend, psbt] {
-            result->emplace(
-                account->adopt_transaction(tx, spend, account::services::toSlice(psbt)));
+        [account, result, snapshot, tx = account::services::toTemplate(tx), spend, coin_paths,
+         psbt] {
+            result->emplace(account->adopt_transaction(tx, spend, pathSlice(coin_paths),
+                                                       account::services::toSlice(psbt)));
             *snapshot = account->active_attempt();
         },
         [this, result, snapshot, generation] {
@@ -984,22 +1028,25 @@ void MusigAccountController::startAdoption(const backend::TransactionTemplate &t
 
 void MusigAccountController::exportTransaction(const backend::TransactionTemplate &tx,
                                                const MusigSpendLeaf &spend,
+                                               const rust::Vec<MusigCoinPath> &coin_paths,
                                                const QByteArray &psbt) {
     if (!preparable()) {
         emit exportFailed(TR("send-no-account-loaded"));
         return;
     }
-    whenChangeWatched(tx, psbt, [this, tx, spend, psbt](const QString &error) {
+    whenChangeWatched(tx, psbt, [this, tx, spend, coin_paths, psbt](const QString &error) {
         if (!error.isEmpty()) {
             emit exportFailed(error);
             return;
         }
-        startExport(tx, spend, psbt);
+        startExport(tx, spend, coin_paths, psbt);
     });
 }
 
 void MusigAccountController::startExport(const backend::TransactionTemplate &tx,
-                                         const MusigSpendLeaf &spend, const QByteArray &psbt) {
+                                         const MusigSpendLeaf &spend,
+                                         const rust::Vec<MusigCoinPath> &coin_paths,
+                                         const QByteArray &psbt) {
     if (!preparable()) {
         emit exportFailed(TR("send-no-account-loaded"));
         return;
@@ -1007,9 +1054,9 @@ void MusigAccountController::startExport(const backend::TransactionTemplate &tx,
     auto result = std::make_shared<std::optional<rust::Box<PsbtResult>>>();
     auto *account = &*m_account.value();
     enqueueStorage(
-        [account, result, tx = account::services::toTemplate(tx), spend, psbt] {
-            result->emplace(
-                account->export_transaction(tx, spend, account::services::toSlice(psbt)));
+        [account, result, tx = account::services::toTemplate(tx), spend, coin_paths, psbt] {
+            result->emplace(account->export_transaction(tx, spend, pathSlice(coin_paths),
+                                                        account::services::toSlice(psbt)));
         },
         [this, result] {
             auto &psbt = result->value();
@@ -1162,7 +1209,10 @@ void MusigAccountController::clearSigning() {
     ++m_signing_generation;
     m_restart_pending = false;
     m_spend_signers.clear();
+    m_signers_done.clear();
     m_signatures_required = 0;
+    m_signatures_complete = 0;
+    m_every_signer_signs = false;
     m_external_wallets.clear();
     m_psbt_v2_hex.clear();
     m_request_psbt_v2_hex.clear();
@@ -1628,7 +1678,15 @@ void MusigAccountController::applyAttempt(const MusigAttemptSnapshot &snapshot) 
     for (const auto &fingerprint : snapshot.signers) {
         m_spend_signers.append(toQString(fingerprint));
     }
+    m_signers_done.clear();
+    for (const auto &fingerprint : snapshot.signers_done) {
+        m_signers_done.append(toQString(fingerprint));
+    }
     m_signatures_required = static_cast<int>(snapshot.signatures_required);
+    m_signatures_complete = static_cast<int>(snapshot.signatures_complete);
+    m_every_signer_signs =
+        takesEveryKey(snapshot.spend) &&
+        std::ranges::all_of(snapshot.coin_paths, takesEveryKey, &MusigCoinPath::spend);
     setSaveWarning(toQString(snapshot.save_error));
 }
 

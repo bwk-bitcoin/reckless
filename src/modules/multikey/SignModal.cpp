@@ -405,6 +405,20 @@ auto SignModal::shownSigners(int wallet, const MusigRoundStatus &status, bool pa
     return signers;
 }
 
+auto SignModal::signedKeys(int wallet) const -> QSet<QString> {
+    QSet<QString> keys;
+    if (wallet == 0) {
+        for (const auto &fingerprint : m_controller->signersDone()) {
+            keys.insert(fingerprint.toLower());
+        }
+        return keys;
+    }
+    for (const auto &fingerprint : m_controller->externalWallets()[wallet - 1].signers_done) {
+        keys.insert(toQString(fingerprint).toLower());
+    }
+    return keys;
+}
+
 auto SignModal::signerRows(int wallet, const MusigRoundStatus &status, bool partial,
                            Progress &progress) -> QList<catalog::SelectRow *> {
     const auto &plan = planOf(wallet);
@@ -427,21 +441,14 @@ auto SignModal::signerRows(int wallet, const MusigRoundStatus &status, bool part
     // The keys asked to sign now, for any wallet, each on its device (or in its window).
     auto busy = m_controller->signingKeys();
     auto signers = shownSigners(wallet, status, partial);
-    QSet<QString> signedKeys;
-    if (wallet > 0) {
-        const auto &external = m_controller->externalWallets()[wallet - 1];
-        for (const auto &fingerprint : external.signers_done) {
-            signedKeys.insert(toQString(fingerprint).toLower());
-        }
-    }
+    auto done = signedKeys(wallet);
     QList<catalog::SelectRow *> ready;
     QList<catalog::SelectRow *> unusable;
     int left = 0;
     for (const auto &fingerprint : signers) {
         auto candidate = candidates.value(fingerprint.toLower());
         // Whether it gave its part of the step shown.
-        bool in = partial ? candidate.signatures_done || signedKeys.contains(fingerprint.toLower())
-                          : candidate.nonces_done;
+        bool in = partial ? done.contains(fingerprint.toLower()) : candidate.nonces_done;
         auto entry = entries.value(fingerprint.toLower());
         // On the nonce step a key whose session is already cached has nothing to do: it
         // counts as done.
@@ -510,10 +517,9 @@ auto SignModal::signerRows(int wallet, const MusigRoundStatus &status, bool part
                 qontrol::UNIQUE);
         (usable ? ready : unusable).append(row);
     }
-    if (wallet == 0 && status.round == MusigRound::NotMusig) {
+    if (wallet == 0 && partial) {
         // Of a threshold's signers, only the signatures still missing count.
-        auto signedCount = static_cast<int>(signers.size()) - left;
-        left = std::max(0, m_controller->signaturesRequired() - signedCount);
+        left = std::max(0, m_controller->signaturesRequired() - m_controller->signaturesComplete());
     }
     progress.left += left;
     return ready + unusable;
@@ -525,7 +531,7 @@ void SignModal::renderFinalized() {
     const auto &external = m_controller->externalWallets();
     bool single = signers.size() == 1 || !external.isEmpty();
     // The finalized transaction does not tell which signers of a threshold signed.
-    bool allSigned = m_controller->signaturesRequired() >= signers.size();
+    bool allSigned = m_controller->everySignerSigns();
     m_steps->setVisible(!single && allSigned);
     m_steps->setCurrent(1);
     m_lead->setText(TR("psbt-finalized"));
@@ -738,7 +744,10 @@ void SignModal::onCosignerClicked() {
     bool cacheReady = false;
     for (const auto &candidate : planOf(wallet).candidates) {
         if (toQString(candidate.fingerprint).compare(fingerprint, Qt::CaseInsensitive) == 0) {
-            usable = candidate.can_sign && !candidate.musig_done;
+            // The MuSig2 part of a key is not all it signs when the coins take several paths.
+            bool in = m_partial ? signedKeys(wallet).contains(fingerprint.toLower())
+                                : candidate.musig_done;
+            usable = candidate.can_sign && !in;
             cacheSupported = candidate.cache_supported;
             cacheReady = candidate.cache_ready;
             break;

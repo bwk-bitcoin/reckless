@@ -13,7 +13,7 @@ use crate::{
     account_recovery::Salvaged,
     account_storage::{AccountStorage, Factory},
     ffi::{
-        MusigSpendLeaf, Output, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry,
+        MusigCoinPath, MusigSpendLeaf, Output, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry,
         SavedPsbtInput, SavedPsbtMutation, SavedPsbtRecord, TransactionTemplate,
     },
     keys::musig_sessions::{attempt_id, start_over},
@@ -267,6 +267,7 @@ impl SavedPsbtStore {
         &mut self,
         template: TransactionTemplate,
         spend: MusigSpendLeaf,
+        coin_paths: Vec<MusigCoinPath>,
         psbt_v2_hex: String,
     ) -> Result<SavedPsbtMutation, String> {
         let mut random = [0; 16];
@@ -276,7 +277,7 @@ impl SavedPsbtStore {
         if self.records.iter().any(|record| record.id == id) {
             return Err("duplicate generated saved PSBT id".into());
         }
-        let record = unsigned_record(id.clone(), template, spend, psbt_v2_hex)?;
+        let record = unsigned_record(id.clone(), template, spend, coin_paths, psbt_v2_hex)?;
         validate_record(&record)?;
         self.records.push(record);
         Ok(self.saved(id))
@@ -289,13 +290,14 @@ impl SavedPsbtStore {
         id: &str,
         template: TransactionTemplate,
         spend: MusigSpendLeaf,
+        coin_paths: Vec<MusigCoinPath>,
         psbt_v2_hex: String,
     ) -> Result<SavedPsbtMutation, String> {
         let previous = self.get(id)?;
         let next = SavedPsbtRecord {
             label: previous.label.clone(),
             created_at: previous.created_at,
-            ..unsigned_record(id.to_string(), template, spend, psbt_v2_hex)?
+            ..unsigned_record(id.to_string(), template, spend, coin_paths, psbt_v2_hex)?
         };
         validate_record(&next)?;
         *self.get_mut(id)? = next;
@@ -490,6 +492,7 @@ fn unsigned_record(
     id: String,
     template: TransactionTemplate,
     spend: MusigSpendLeaf,
+    coin_paths: Vec<MusigCoinPath>,
     psbt_v2_hex: String,
 ) -> Result<SavedPsbtRecord, String> {
     let now = timestamp()?;
@@ -497,6 +500,7 @@ fn unsigned_record(
         id,
         tx_template: template,
         spend,
+        coin_paths,
         original_psbt_v2_hex: psbt_v2_hex.clone(),
         current_psbt_v2_hex: psbt_v2_hex.clone(),
         baseline_psbt_v2_hex: psbt_v2_hex,
@@ -893,7 +897,7 @@ mod tests {
         assert!(store.take_changed().is_empty(), "nothing saved yet");
 
         let id = store
-            .create(template.clone(), spend.clone(), v2(&psbt))
+            .create(template.clone(), spend.clone(), Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         assert_eq!(store.take_changed(), BTreeSet::from([first]), "created");
@@ -909,7 +913,7 @@ mod tests {
         assert_eq!(store.take_changed(), BTreeSet::from([first]), "labelled");
 
         store
-            .replace(&id, template, spend, v2(&other))
+            .replace(&id, template, spend, Vec::new(), v2(&other))
             .expect("another transaction");
         assert_eq!(
             store.take_changed(),
@@ -935,7 +939,7 @@ mod tests {
         set_musig_input_participants(&mut psbt.inputs[0], key, &[key]);
         let mut store = SavedPsbtStore::load(tmp.path().join("saved_psbts.json"));
         let id = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         store
@@ -1008,7 +1012,7 @@ mod tests {
             let (template, spend, psbt) = fixture();
             let mut store = SavedPsbtStore::load(path.clone());
             let id = store
-                .create(template, spend, v2(&psbt))
+                .create(template, spend, Vec::new(), v2(&psbt))
                 .expect("saved record")
                 .record_id;
             let progress = signing_progress(&psbt, 1);
@@ -1071,7 +1075,7 @@ mod tests {
             let (template, spend, psbt) = fixture();
             let mut store = SavedPsbtStore::load(path.clone());
             let id = store
-                .create(template, spend, v2(&psbt))
+                .create(template, spend, Vec::new(), v2(&psbt))
                 .expect("saved record")
                 .record_id;
             let progress = signing_progress(&psbt, 1);
@@ -1138,7 +1142,7 @@ mod tests {
             let (template, spend, psbt) = fixture();
             let mut store = SavedPsbtStore::load(path.clone());
             let id = store
-                .create(template, spend, v2(&psbt))
+                .create(template, spend, Vec::new(), v2(&psbt))
                 .expect("saved record")
                 .record_id;
             let progress = signing_progress(&psbt, 1);
@@ -1191,7 +1195,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(tmp.path().join("saved_psbts.json"));
         let id = store
-            .create(template, spend, next_attempt(&psbt, 1))
+            .create(template, spend, Vec::new(), next_attempt(&psbt, 1))
             .expect("marked initial attempt")
             .record_id;
         store
@@ -1254,7 +1258,7 @@ mod tests {
         let baseline = v2(&psbt);
         let mut store = SavedPsbtStore::load(path.clone());
         let id = store
-            .create(template, spend, baseline.clone())
+            .create(template, spend, Vec::new(), baseline.clone())
             .expect("saved record")
             .record_id;
         let first = signing_progress(&psbt, 1);
@@ -1347,7 +1351,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let id = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         let progress = signing_progress(&psbt, 1);
@@ -1406,7 +1410,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let id = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         let progress = signing_progress(&psbt, 1);
@@ -1476,7 +1480,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let id = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         let progress = signing_progress(&psbt, 1);
@@ -1530,7 +1534,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let id = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
         let text = state_crypt::read_state(&path)
@@ -1573,7 +1577,7 @@ mod tests {
         let original = v2(&psbt);
         let mut store = SavedPsbtStore::load(path.clone());
         let saved = store
-            .create(template, spend, original.clone())
+            .create(template, spend, Vec::new(), original.clone())
             .expect("create saved PSBT");
         assert!(
             saved.save_error.is_empty(),
@@ -1656,10 +1660,10 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let first = store
-            .create(template.clone(), spend.clone(), v2(&psbt))
+            .create(template.clone(), spend.clone(), Vec::new(), v2(&psbt))
             .expect("first record");
         let second = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("overlapping record");
         assert_ne!(first.record_id, second.record_id, "txid is not a record id");
         store
@@ -1702,7 +1706,7 @@ mod tests {
         let original = v2(&psbt);
         let mut store = SavedPsbtStore::load(tmp.path().join("saved_psbts.json"));
         let saved = store
-            .create(template, spend, original.clone())
+            .create(template, spend, Vec::new(), original.clone())
             .expect("saved record");
         psbt.unsigned_tx.output[0].value = Amount::from_sat(39_000);
         assert!(
@@ -1733,7 +1737,7 @@ mod tests {
         let (template, spend, mut psbt) = fixture();
         let mut store = SavedPsbtStore::load(path.clone());
         let saved = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record");
         fs::create_dir(path.with_extension("tmp")).expect("block atomic write");
         psbt.inputs[0].unknown.insert(
@@ -1797,7 +1801,7 @@ mod tests {
             "parse failure must be visible"
         );
         let saved = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("new in-memory progress");
         assert!(
             !saved.save_error.is_empty(),
@@ -1834,7 +1838,7 @@ mod tests {
         let original = v2(&psbt);
         let mut store = SavedPsbtStore::load(path.clone());
         let saved = store
-            .create(template, spend, original.clone())
+            .create(template, spend, Vec::new(), original.clone())
             .expect("saved record");
         psbt.inputs[0].final_script_witness = Some(Witness::from_slice(&[vec![1, 2, 3]]));
         let finalized = v2(&psbt);
@@ -1904,7 +1908,7 @@ mod tests {
         let (template, spend, psbt) = fixture();
         let mut store = SavedPsbtStore::load(tmp.path().join("saved_psbts.json"));
         let saved = store
-            .create(template, spend, v2(&psbt))
+            .create(template, spend, Vec::new(), v2(&psbt))
             .expect("saved record");
         let mut entry = frozen_entry(store.get(&saved.record_id).expect("saved record"))
             .expect("restored entry");
