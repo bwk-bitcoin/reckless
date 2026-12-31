@@ -16,8 +16,8 @@ use bwk::{
 use crate::{
     coordination::variant_signers,
     ffi::{
-        MusigCosignerStatus, MusigExternalWallet, MusigPreimage, MusigRound, MusigRoundStatus,
-        RustExternalInput, RustWalletRegistration, TransactionTemplate,
+        MusigCosignerStatus, MusigExternalPath, MusigExternalWallet, MusigPreimage, MusigRound,
+        MusigRoundStatus, RustExternalInput, RustWalletRegistration, TransactionTemplate,
     },
     keys::{
         bridge::merge_signed_psbt, musig_sessions::descriptor, psbt::ordinary_signature_complete,
@@ -65,11 +65,27 @@ pub(crate) fn external_wallets(
                 known: false,
             });
         }
-        for signer in variant_signers(&input.variant)? {
-            let signer = signer.to_string();
-            if !wallet.signers.contains(&signer) {
-                wallet.signers.push(signer);
+        let signers: Vec<_> = variant_signers(&input.variant)?
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        for signer in &signers {
+            if !wallet.signers.contains(signer) {
+                wallet.signers.push(signer.clone());
             }
+        }
+        let path_id = &input.variant.path_id;
+        match wallet
+            .paths
+            .iter_mut()
+            .find(|path| path.path_id == *path_id)
+        {
+            Some(path) => path.outpoints.push(input.outpoint.clone()),
+            None => wallet.paths.push(MusigExternalPath {
+                path_id: path_id.clone(),
+                outpoints: vec![input.outpoint.clone()],
+                signers,
+            }),
         }
     }
     // No input is named by a template that leaves the choice to the account.
@@ -101,6 +117,7 @@ fn unknown_wallet() -> MusigExternalWallet {
         account: String::new(),
         descriptor: String::new(),
         outpoints: Vec::new(),
+        paths: Vec::new(),
         signers: Vec::new(),
         signers_done: Vec::new(),
         psbt_v2_hex: String::new(),
@@ -309,8 +326,8 @@ pub(crate) fn update(
     let mut requests = requests(psbt_v2_hex, wallets)?.into_iter();
     let own = requests.next().unwrap_or_default();
     for (wallet, request) in wallets.iter_mut().zip(requests) {
-        wallet.round = external_round(wallet, &request);
-        wallet.signers_done = signed_by(&wallet.signers, &request, &wallet.round)?;
+        wallet.round = wallet_round(&wallet.descriptor, &request);
+        wallet.signers_done = signed_external(wallet, &request)?;
         if !wallet.preimages.is_empty() {
             read_preimages(wallet, &request)?;
         }
@@ -334,12 +351,43 @@ fn read_preimages(wallet: &mut MusigExternalWallet, psbt_v2_hex: &str) -> Result
     Ok(())
 }
 
-fn external_round(wallet: &MusigExternalWallet, psbt_v2_hex: &str) -> MusigRoundStatus {
-    if wallet.descriptor.is_empty() {
+/// The signers of `wallet` who signed `request`, its own, on each of their paths.
+fn signed_external(wallet: &MusigExternalWallet, request: &str) -> Result<Vec<String>, String> {
+    if wallet.paths.len() < 2 {
+        return signed_by(&wallet.signers, request, &wallet.round);
+    }
+    let mut done = wallet.signers.clone();
+    for path in &wallet.paths {
+        let request = path_request(request, |outpoint| path.outpoints.contains(outpoint))?;
+        let signed = signed_by(
+            &path.signers,
+            &request,
+            &wallet_round(&wallet.descriptor, &request),
+        )?;
+        done.retain(|signer| !path.signers.contains(signer) || signed.contains(signer));
+    }
+    Ok(done)
+}
+
+/// `psbt_v2_hex` with only the inputs `spent` picks naming their keys: the coins one spend
+/// path spends, to tell who signed them. Never what a key is asked to sign: a MuSig2 session
+/// covers every coin of its wallet.
+pub(crate) fn path_request(
+    psbt_v2_hex: &str,
+    spent: impl Fn(&String) -> bool,
+) -> Result<String, String> {
+    let bytes = hex::decode(psbt_v2_hex).map_err(|e| format!("Invalid PSBT hex: {e}"))?;
+    let psbt = crate::keys::psbt::parse_v2(&bytes).map_err(|e| format!("Invalid PSBT: {e}"))?;
+    request(&psbt, |outpoint| spent(&outpoint.to_string()))
+}
+
+/// Where the round of the wallet of descriptor `text` is, none for an empty one.
+pub(crate) fn wallet_round(text: &str, psbt_v2_hex: &str) -> MusigRoundStatus {
+    if text.is_empty() {
         return round_status(Ok(None));
     }
     round_status(decode_psbt(psbt_v2_hex).and_then(|psbt| {
-        musig_status(&psbt, &descriptor(&wallet.descriptor)?)
+        musig_status(&psbt, &descriptor(text)?)
             .map(Some)
             .map_err(|e| format!("Failed to read the signing round: {e}"))
     }))
@@ -406,6 +454,12 @@ pub(crate) fn signed_by(
         }
     });
     Ok(signed.cloned().collect())
+}
+
+/// Whether a wallet of `wallets` spends coins on several paths: its MuSig2 round does not tell
+/// of the signatures the others need.
+pub(crate) fn on_several_paths(wallets: &[MusigExternalWallet]) -> bool {
+    wallets.iter().any(|wallet| wallet.paths.len() > 1)
 }
 
 /// The descriptors of `wallets` signed with MuSig2.

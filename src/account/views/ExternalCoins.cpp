@@ -11,6 +11,7 @@
 #include "catalog/feedback/Notice.h"
 #include "catalog/format.h"
 #include "catalog/inputs/Checkbox.h"
+#include "catalog/inputs/ComboBox.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/account.h"
@@ -22,7 +23,10 @@
 #include "views/utils.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QPushButton>
+#include <QShowEvent>
+#include <QSizePolicy>
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
@@ -47,6 +51,16 @@ auto pathNote(const plugin::SpendVariant &path) -> QString {
         return TR("external-coin-locked");
     }
     return path.requiredPreimages.isEmpty() ? QString() : TR("external-coin-preimage");
+}
+
+// An unknown chain blocks nothing: the network has the last word.
+auto usable(const plugin::SpendVariant &path, bool allow_locked) -> bool {
+    return (allow_locked || !isLocked(path)) &&
+           path.availability != plugin::SpendAvailability::Spent;
+}
+
+auto samePath(const plugin::SpendVariant &a, const plugin::SpendVariant &b) -> bool {
+    return a.pathId == b.pathId && a.availability == b.availability;
 }
 
 } // namespace
@@ -179,7 +193,7 @@ auto ExternalCoinPicker::coinRows() -> QList<QWidget *> {
             // The path closest to a spend tells what the coin waits for.
             const plugin::SpendVariant *best = nullptr;
             for (const auto &path : coin.variants) {
-                if (usable(path) && (best == nullptr || pathNote(path).isEmpty())) {
+                if (usable(path, m_allow_locked) && (best == nullptr || pathNote(path).isEmpty())) {
                     best = &path;
                 }
             }
@@ -209,8 +223,8 @@ auto ExternalCoinPicker::pathRows() -> QList<QWidget *> {
         auto *row = new catalog::SelectRow;
         row->setTitle(path.display);
         row->setProperty(K_INDEX, i);
-        row->setClickable(usable(path));
-        row->setEnabled(usable(path));
+        row->setClickable(usable(path, m_allow_locked));
+        row->setEnabled(usable(path, m_allow_locked));
         row->setNote(pathNote(path));
         connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onPathClicked,
                 qontrol::UNIQUE);
@@ -260,22 +274,18 @@ auto ExternalCoinPicker::source() -> Source * {
     return nullptr;
 }
 
-// An unknown chain blocks nothing: the network has the last word.
-auto ExternalCoinPicker::usable(const plugin::SpendVariant &path) const -> bool {
-    return (m_allow_locked || !isLocked(path)) &&
-           path.availability != plugin::SpendAvailability::Spent;
-}
-
 void ExternalCoinPicker::pick(const plugin::Coin &coin, const plugin::SpendVariant &path) {
     for (const auto &source : m_sources) {
         if (source.account == nullptr || source.account != m_account) {
             continue;
         }
-        emit picked(m_account, {.outpoint = coin.outpoint,
-                                .amount = coin.value,
-                                .account = source.name,
-                                .variant = path,
-                                .registrations = source.registrations});
+        emit picked(m_account,
+                    {.outpoint = coin.outpoint,
+                     .amount = coin.value,
+                     .account = source.name,
+                     .variant = path,
+                     .registrations = source.registrations},
+                    coin.variants);
         accept();
         return;
     }
@@ -407,10 +417,7 @@ void ExternalCoins::updateRows() {
                      ->spacing(resolve(Spacing::XS))
                      ->push(new Label(TR("external-coins"), LabelRole::Eyebrow));
     for (const auto &entry : m_entries) {
-        auto *line = row(entry);
-        connect(line->findChild<catalog::Checkbox *>(), &QCheckBox::toggled, this,
-                &ExternalCoins::onRowToggled, qontrol::UNIQUE);
-        rows->push(line);
+        rows->push(row(entry));
     }
     m_rows = rows;
     m_column->push(m_rows);
@@ -421,15 +428,75 @@ auto ExternalCoins::row(const Entry &entry) -> QWidget * {
     auto *box = new catalog::Checkbox;
     box->setChecked(true);
     box->setProperty(K_OUTPOINT, entry.input.outpoint);
+    connect(box, &QCheckBox::toggled, this, &ExternalCoins::onRowToggled, qontrol::UNIQUE);
     auto *name = new Label(entry.input.account, LabelRole::Body);
     name->setTextFormat(Qt::PlainText);
-    return (new qontrol::Row)
-        ->spacing(resolve(Spacing::S))
-        ->push(box)
-        ->push(name)
-        ->push(new Label(shortenOutpoint(entry.input.outpoint), LabelRole::Mono))
-        ->pushSpacer()
-        ->push(catalog::amountLabel(entry.input.amount));
+    auto *line = (new qontrol::Row)
+                     ->spacing(resolve(Spacing::S))
+                     ->push(box)
+                     ->push(name)
+                     ->push(new Label(shortenOutpoint(entry.input.outpoint), LabelRole::Mono))
+                     ->pushSpacer()
+                     ->push(catalog::amountLabel(entry.input.amount));
+    if (entry.paths.size() < 2) {
+        return line;
+    }
+    return (new qontrol::Column)
+        ->spacing(resolve(Spacing::XS))
+        ->push(line)
+        ->push(pathPicker(entry));
+}
+
+auto ExternalCoins::pathPicker(const Entry &entry) -> catalog::ComboBox * {
+    auto *picker = new catalog::ComboBox;
+    picker->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    picker->setProperty(K_OUTPOINT, entry.input.outpoint);
+    int current = -1;
+    for (int i = 0; i < entry.paths.size(); ++i) {
+        const auto &path = entry.paths[i];
+        auto note = pathNote(path);
+        picker->addItem(note.isEmpty() ? path.display
+                                       : path.display + QStringLiteral(" · ") + note);
+        picker->setItemEnabled(i, usable(path, allowsLocked()));
+        if (path.pathId == entry.input.variant.pathId) {
+            current = i;
+        }
+    }
+    picker->setCurrentIndex(current);
+    connect(picker, &QComboBox::activated, this, &ExternalCoins::onPathActivated, qontrol::UNIQUE);
+    return picker;
+}
+
+auto ExternalCoins::allowsLocked() const -> bool {
+    return m_signing != nullptr && m_signing->allowsLockedPaths();
+}
+
+auto ExternalCoins::refreshPaths(const QList<plugin::Coin> &coins) -> bool {
+    bool changed = false;
+    for (auto &entry : m_entries) {
+        if (entry.account == nullptr || entry.account != sender()) {
+            continue;
+        }
+        for (const auto &coin : coins) {
+            if (coin.outpoint != entry.input.outpoint ||
+                std::ranges::equal(entry.paths, coin.variants, samePath)) {
+                continue;
+            }
+            changed = true;
+            entry.paths = coin.variants;
+            for (const auto &path : entry.paths) {
+                if (path.pathId == entry.input.variant.pathId) {
+                    entry.input.variant = path;
+                }
+            }
+        }
+    }
+    return changed;
+}
+
+void ExternalCoins::showEvent(QShowEvent *event) {
+    updateRows();
+    QWidget::showEvent(event);
 }
 
 // ===== Slots =====
@@ -443,17 +510,17 @@ void ExternalCoins::onAddClicked() {
     for (const auto &entry : m_entries) {
         taken.insert(entry.input.outpoint);
     }
-    auto *picker = new ExternalCoinPicker(m_services, m_caller, taken,
-                                          m_signing != nullptr && m_signing->allowsLockedPaths());
+    auto *picker = new ExternalCoinPicker(m_services, m_caller, taken, allowsLocked());
     connect(picker, &ExternalCoinPicker::picked, this, &ExternalCoins::onPicked, qontrol::UNIQUE);
     qontrol::Controller::execModal(picker);
 }
 
-void ExternalCoins::onPicked(IAccount *account, const backend::ExternalInput &input) {
+void ExternalCoins::onPicked(IAccount *account, const backend::ExternalInput &input,
+                             const QList<plugin::SpendVariant> &paths) {
     if (m_locked) {
         return;
     }
-    m_entries.append({.account = account, .input = input});
+    m_entries.append({.account = account, .input = input, .paths = paths});
     connect(
         account,
         qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(&IAccount::coins),
@@ -473,6 +540,25 @@ void ExternalCoins::onRowToggled(bool checked) {
     emit changed();
 }
 
+void ExternalCoins::onPathActivated(int index) {
+    if (m_locked) {
+        return;
+    }
+    auto outpoint = sender()->property(K_OUTPOINT).toString();
+    for (auto &entry : m_entries) {
+        if (entry.input.outpoint != outpoint) {
+            continue;
+        }
+        if (index < 0 || index >= entry.paths.size() ||
+            entry.paths[index].pathId == entry.input.variant.pathId) {
+            return;
+        }
+        entry.input.variant = entry.paths[index];
+        emit changed();
+        return;
+    }
+}
+
 void ExternalCoins::onCoins([[maybe_unused]] ReqId req_id, const QList<plugin::Coin> &coins) {
     if (m_locked) {
         return;
@@ -490,7 +576,12 @@ void ExternalCoins::onCoins([[maybe_unused]] ReqId req_id, const QList<plugin::C
         }
         return !unspent;
     });
+    bool moved = refreshPaths(coins);
     if (gone == 0) {
+        if (moved) {
+            updateRows();
+            emit changed();
+        }
         return;
     }
     m_notice->setText(TR("external-coin-gone").arg(account));

@@ -12,6 +12,7 @@
 // changes nothing, Recreate opens it. State from a newer version is told, with no offer.
 // Also the labels shown on the coins of a blockchain backend plugin.
 
+#include <QAbstractItemModel>
 #include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
@@ -1228,6 +1229,26 @@ void externalCoinPicked(IModule *owner) {
                 inputs.first().variant.pathId == QStringLiteral("path-0") &&
                 inputs.first().registrations.size() == 1,
             "the coin picked is spent through its path, with its account's registrations");
+    auto *paths = external.m_rows->findChild<catalog::ComboBox *>();
+    require(paths != nullptr && paths->count() == 2 && paths->currentIndex() == 0 &&
+                !paths->model()->flags(paths->model()->index(1, 0)).testFlag(Qt::ItemIsEnabled),
+            "the coin's paths are listed, the locked one greyed out");
+    account.held[0].variants[1].availability = SpendAvailability::Available;
+    account.push();
+    paths = external.m_rows->findChild<catalog::ComboBox *>();
+    require(paths->currentIndex() == 0 &&
+                paths->model()->flags(paths->model()->index(1, 0)).testFlag(Qt::ItemIsEnabled),
+            "a path unlocked since can be picked, the coin keeping its own");
+    paths->setCurrentIndex(1);
+    emit paths->activated(1);
+    require(external.inputs().size() == 1 &&
+                external.inputs().first().variant.pathId == QStringLiteral("path-1"),
+            "the coin takes the other path");
+    account.held[0].variants[1].availability = SpendAvailability::Immature;
+    account.push();
+    require(external.inputs().first().variant.pathId == QStringLiteral("path-1") &&
+                external.inputs().first().variant.availability == SpendAvailability::Immature,
+            "locked again, the path chosen is kept and known to be locked");
     {
         account::view::ExternalCoinPicker picker(fakes.services(), owner, {twoPaths});
         QObject::connect(&picker, &account::view::ExternalCoinPicker::picked, &external,
@@ -1236,7 +1257,9 @@ void externalCoinPicked(IModule *owner) {
         require(pickerRows(picker).size() == 3, "a coin already spent here is not offered again");
         emit pickerRows(picker).first()->clicked();
     }
-    require(external.inputs().size() == 2, "a coin with one path is picked at once");
+    require(external.inputs().size() == 2 &&
+                external.m_rows->findChildren<catalog::ComboBox *>().size() == 1,
+            "a coin with one path is picked at once, with no path to choose");
 
     account.held[0].spent = true;
     external.setLocked(true);

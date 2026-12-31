@@ -1016,6 +1016,16 @@ mod ffi {
         pub known: bool,
     }
 
+    /// The coins of a `MusigExternalWallet` one of its spend paths spends.
+    #[derive(Debug, Clone)]
+    pub struct MusigExternalPath {
+        /// Its `RustSpendVariant::path_id`.
+        pub path_id: String,
+        pub outpoints: Vec<String>,
+        /// Master fingerprints of its keys, all of which have to sign.
+        pub signers: Vec<String>,
+    }
+
     /// Coins of a wallet not the account's own that a signing attempt spends, signed apart
     /// from the others.
     #[derive(Debug, Clone)]
@@ -1025,9 +1035,10 @@ mod ffi {
         /// Empty for silent payment coins.
         pub descriptor: String,
         pub outpoints: Vec<String>,
-        /// Master fingerprints of its keys, all of which have to sign.
+        pub paths: Vec<MusigExternalPath>,
+        /// The keys of `paths`, each once.
         pub signers: Vec<String>,
-        /// Those of `signers` whose signature is in.
+        /// Those of `signers` whose signature is in, on every path of theirs.
         pub signers_done: Vec<String>,
         /// The transaction as its signers are asked to sign it.
         pub psbt_v2_hex: String,

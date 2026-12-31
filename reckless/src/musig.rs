@@ -2037,7 +2037,9 @@ impl MusigAccount {
         let at = |round: MusigRound| rounds.iter().any(|status| status.round == round);
         let readiness = if at(MusigRound::Nonces) || at(MusigRound::PartialSigs) {
             Ok(false)
-        } else if at(MusigRound::NotMusig) {
+        } else if at(MusigRound::NotMusig)
+            || signing_wallets::on_several_paths(&active.external_wallets)
+        {
             self.ordinary_transaction_ready(&active.psbt_v2_hex, &active.external_wallets)
         } else {
             Ok(true)
@@ -4597,17 +4599,19 @@ mod tests {
             .collect()
     }
 
+    /// The master xpub of `seed` as a musig() participant.
+    fn participant(seed: u8) -> String {
+        let secp = Secp256k1::new();
+        let master = chain_master(seed);
+        format!(
+            "[{}]{}",
+            master.fingerprint(&secp),
+            Xpub::from_priv(&secp, &master)
+        )
+    }
+
     #[test]
     fn two_musig2_wallets_go_through_their_rounds_apart() {
-        let participant = |seed: u8| {
-            let secp = Secp256k1::new();
-            let master = chain_master(seed);
-            format!(
-                "[{}]{}",
-                master.fingerprint(&secp),
-                Xpub::from_priv(&secp, &master)
-            )
-        };
         let policy = |first: u8, second: u8| {
             format!(
                 "tr(musig({},{})/<0;1>/*)",
@@ -4650,6 +4654,99 @@ mod tests {
         assert!(
             tx.input.iter().all(|input| input.witness.len() == 1),
             "both inputs are spent on their key path"
+        );
+    }
+
+    #[test]
+    fn two_coins_of_another_wallet_are_signed_each_on_its_own_path() {
+        let own = format!("tr({})", chain_key(CHAIN_SEED, 0));
+        let other = format!(
+            "tr(musig({},{})/<0;1>/*,{{pk({}),pk({})}})",
+            participant(93),
+            participant(94),
+            // A participant key signs nothing on its own.
+            chain_key(93, 2),
+            chain_key(95, 0)
+        );
+        let (_directory, account, coin) = policy_account(&own, CHAIN_TIP);
+        let (_lender_directory, lender) = chain_account_of(&other);
+        let mut view = chain_view(&lender, 20);
+        view.outputs = vec![
+            chain_output(&lender, 0, 7, 60_000, 150),
+            chain_output(&lender, 0, 8, 60_000, 150),
+            chain_output(&lender, 0, 9, 60_000, 150),
+        ];
+        assert!(lender.set_chain_view(view), "report taken");
+        let coins = lender.spending_coins().coins;
+        // The key path, then each leaf.
+        let mut template = payment(vec![coin.clone()]);
+        template.external_inputs = coins
+            .iter()
+            .enumerate()
+            .map(|(path, coin)| RustExternalInput {
+                outpoint: coin.outpoint.clone(),
+                amount: coin.value,
+                account: "other".into(),
+                variant: coin.variants[path].clone(),
+                registrations: Vec::new(),
+            })
+            .collect();
+        let crafted = account.craft_transaction(template);
+        assert!(crafted.complete, "craft: {}", crafted.error);
+        let unsigned = account.finalize_transaction(crafted.transaction.clone());
+        let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
+        let adopted = account.adopt_transaction(crafted.transaction, spend, &unsigned.psbt);
+        assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+        assert_eq!(
+            account.active_attempt().external_wallets.len(),
+            1,
+            "the coins of one wallet are signed together"
+        );
+        let request = account.active_attempt().request_psbt_v2_hex;
+        sign_request(&account, &hot_signer(CHAIN_SEED), &request, &own);
+
+        let signers = [93, 94, 95].map(hot_signer);
+        let sign = |signer: &HotSigner| {
+            let request = account.active_attempt().external_wallets[0]
+                .psbt_v2_hex
+                .clone();
+            sign_request(&account, signer, &request, &other).external_wallets[0]
+                .signers_done
+                .clone()
+        };
+        for cosigner in &signers[..2] {
+            assert_eq!(
+                sign(cosigner),
+                Vec::<String>::new(),
+                "a nonce signs nothing"
+            );
+        }
+        assert_eq!(
+            sign(&signers[0]),
+            [fingerprint_of_seed(93)],
+            "it signed the key path with its nonce and its own leaf"
+        );
+        sign(&signers[1]);
+        let snapshot = account.active_attempt();
+        assert!(
+            snapshot.tx_hex.is_empty() && snapshot.finalize_error.is_empty(),
+            "the MuSig2 rounds over, a leaf still waits for its key: {}",
+            snapshot.finalize_error
+        );
+        assert_eq!(
+            snapshot.external_wallets[0].signers_done.len(),
+            2,
+            "only the key of the last leaf is left"
+        );
+        sign(&signers[2]);
+        let tx: Transaction =
+            deserialize_hex(&account.active_attempt().tx_hex).expect("finalized transaction");
+        let mut witnesses: Vec<_> = tx.input.iter().map(|input| input.witness.len()).collect();
+        witnesses.sort();
+        assert_eq!(
+            witnesses,
+            [1, 1, 3, 3],
+            "the account's coin and the first one take their key path, the others a leaf"
         );
     }
 

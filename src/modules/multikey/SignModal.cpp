@@ -318,7 +318,7 @@ void SignModal::render(const MusigRoundStatus &status) {
     if (partial || status.round != MusigRound::NotMusig) {
         pushWalletName(0);
         pushRows(signerRows(0, status, partial, progress));
-        pushRows(otherRows(shownSigners(status)));
+        pushRows(otherRows(m_controller->spendSigners()));
     }
     bool elsewhere = false;
     for (int i = 0; i < external.size(); ++i) {
@@ -387,13 +387,20 @@ void SignModal::pushWalletName(int wallet) {
     label->show();
 }
 
-auto SignModal::shownSigners(const MusigRoundStatus &status) const -> QStringList {
-    if (status.round == MusigRound::NotMusig) {
+auto SignModal::shownSigners(int wallet, const MusigRoundStatus &status, bool partial) const
+    -> QStringList {
+    QStringList signers;
+    if (!partial) {
+        for (const auto &cosigner : status.cosigners) {
+            signers.append(toQString(cosigner.fingerprint));
+        }
+        return signers;
+    }
+    if (wallet == 0) {
         return m_controller->spendSigners();
     }
-    QStringList signers;
-    for (const auto &cosigner : status.cosigners) {
-        signers.append(toQString(cosigner.fingerprint));
+    for (const auto &fingerprint : m_controller->externalWallets()[wallet - 1].signers) {
+        signers.append(toQString(fingerprint));
     }
     return signers;
 }
@@ -419,15 +426,10 @@ auto SignModal::signerRows(int wallet, const MusigRoundStatus &status, bool part
     }
     // The keys asked to sign now, for any wallet, each on its device (or in its window).
     auto busy = m_controller->signingKeys();
-    QStringList signers;
+    auto signers = shownSigners(wallet, status, partial);
     QSet<QString> signedKeys;
-    if (wallet == 0) {
-        signers = shownSigners(status);
-    } else {
+    if (wallet > 0) {
         const auto &external = m_controller->externalWallets()[wallet - 1];
-        for (const auto &fingerprint : external.signers) {
-            signers.append(toQString(fingerprint));
-        }
         for (const auto &fingerprint : external.signers_done) {
             signedKeys.insert(toQString(fingerprint).toLower());
         }

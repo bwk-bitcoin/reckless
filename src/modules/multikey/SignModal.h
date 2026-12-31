@@ -137,8 +137,10 @@ protected:
     void pushRows(const QList<catalog::SelectRow *> &rows);
     auto refreshKeys() -> bool;
     [[nodiscard]] auto keyEntries() const -> QHash<QString, KeyEntry>;
-    // The keys of the account asked at `status`: its spend path's signers.
-    [[nodiscard]] auto shownSigners(const MusigRoundStatus &status) const -> QStringList;
+    // The keys of `wallet` asked at `status`: those of a MuSig2 round on the nonce step, else
+    // the signers of its spend paths.
+    [[nodiscard]] auto shownSigners(int wallet, const MusigRoundStatus &status, bool partial) const
+        -> QStringList;
     // The wallet's keys the spend path `signers` does not use, greyed out.
     [[nodiscard]] auto otherRows(const QStringList &signers) const -> QList<catalog::SelectRow *>;
     // Connected devices whose key is not one of the wallets', greyed out.

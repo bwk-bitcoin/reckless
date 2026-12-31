@@ -21,6 +21,7 @@ class SendSigning;
 
 namespace catalog {
 class Button;
+class ComboBox;
 class ModalActions;
 class Notice;
 class SelectRow;
@@ -43,7 +44,8 @@ public:
                        bool allow_locked = false);
 
 signals:
-    void picked(IAccount *account, backend::ExternalInput input);
+    // `paths` are all those of the coin.
+    void picked(IAccount *account, backend::ExternalInput input, QList<plugin::SpendVariant> paths);
 
 public slots:
     void onName(ReqId req_id, const QString &name);
@@ -75,7 +77,6 @@ protected:
     [[nodiscard]] auto coin() const -> std::optional<plugin::Coin>;
     // The answering account's entry, null for one that is gone.
     [[nodiscard]] auto source() -> Source *;
-    [[nodiscard]] auto usable(const plugin::SpendVariant &path) const -> bool;
     void pick(const plugin::Coin &coin, const plugin::SpendVariant &path);
 
 private:
@@ -92,8 +93,8 @@ private:
 };
 
 // The coins of other accounts a transaction spends next to the account's own, under Send's
-// coins, with the button adding one. Unticking one takes it out. A coin spent meanwhile leaves
-// by itself, with a message.
+// coins, with the button adding one. Unticking one takes it out, and a coin with several spend
+// paths can take another one. A coin spent meanwhile leaves by itself, with a message.
 class ExternalCoins : public QWidget {
     Q_OBJECT
 
@@ -113,18 +114,30 @@ signals:
 
 public slots:
     void onAddClicked();
-    void onPicked(IAccount *account, const backend::ExternalInput &input);
+    void onPicked(IAccount *account, const backend::ExternalInput &input,
+                  const QList<plugin::SpendVariant> &paths);
     void onRowToggled(bool checked);
+    void onPathActivated(int index);
     void onCoins(ReqId req_id, const QList<plugin::Coin> &coins);
 
 protected:
     struct Entry {
         QPointer<IAccount> account;
         backend::ExternalInput input;
+        // Every path of the coin, as its account last reported them.
+        QList<plugin::SpendVariant> paths;
     };
 
+    // Settings may offer the paths still timelocked, or no longer, since Send was left.
+    void showEvent(QShowEvent *event) override;
     void updateRows();
-    [[nodiscard]] static auto row(const Entry &entry) -> QWidget *;
+    [[nodiscard]] auto row(const Entry &entry) -> QWidget *;
+    // Picks the spend path of `entry`, which has several.
+    [[nodiscard]] auto pathPicker(const Entry &entry) -> catalog::ComboBox *;
+    [[nodiscard]] auto allowsLocked() const -> bool;
+    // Takes the paths of `coins`, reported by the sender: a new block may lock or unlock
+    // one. False when none changed.
+    auto refreshPaths(const QList<plugin::Coin> &coins) -> bool;
 
 private:
     Services m_services;
