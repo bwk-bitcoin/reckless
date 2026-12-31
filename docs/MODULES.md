@@ -377,6 +377,15 @@ logical recursive-remove operation as other storage clients, not a host account-
 or deletion-specific filesystem API.
 Native lock/lease sentinels are storage-engine metadata, not account payload files.
 
+bwk opens an account's stores all or nothing: one row it no longer parses refuses the
+account, which `load_failure()` tells as `Corrupted`. `recreate_account()` then takes what
+a scan cannot find again (config, labels, saved PSBTs, address indexes, SP start block),
+moves the account's directory to `corrupted/<sha256 of stable account ID>-<unix time>/`
+and writes a new one holding only that, in one tree publication. It refuses, changing
+nothing, without a readable network and descriptors. `corrupted/` is never listed or
+opened, and deleting the account leaves it. State written by a newer version is `TooNew`:
+it is not recreated.
+
 This is a whole-file adapter, not a database filesystem or completed external
 SP/MuSig plugin deployment. The built-in workers' fixed caller contexts are not held
 to the `IStorage` bounds on file and tree size: a wallet or header store grows with the

@@ -1121,6 +1121,18 @@ impl Tree {
         Ok(())
     }
 
+    /// Creates the directories above `path` that do not exist yet.
+    fn create_parents(&mut self, path: &LogicalPath) -> Result<(), ErrorCode> {
+        for parent in path.ancestors() {
+            match self.find(&parent)? {
+                Some(Node::Directory) => (),
+                Some(Node::File(_)) => return Err(ErrorCode::NotDirectory),
+                None => self.create(&parent, Node::Directory)?,
+            }
+        }
+        Ok(())
+    }
+
     fn write(
         &mut self,
         path: &LogicalPath,
@@ -2517,6 +2529,36 @@ impl Client {
         )
         .map_err(|e| e.as_str().to_string())?;
         store.publish(&mut tree).map_err(|e| e.as_str().to_string())
+    }
+
+    /// Moves the directory `path` to `kept` and creates it again holding only `files`, by
+    /// path below it, in one replacement of the tree: an interruption leaves it as it was.
+    pub(crate) fn replace_directory(
+        &self,
+        path: &str,
+        kept: &str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<(), String> {
+        let replace = || {
+            let pending = Pending::register(
+                self.session.clone(),
+                NEXT_SESSION.fetch_add(1, Ordering::SeqCst).to_string(),
+            )?;
+            let directory = LogicalPath::parse_entry(path)?;
+            let kept = LogicalPath::parse_entry(kept)?;
+            let store = Store::open_mut(&pending, &self.session.handle)?;
+            let mut tree = store.load()?;
+            tree.create_parents(&kept)?;
+            tree.rename(&directory, &kept)?;
+            tree.create(&directory, Node::Directory)?;
+            for (file, bytes) in files {
+                let file = LogicalPath::parse_entry(&format!("{path}/{file}"))?;
+                tree.create_parents(&file)?;
+                tree.create(&file, Node::File(Content::Inline(bytes)))?;
+            }
+            store.publish(&mut tree)
+        };
+        replace().map_err(|e: ErrorCode| e.as_str().to_string())
     }
 
     pub(crate) fn list(&self, path: &str) -> Result<Vec<String>, String> {

@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod account_backup;
+mod account_recovery;
 mod account_storage;
 pub mod app_state;
 pub mod backup;
@@ -71,6 +72,16 @@ mod ffi {
         PrivateData,
         Bundle,
         Bookkeeping,
+    }
+    /// Why a saved account does not open.
+    #[derive(Debug, Clone, Copy)]
+    pub enum AccountLoadFailure {
+        None,
+        /// Its saved state no longer parses: recreate_account() starts a new one.
+        Corrupted,
+        /// A newer Reckless wrote its saved state.
+        TooNew,
+        Other,
     }
     #[derive(Debug, Clone, Copy)]
     pub enum BackendErrorKind {
@@ -380,6 +391,16 @@ mod ffi {
         pub is_ok: bool,
         pub error: String,
         pub preference_error: String,
+    }
+
+    /// The new state of a corrupted account.
+    #[derive(Debug, Clone, Default)]
+    pub struct AccountRecreation {
+        pub is_ok: bool,
+        pub error: String,
+        /// Some labels, or some saved PSBTs, could not be read and are left out.
+        pub labels_lost: bool,
+        pub psbts_lost: bool,
     }
 
     /// Global fee mode (Manual=0, Default=1, Smart=2) and selected provider.
@@ -2724,6 +2745,12 @@ mod ffi {
         /// Load config from file.
         fn config_from_file(account_name: String) -> Box<Config>;
 
+        /// Recreates the account `account_name` from what a scan cannot find again: its
+        /// config, labels, saved PSBTs and address indexes. The old state is kept, flagged
+        /// corrupted. Refused, nothing changed, without readable descriptors and network.
+        /// Blocks on I/O.
+        fn recreate_account(account_name: String) -> AccountRecreation;
+
         /// Saves the blockchain backend of a Multikey account, a module id and its plugin's
         /// id, empty for Electrum. False, logged, when the config cannot be read or
         /// written. Blocks on I/O.
@@ -2760,6 +2787,7 @@ mod ffi {
 
         /// Get error message (empty if is_ok).
         fn get_error(self: &Config) -> String;
+        fn load_failure(self: &Config) -> AccountLoadFailure;
 
         /// Save config to file.
         fn to_file(self: &Config);
@@ -2854,6 +2882,8 @@ mod ffi {
 
         /// Get error message (empty if is_ok).
         fn get_error(self: &Account) -> String;
+        /// Why the account did not open (None if is_ok).
+        fn load_failure(self: &Account) -> AccountLoadFailure;
 
         /// Start the scanner.
         fn start_scanner(self: &mut Account) -> bool;
@@ -3659,6 +3689,8 @@ mod ffi {
         fn new_musig_account_offline(config: &Config) -> Box<MusigAccount>;
         fn is_ok(self: &MusigAccount) -> bool;
         fn get_error(self: &MusigAccount) -> String;
+        /// Why the account did not open (None if is_ok).
+        fn load_failure(self: &MusigAccount) -> AccountLoadFailure;
         fn name(self: &MusigAccount) -> String;
         /// Regtest when it failed to load.
         fn network(self: &MusigAccount) -> Network;
@@ -4404,6 +4436,7 @@ fn failed_psbt_file(error: String) -> ffi::PsbtFileResult {
 
 // Re-export main types
 pub use account_backup::{inspect_account_backup, restore_account_backup};
+pub use account_recovery::recreate_account;
 pub use account_storage::{
     delete_musig_account, delete_sp_account, musig_account_delete_check, sp_account_delete_check,
 };
@@ -4442,32 +4475,32 @@ pub use endpoint::{
 pub use error::{notification_error_kind, validation_error_kind};
 pub use feed::{new_feed_state, FeedState};
 pub use ffi::{
-    AccountBackup, AccountCreationResult, AccountTxids, AmountParseResult, AppCatalogEntry,
-    BackendErrorKind, BackendInfo, BackendServer, BackupBackend, BackupContents, BackupEndpoint,
-    BackupFailure, BackupRestore, BackupTip, BroadcastOutcome, BroadcastReport, CameraFrameResult,
-    CameraListResult, ConnectionResult, CoordinationResult, CraftOutcome, EndpointPhase,
-    EndpointResult, EndpointSetting, FeeParseResult, FeedPrice, FeedQuote, FeedSelection,
-    FeedSourceState, FingerprintsResult, FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure,
-    KeyInfo, KeyInfoResult, KeyOpResult, KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult,
-    LabelEntry, LabelKind, LabelSnapshot, LiveDevice, LogLevel, MnemonicResult,
-    MusigAttemptSnapshot, MusigCoinLock, MusigCoinLocks, MusigCreationRequest, MusigFinalizeResult,
-    MusigPathLock, MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification,
-    NotificationFlag, Output, PluginAccess, PluginAccessHistory, PluginAccessRequest,
-    PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess, PluginMetadata,
-    PluginMetadataField, PluginMetadataKind, PluginRemovalEntry, PluginRemovalListResult,
-    PluginRemovalPhase, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
-    PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
-    PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
-    PsbtImport, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
-    ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
-    RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput, RustSelectedInput,
-    RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,
-    RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
-    SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
-    SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate, SigningPlan,
-    SigningProgress, SigningStage, SpCreationRequest, SpendAvailability, SpendCoinStatus,
-    SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity, TransactionSimulation,
-    TransactionTemplate, UnsignedPsbt,
+    AccountBackup, AccountCreationResult, AccountLoadFailure, AccountRecreation, AccountTxids,
+    AmountParseResult, AppCatalogEntry, BackendErrorKind, BackendInfo, BackendServer,
+    BackupBackend, BackupContents, BackupEndpoint, BackupFailure, BackupRestore, BackupTip,
+    BroadcastOutcome, BroadcastReport, CameraFrameResult, CameraListResult, ConnectionResult,
+    CoordinationResult, CraftOutcome, EndpointPhase, EndpointResult, EndpointSetting,
+    FeeParseResult, FeedPrice, FeedQuote, FeedSelection, FeedSourceState, FingerprintsResult,
+    FundsSnapshot, KeyDescriptor, KeyDevice, KeyFileFailure, KeyInfo, KeyInfoResult, KeyOpResult,
+    KeyRouteKind, KeyUnusableReason, KeyXpub, LabelEditResult, LabelEntry, LabelKind,
+    LabelSnapshot, LiveDevice, LogLevel, MnemonicResult, MusigAttemptSnapshot, MusigCoinLock,
+    MusigCoinLocks, MusigCreationRequest, MusigFinalizeResult, MusigPathLock, MusigRound,
+    MusigSignerRoute, MusigSpendLeaf, Network, Notification, NotificationFlag, Output,
+    PluginAccess, PluginAccessHistory, PluginAccessRequest, PluginAppCatalog, PluginDescription,
+    PluginGrant, PluginGrantedAccess, PluginMetadata, PluginMetadataField, PluginMetadataKind,
+    PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase, PolicyCompileResult,
+    PolicyDraft, PolicyDraftError, PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType,
+    PolicyLocktime, PolicyPath, PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic,
+    PolicySpec, PsbtExport, PsbtFileResult, PsbtImport, PsbtPayloadResult, PsbtValidation,
+    QrErrorKind, QrMessageResult, QrResponseKind, ReceiveAddress, ReceiveAddressResult,
+    ReceiveKind, RegtestDefaults, RetryDecision, RustChainTip, RustCoin, RustDeviceRegistration,
+    RustExternalInput, RustSelectedInput, RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx,
+    RustTxDetails, RustTxIo, RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState,
+    SavedPsbtEntry, SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation,
+    SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate,
+    SigningPlan, SigningProgress, SigningStage, SpCreationRequest, SpendAvailability,
+    SpendCoinStatus, SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity,
+    TransactionSimulation, TransactionTemplate, UnsignedPsbt,
 };
 pub use hwi::{new_hwi_service, HwiPoll, HwiReceiver, HwiService};
 pub use hwi_config::{

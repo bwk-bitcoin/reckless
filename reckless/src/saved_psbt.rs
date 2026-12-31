@@ -10,6 +10,7 @@ use bwk::{bwk_electrum::tx_store::TxEntry, bwk_tx::bwk_psbt::PsbtV2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    account_recovery::Salvaged,
     account_storage::{AccountStorage, Factory},
     ffi::{
         MusigSpendLeaf, RustExternalInput, SavedPsbtAttempt, SavedPsbtEntry, SavedPsbtInput,
@@ -26,10 +27,48 @@ use std::path::PathBuf;
 
 const VERSION: u32 = 1;
 
+pub(crate) const SAVED_PSBTS_FILE: &str = "saved_psbts.json";
+
 #[derive(Serialize, Deserialize)]
 struct SavedPsbtStateInternal {
     version: u32,
     records: Vec<SavedPsbtRecord>,
+}
+
+/// The records of the saved PSBT file `bytes` that can still be read, as a new file.
+pub(crate) fn salvaged_file(bytes: &[u8]) -> Result<Salvaged, String> {
+    #[derive(Deserialize)]
+    struct Untyped {
+        version: u32,
+        records: Vec<serde_json::Value>,
+    }
+    let state: Untyped = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if state.version != VERSION {
+        return Err(format!("unsupported saved PSBT version {}", state.version));
+    }
+    let saved = state.records.len();
+    let mut ids = BTreeSet::new();
+    let mut records = Vec::new();
+    for record in state.records {
+        let read = serde_json::from_value::<SavedPsbtRecord>(record)
+            .map_err(|e| e.to_string())
+            .and_then(|record| validate_record(&record).map(|()| record));
+        match read {
+            Ok(record) if !record.id.is_empty() && ids.insert(record.id.clone()) => {
+                records.push(record);
+            }
+            Ok(record) => log::warn!("saved PSBT '{}': empty or duplicate id", record.id),
+            Err(error) => log::warn!("a saved PSBT is unreadable: {error}"),
+        }
+    }
+    Ok(Salvaged {
+        lost: records.len() < saved,
+        file: serde_json::to_vec(&SavedPsbtStateInternal {
+            version: VERSION,
+            records,
+        })
+        .map_err(|e| e.to_string())?,
+    })
 }
 
 pub(crate) struct SavedPsbtStore {
@@ -139,7 +178,7 @@ impl SavedPsbtStore {
     fn read(&mut self) -> Result<(), String> {
         let text = match &self.location {
             SavedPsbtLocation::Logical { storage, .. } => storage
-                .read("saved_psbts.json")?
+                .read(SAVED_PSBTS_FILE)?
                 .map(String::from_utf8)
                 .transpose()
                 .map_err(|e| e.to_string())?,
@@ -197,7 +236,7 @@ impl SavedPsbtStore {
                     } else {
                         None
                     };
-                    storage.write("saved_psbts.json", text.into_bytes(), false)
+                    storage.write(SAVED_PSBTS_FILE, text.into_bytes(), false)
                 }
                 #[cfg(test)]
                 SavedPsbtLocation::File(path) => {

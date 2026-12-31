@@ -39,22 +39,23 @@ use crate::{
         NotificationReceiver, Poll, PsbtResult, TemplateError,
     },
     account_backup::{self, AccountState, RestoredState},
+    account_recovery::OpenError,
     account_storage::{AccountStorage, Factory},
     backup_state::{self, BackupPsbt},
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
     external_input::ExternalCoins,
     ffi::{
-        AccountBackup, AccountTxids, AddressVerifyInfo, BackupBackend, BroadcastRecord,
-        BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot,
-        LabelEditResult, LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCoinLock,
-        MusigCoinLocks, MusigDescriptorResult, MusigElectrumUrlResult, MusigExternalWallet,
-        MusigFinalizeResult, MusigPathLock, MusigReceiveAddress, MusigRound, MusigRoundStatus,
-        MusigSpendLeaf, MusigSpendLeaves, Network, Output, PsbtDraft, ReceiveAddress,
-        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
-        SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList, SavedPsbtMutation,
-        SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore, TransactionSimulation,
-        TransactionTemplate, UnsignedPsbt,
+        AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackupBackend,
+        BroadcastRecord, BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome,
+        FundsSnapshot, LabelEditResult, LabelKind, LabelSnapshot, MusigAttemptSnapshot,
+        MusigCoinLock, MusigCoinLocks, MusigDescriptorResult, MusigElectrumUrlResult,
+        MusigExternalWallet, MusigFinalizeResult, MusigPathLock, MusigReceiveAddress, MusigRound,
+        MusigRoundStatus, MusigSpendLeaf, MusigSpendLeaves, Network, Output, PsbtDraft,
+        ReceiveAddress, ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx,
+        RustTxDetails, SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList,
+        SavedPsbtMutation, SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore,
+        TransactionSimulation, TransactionTemplate, UnsignedPsbt,
     },
     keys::{bridge::musig_session_restart, psbt::ordinary_signature_complete},
     psbt_transfer::decode_psbt_text,
@@ -71,6 +72,7 @@ use crate::{
 pub struct MusigAccount {
     inner: Option<MusigAccountInner>,
     error: String,
+    failure: AccountLoadFailure,
     closed_saved_psbts: Option<Mutex<SavedPsbtStore>>,
     closed_name: Option<String>,
     pending_flush_error: String,
@@ -112,6 +114,7 @@ pub fn new_musig_account_offline(config: &Config) -> Box<MusigAccount> {
         Ok(inner) => Box::new(MusigAccount {
             inner: Some(inner),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),
@@ -122,7 +125,8 @@ pub fn new_musig_account_offline(config: &Config) -> Box<MusigAccount> {
             log::error!("Failed to open account offline: {error}");
             Box::new(MusigAccount {
                 inner: None,
-                error,
+                error: error.to_string(),
+                failure: error.failure,
                 closed_saved_psbts: None,
                 closed_name: Some(config.account_name.clone()),
                 pending_flush_error: String::new(),
@@ -142,6 +146,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
             return Box::new(MusigAccount {
                 inner: None,
                 error,
+                failure: AccountLoadFailure::Other,
                 closed_saved_psbts: None,
                 closed_name: None,
                 pending_flush_error: String::new(),
@@ -154,6 +159,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
         Ok(inner) => Box::new(MusigAccount {
             inner: Some(inner),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),
@@ -166,6 +172,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
             Box::new(MusigAccount {
                 inner: None,
                 error,
+                failure: e.failure,
                 closed_saved_psbts: None,
                 closed_name: None,
                 pending_flush_error: String::new(),
@@ -245,18 +252,21 @@ pub fn musig_first_receive_address(descriptor: String, network: Network) -> Musi
 }
 
 impl MusigAccount {
-    fn new_inner(config: Config) -> Result<MusigAccountInner, String> {
+    fn new_inner(config: Config) -> Result<MusigAccountInner, OpenError> {
         Self::new_inner_connected(config, true)
     }
 
-    fn new_inner_connected(config: Config, connect: bool) -> Result<MusigAccountInner, String> {
+    fn new_inner_connected(config: Config, connect: bool) -> Result<MusigAccountInner, OpenError> {
         let mut musig_config = config.to_musig_config()?;
         musig_config.scanner.set_stay_offline(!connect);
         let factory = Factory::open(&config)?;
         let config_store = factory.config_store();
-        let mut account =
-            BwkAccount::try_with_backend_factory(musig_config, factory.clone(), config_store, None)
-                .map_err(|e| e.to_string())?;
+        let mut account = BwkAccount::try_with_backend_factory(
+            musig_config,
+            factory.clone(),
+            config_store,
+            None,
+        )?;
         let receiver = account.receiver();
         let saved_psbts = Mutex::new(SavedPsbtStore::load_logical(
             AccountStorage::open(&config)?,
@@ -361,8 +371,11 @@ impl MusigAccount {
             };
         }
         let mut failure_kind = crate::ffi::BackendErrorKind::Other;
-        let result = (|| {
-            let name = self.closed_name.as_ref().ok_or(NOT_INITIALIZED)?.clone();
+        let result = (|| -> Result<_, OpenError> {
+            let name = self
+                .closed_name
+                .clone()
+                .ok_or_else(|| String::from(NOT_INITIALIZED))?;
             failure_kind = crate::ffi::BackendErrorKind::Storage;
             let config = Config::from_file(name).map_err(|e| e.to_string())?;
             failure_kind = crate::ffi::BackendErrorKind::InvalidInput;
@@ -412,6 +425,8 @@ impl MusigAccount {
             Ok(result) => result,
             Err(error) => {
                 log::error!("reopen_backend: {error}");
+                self.failure = error.failure;
+                let error = String::from(error);
                 self.error = error.clone();
                 crate::ffi::EndpointResult {
                     kind: failure_kind,
@@ -424,6 +439,14 @@ impl MusigAccount {
 
     pub fn is_ok(&self) -> bool {
         self.inner.is_some()
+    }
+
+    /// Why the account did not open.
+    pub fn load_failure(&self) -> AccountLoadFailure {
+        match &self.inner {
+            Some(_) => AccountLoadFailure::None,
+            None => self.failure,
+        }
     }
 
     pub fn get_error(&self) -> String {
@@ -3302,9 +3325,9 @@ mod tests {
         account_backup::RestoredState,
         config::Config,
         ffi::{
-            ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigRound,
-            MusigSpendLeaf, Network, Output, RustExternalInput, SavedPsbtImport, SpendAvailability,
-            TransactionTemplate,
+            AccountLoadFailure, ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot,
+            MusigRound, MusigSpendLeaf, Network, Output, RustExternalInput, SavedPsbtImport,
+            SpendAvailability, TransactionTemplate,
         },
         keys::bridge::usb_sign_payload,
         musig::{decode_psbt, MusigAccount},
@@ -3328,6 +3351,7 @@ mod tests {
         MusigAccount {
             inner: Some(MusigAccount::new_inner_connected(config, false).expect("account")),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),

@@ -31,7 +31,10 @@ use serde_json::{Map, Value};
 
 use crate::{
     account_storage::{AccountStorage, Factory},
-    ffi::{AccountCreationResult, BackendServer, MusigCreationRequest, Network, SpCreationRequest},
+    ffi::{
+        AccountCreationResult, AccountLoadFailure, BackendServer, MusigCreationRequest, Network,
+        SpCreationRequest,
+    },
     keys::{KeyManager, KeyManagerImpl, KeyStore, KEYS_DIR_NAME},
 };
 
@@ -139,6 +142,9 @@ pub struct Config {
     /// Runtime-only load error. None when the config was created or loaded successfully.
     #[serde(skip)]
     pub load_error: Option<String>,
+    /// Whether that error is a saved config that no longer parses.
+    #[serde(skip)]
+    corrupted: bool,
 }
 
 fn default_plugin_id() -> String {
@@ -172,6 +178,13 @@ const MAINNET_CHECKPOINT_HEIGHT: u32 = 899_136;
 const MAINNET_CHECKPOINT_HASH: &str =
     "0000000000000000000016d5bfa06b46a4a24410084e7cf339ccca0a79883c81";
 pub(crate) const DEFAULT_DUST_LIMIT: u64 = 546;
+
+/// What is left of a config that no longer parses.
+pub(crate) struct SalvagedConfig {
+    pub(crate) config: Config,
+    /// The fields at their default for not parsing, or for being required and absent.
+    pub(crate) unreadable: Vec<String>,
+}
 
 /// Serde serialization helpers for Network.
 pub(crate) mod network_serde {
@@ -224,6 +237,7 @@ impl Config {
             allow_locked_paths: false,
             data_dir,
             load_error: None,
+            corrupted: false,
         }
     }
 
@@ -270,7 +284,7 @@ impl Config {
 
     /// The config of a `plugin` account from the fields of `bytes` that still parse, the
     /// others at their default. Refused without the account's name, which identifies it.
-    pub(crate) fn salvaged(bytes: &[u8], plugin: &str) -> Result<Self, String> {
+    pub(crate) fn salvaged(bytes: &[u8], plugin: &str) -> Result<SalvagedConfig, String> {
         let fields: Map<String, Value> =
             serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         let name = fields
@@ -286,15 +300,23 @@ impl Config {
             None,
         );
         config.plugin_id = plugin.into();
+        let mut unreadable: Vec<String> = ["network", "descriptor"]
+            .into_iter()
+            .filter(|field| !fields.contains_key(*field))
+            .map(String::from)
+            .collect();
         for (field, value) in fields {
             let mut candidate = serde_json::to_value(&config).map_err(|e| e.to_string())?;
             candidate[&field] = value;
             match serde_json::from_value(candidate) {
                 Ok(parsed) => config = parsed,
-                Err(error) => log::warn!("account config: '{field}' is unreadable: {error}"),
+                Err(error) => {
+                    log::warn!("account config: '{field}' is unreadable: {error}");
+                    unreadable.push(field);
+                }
             }
         }
-        Ok(config)
+        Ok(SalvagedConfig { config, unreadable })
     }
 
     /// Save Config to file.
@@ -330,6 +352,15 @@ impl Config {
     /// Get error message (empty if is_ok).
     pub fn get_error(&self) -> String {
         self.load_error.clone().unwrap_or_default()
+    }
+
+    /// Why the config was not loaded.
+    pub fn load_failure(&self) -> AccountLoadFailure {
+        match (&self.load_error, self.corrupted) {
+            (None, _) => AccountLoadFailure::None,
+            (Some(_), true) => AccountLoadFailure::Corrupted,
+            (Some(_), false) => AccountLoadFailure::Other,
+        }
     }
 
     /// Convert to bwk-sp::Config.
@@ -1116,10 +1147,11 @@ pub fn config_from_file(account_name: String) -> Box<Config> {
                 String::new(),
                 None,
             );
-            config.plugin_id = match e {
-                ConfigError::Corrupted { plugin, .. } => plugin.into(),
-                _ => String::new(),
-            };
+            config.plugin_id = String::new();
+            if let ConfigError::Corrupted { plugin, .. } = e {
+                config.plugin_id = plugin.into();
+                config.corrupted = true;
+            }
             config.load_error = Some(error);
             Box::new(config)
         }

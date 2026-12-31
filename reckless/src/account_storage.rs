@@ -3,6 +3,7 @@ use std::{
     fs::File,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use bitcoin::{
@@ -92,6 +93,42 @@ impl AccountStorage {
         self.client.remove(&self.root)
     }
 
+    /// The names of the account's row store directories.
+    pub(crate) fn stores(&self) -> Result<Vec<String>, String> {
+        let root = format!("{}/", self.root);
+        Ok(self
+            .client
+            .list(&self.root)?
+            .iter()
+            .filter_map(|path| path.strip_prefix(&root))
+            .filter(|name| !name.ends_with(".json"))
+            .map(String::from)
+            .collect())
+    }
+
+    /// Replaces the account's whole state with `files`, by path below its root. The old one
+    /// is kept, out of the accounts listed and opened, flagged corrupted.
+    pub(crate) fn recreate(&self, files: Vec<(String, Vec<u8>)>) -> Result<(), String> {
+        let account = self.root.trim_start_matches("accounts/");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
+        self.client
+            .replace_directory(&self.root, &format!("corrupted/{account}-{now}"), files)
+    }
+
+    /// The file `file` of the state recreate() kept, None when it kept none.
+    #[cfg(test)]
+    pub(crate) fn corrupted_file(&self, file: &str) -> Option<Vec<u8>> {
+        let kept = self.client.list("corrupted").expect("corrupted states");
+        kept.iter().find_map(|path| {
+            self.client
+                .read(&format!("{path}/{file}"))
+                .expect("kept file")
+        })
+    }
+
     pub(crate) fn lease(&self) -> Result<File, String> {
         self.client.lease(&self.root)
     }
@@ -127,7 +164,7 @@ impl AccountStorage {
             Ok(config) => config,
             Err(error) => {
                 log::warn!("account discovery {plugin}: {path}: {error}");
-                Config::salvaged(bytes, plugin)?
+                Config::salvaged(bytes, plugin)?.config
             }
         };
         if config.plugin_id != plugin || Self::account_path(&config.account_name)? != path {
@@ -331,10 +368,10 @@ impl Drop for BackendLifetime {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Rows {
+pub(crate) struct Rows {
     version: u32,
     #[serde(with = "row_bytes")]
-    rows: BTreeMap<String, Vec<u8>>,
+    pub(crate) rows: BTreeMap<String, Vec<u8>>,
 }
 
 mod row_bytes {
@@ -370,7 +407,7 @@ mod row_bytes {
 }
 
 impl Rows {
-    fn decode(bytes: Option<Vec<u8>>) -> Result<Self, PersistError> {
+    pub(crate) fn decode(bytes: Option<Vec<u8>>) -> Result<Self, PersistError> {
         let rows: Self = match bytes {
             Some(bytes) => {
                 serde_json::from_slice(&bytes).map_err(|e| PersistError::Serde(e.to_string()))?

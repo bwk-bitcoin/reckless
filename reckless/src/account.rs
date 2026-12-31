@@ -35,17 +35,18 @@ use bwk_sp::{
 
 use crate::{
     account_backup::{self, AccountState, RestoredState},
+    account_recovery::OpenError,
     account_storage::Factory,
     backup_state::{self, AccountTx},
     config::Config,
     external_input::ExternalCoins,
     ffi::{
-        AccountBackup, AccountTxids, AddressVerifyInfo, BackendErrorKind, BackupBackend,
-        BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
-        LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress,
-        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
-        SavedPsbtInput, SpMerge, SpSigningState, TransactionSimulation, TransactionTemplate,
-        TxResult, UnsignedPsbt,
+        AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackendErrorKind,
+        BackupBackend, BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult,
+        LabelKind, LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport,
+        ReceiveAddress, ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx,
+        RustTxDetails, SavedPsbtInput, SpMerge, SpSigningState, TransactionSimulation,
+        TransactionTemplate, TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
@@ -128,6 +129,7 @@ fn spender(coin: &SpCoinEntry) -> Option<String> {
 pub struct Account {
     inner: Option<AccountInner>,
     error: String,
+    failure: AccountLoadFailure,
     closed_name: Option<String>,
     pending_flush_error: String,
 }
@@ -172,17 +174,18 @@ impl Account {
         Ok(Account {
             inner: Some(inner),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_name: None,
             pending_flush_error: String::new(),
         })
     }
 
     /// Create a new AccountInner from config.
-    fn new_inner(config: Config) -> Result<AccountInner, String> {
+    fn new_inner(config: Config) -> Result<AccountInner, OpenError> {
         Self::new_inner_connected(config, true)
     }
 
-    fn new_inner_connected(config: Config, connect: bool) -> Result<AccountInner, String> {
+    fn new_inner_connected(config: Config, connect: bool) -> Result<AccountInner, OpenError> {
         let network = match config.network {
             crate::ffi::Network::Regtest => bitcoin::Network::Regtest,
             crate::ffi::Network::Signet => bitcoin::Network::Signet,
@@ -209,8 +212,7 @@ impl Account {
             config_store,
             None,
             Default::default(),
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         let receiver = account.receiver();
 
         Ok(AccountInner {
@@ -292,12 +294,11 @@ impl Account {
             };
         }
         let mut failure_kind = BackendErrorKind::Other;
-        let result = (|| {
+        let result = (|| -> Result<_, OpenError> {
             let name = self
                 .closed_name
-                .as_ref()
-                .ok_or("Account not initialized")?
-                .clone();
+                .clone()
+                .ok_or_else(|| String::from("Account not initialized"))?;
             failure_kind = BackendErrorKind::Storage;
             let config = Config::from_file(name).map_err(|e| e.to_string())?;
             failure_kind = BackendErrorKind::InvalidInput;
@@ -343,6 +344,8 @@ impl Account {
             Ok(result) => result,
             Err(error) => {
                 log::error!("reopen_backend: {error}");
+                self.failure = error.failure;
+                let error = String::from(error);
                 self.error = error.clone();
                 crate::ffi::EndpointResult {
                     kind: failure_kind,
@@ -364,6 +367,14 @@ impl Account {
     /// Check if the account was created successfully.
     pub fn is_ok(&self) -> bool {
         self.inner.is_some()
+    }
+
+    /// Why the account did not open.
+    pub fn load_failure(&self) -> AccountLoadFailure {
+        match &self.inner {
+            Some(_) => AccountLoadFailure::None,
+            None => self.failure,
+        }
     }
 
     /// Get error message (empty if is_ok).
@@ -2279,6 +2290,7 @@ pub fn new_account_offline(config: &Config) -> Box<Account> {
         Ok(inner) => Box::new(Account {
             inner: Some(inner),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_name: None,
             pending_flush_error: String::new(),
         }),
@@ -2286,7 +2298,8 @@ pub fn new_account_offline(config: &Config) -> Box<Account> {
             log::error!("Failed to open account offline: {error}");
             Box::new(Account {
                 inner: None,
-                error,
+                error: error.to_string(),
+                failure: error.failure,
                 closed_name: Some(config.account_name.clone()),
                 pending_flush_error: String::new(),
             })
@@ -2304,6 +2317,7 @@ pub fn new_account(account_name: String) -> Box<Account> {
             return Box::new(Account {
                 inner: None,
                 error,
+                failure: AccountLoadFailure::Other,
                 closed_name: None,
                 pending_flush_error: String::new(),
             });
@@ -2313,6 +2327,7 @@ pub fn new_account(account_name: String) -> Box<Account> {
         Ok(inner) => Box::new(Account {
             inner: Some(inner),
             error: String::new(),
+            failure: AccountLoadFailure::None,
             closed_name: None,
             pending_flush_error: String::new(),
         }),
@@ -2322,6 +2337,7 @@ pub fn new_account(account_name: String) -> Box<Account> {
             Box::new(Account {
                 inner: None,
                 error,
+                failure: e.failure,
                 closed_name: None,
                 pending_flush_error: String::new(),
             })
