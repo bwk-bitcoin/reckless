@@ -72,6 +72,7 @@ auto btnCancel() -> Button *;
 auto btnAddAKey() -> Button *;
 auto btnAddPayment() -> Button *;
 auto btnAddPath() -> Button *;
+auto btnAddExternalCoin() -> Button *;
 auto btnClear() -> Button *;
 auto btnCancelSigned() -> Button *;
 // A server row's Connect or Disconnect, saying `label`.

@@ -292,7 +292,7 @@ auto SpSigning::unsignedPsbt() -> std::optional<QByteArray> {
     return m_services.transaction->finalize(m_tx.value());
 }
 
-void SpSigning::restoreImported() {
+void SpSigning::restoreImported(const rust::Vec<SavedPsbtInput> &foreign) {
     auto *send =
         qobject_cast<account::view::Send *>(m_controller->screen("send").value_or(nullptr));
     if (send == nullptr || !m_tx.has_value()) {
@@ -303,6 +303,10 @@ void SpSigning::restoreImported() {
         if (m_tx->inputs.contains(coin.outpoint)) {
             inputs.append(coin);
         }
+    }
+    for (const auto &input : foreign) {
+        inputs.append(
+            {.outpoint = account::services::toQString(input.outpoint), .amount = input.value});
     }
     send->restoreTransaction(*m_tx, inputs, QString());
 }
@@ -439,7 +443,7 @@ void SpSigning::onImportText(const QByteArray &text) {
     }
     m_imported_psbt = account::services::toBytes(result.psbt);
     m_tx = account::services::fromTemplate(result.tx_template);
-    restoreImported();
+    restoreImported(result.foreign_inputs);
     updateButtons();
     emit lockedChanged(true);
     // Done: the transaction shows in Send.

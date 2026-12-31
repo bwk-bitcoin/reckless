@@ -1619,11 +1619,18 @@ titles, endpoints and their presentation), and the amount and fee rules from
   `Accepted` is shown sent. The step also exports the PSBT it would sign as base64 text
   (a `.psbt` file or the clipboard, `account::ExportPsbt`) and imports one
   (`account::ImportPsbt`) through the account itself, not a service: an SP account checks
-  that it spends only its unspent coins and shows it in Send as if crafted there
+  that it spends one of its unspent coins at least and shows it in Send as if crafted there
   (`restoreTransaction()`), Sign signing it; a Multikey account saves it among its saved
   PSBTs once it spends the account's coins on one spend path, or merges it into the saved
   PSBT of the same transaction.
 
+- Send also spends coins of other accounts (`account::view::ExternalCoins`). Its picker lists
+  what `Host::instances()` gives the account's module: the accounts holding an unspent coin
+  on the same network, the coins, then the spend path when a coin has several. A path still
+  timelocked, or one needing a preimage, cannot be picked. The coin goes in
+  `externalInputs` with its account's `registrations()`, whatever the selection mode: the
+  account's own coins complete the amount. A coin its account pushes as spent leaves the
+  transaction, with a message.
 - Settings ends with Backup, which opens `account::view::BackupAccount` over
   `IAccountBackend` (see Backup and restore).
 - History, Coins and the transaction details keep their rows while a label is being edited

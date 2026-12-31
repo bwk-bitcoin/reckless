@@ -142,7 +142,7 @@ auto AccountShell::openFunds(SendSigning *signing, IModule *caller) -> view::Sen
     insertPanel(new qontrol::Panel(new view::History(shared), "history"));
     insertPanel(new qontrol::Panel(new view::Coins(shared), "coins"));
     insertPanel(new qontrol::Panel(new view::Receive(shared, caller), "receive"));
-    auto *send = new view::Send(shared, signing);
+    auto *send = new view::Send(shared, signing, caller);
     insertPanel(new qontrol::Panel(send, "send"));
     return send;
 }

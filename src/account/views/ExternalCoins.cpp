@@ -1,0 +1,483 @@
+#include "account/views/ExternalCoins.h"
+
+#include "catalog/Button.h"
+#include "catalog/SelectRow.h"
+#include "catalog/Variants.h"
+#include "catalog/containers/ModalActions.h"
+#include "catalog/containers/ScrollArea.h"
+#include "catalog/display/Label.h"
+#include "catalog/display/TxIndicators.h"
+#include "catalog/feedback/Notice.h"
+#include "catalog/format.h"
+#include "catalog/inputs/Checkbox.h"
+#include "host/PluginGuard.h"
+#include "i18n/Tr.h"
+#include "interfaces/account.h"
+#include "interfaces/backend/account.h"
+#include "interfaces/backend/blockchain.h"
+#include "interfaces/host.h"
+#include "interfaces/instance.h"
+#include "theme/Palette.h"
+#include "views/utils.h"
+
+#include <QCheckBox>
+#include <QPushButton>
+#include <Qontrol>
+#include <algorithm>
+#include <common.h>
+
+namespace account::view {
+
+using catalog::Label;
+using catalog::LabelRole;
+
+namespace {
+
+const char *const K_INDEX = "index";
+const char *const K_OUTPOINT = "outpoint";
+
+// An unknown chain blocks nothing: the network has the last word.
+auto usable(const plugin::SpendVariant &path) -> bool {
+    return path.requiredPreimages.isEmpty() &&
+           path.availability != plugin::SpendAvailability::Immature &&
+           path.availability != plugin::SpendAvailability::Spent;
+}
+
+} // namespace
+
+// ===== ExternalCoinPicker =====
+
+ExternalCoinPicker::ExternalCoinPicker(const Services &services, IModule *caller,
+                                       const QSet<QString> &taken)
+    : m_services(services),
+      m_taken(taken) {
+    setWindowTitle(TR("btn-add-external-coin"));
+    setWidth(ModalWidth::M);
+    m_actions = new catalog::ModalActions;
+    connect(m_actions, &catalog::ModalActions::backClicked, this,
+            &ExternalCoinPicker::onBackClicked, qontrol::UNIQUE);
+    setFooter(m_actions);
+    view();
+    requestAccounts(caller);
+}
+
+void ExternalCoinPicker::requestAccounts(IModule *caller) {
+    for (auto *instance : Host::get()->instances(caller)) {
+        auto *account = instance->account();
+        if (account == nullptr || !account->implemented()) {
+            continue;
+        }
+        m_sources.append({.account = account});
+        connect(account, qOverload<ReqId, QString>(&IAccount::name), this,
+                &ExternalCoinPicker::onName, qontrol::UNIQUE);
+        connect(account,
+                qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(
+                    &IAccount::coins),
+                this, &ExternalCoinPicker::onCoins, qontrol::UNIQUE);
+        connect(account,
+                qOverload<ReqId, QList<plugin::WalletRegistration>>(&IAccount::registrations), this,
+                &ExternalCoinPicker::onRegistrations, qontrol::UNIQUE);
+        connect(account, &QObject::destroyed, this, &ExternalCoinPicker::onAccountDestroyed,
+                qontrol::UNIQUE);
+    }
+    // Once all are listed: an answer may come during the call, and close an account.
+    auto sources = m_sources;
+    for (const auto &source : sources) {
+        if (source.account != nullptr) {
+            source.account->name();
+        }
+        if (source.account != nullptr) {
+            source.account->registrations();
+        }
+        if (source.account != nullptr) {
+            source.account->coins();
+        }
+    }
+}
+
+void ExternalCoinPicker::view() {
+    if (m_account != nullptr && !m_outpoint.isEmpty() && !coin().has_value()) {
+        m_outpoint.clear();
+    }
+    QString hint;
+    QList<QWidget *> rows;
+    if (m_account == nullptr) {
+        m_outpoint.clear();
+        rows = accountRows();
+        hint = rows.isEmpty() ? TR("external-coin-none") : TR("external-coin-pick-account");
+    } else if (m_outpoint.isEmpty()) {
+        rows = coinRows();
+        hint = rows.isEmpty() ? TR("external-coin-none") : TR("external-coin-pick-coin");
+    } else {
+        rows = pathRows();
+        hint = TR("external-coin-pick-path");
+    }
+
+    auto *text = new Label(hint, LabelRole::Body);
+    text->setWordWrap(true);
+    auto *list = (new qontrol::Column)->spacing(resolve(Spacing::S));
+    for (auto *row : rows) {
+        list->push(row);
+    }
+    auto *scroll = new catalog::ScrollArea;
+    scroll->setFitContent(true);
+    scroll->setWidget(list);
+    auto *page = (new qontrol::Column)->spacing(resolve(Spacing::M))->push(text)->push(scroll);
+    m_actions->setBack(m_account == nullptr ? catalog::ModalActions::Back::None
+                                            : catalog::ModalActions::Back::Back);
+    setWideBody(page);
+    // Later: the row clicked is still in its event.
+    if (m_page != nullptr) {
+        m_page->deleteLater();
+    }
+    m_page = page;
+}
+
+auto ExternalCoinPicker::accountRows() -> QList<QWidget *> {
+    QList<QWidget *> rows;
+    for (qsizetype i = 0; i < m_sources.size(); ++i) {
+        const auto &source = m_sources[i];
+        auto coins = coinsOf(source);
+        if (source.account == nullptr || coins.isEmpty()) {
+            continue;
+        }
+        quint64 total = 0;
+        for (const auto &coin : coins) {
+            total += coin.value;
+        }
+        auto *row = new catalog::SelectRow;
+        row->setTitle(source.name);
+        row->setSub(coinsCount(static_cast<uint64_t>(coins.size())));
+        row->setMeta(toBitcoin(total));
+        row->setProperty(K_INDEX, i);
+        row->setClickable(true);
+        connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onAccountClicked,
+                qontrol::UNIQUE);
+        rows.append(row);
+    }
+    return rows;
+}
+
+auto ExternalCoinPicker::coinRows() -> QList<QWidget *> {
+    QList<QWidget *> rows;
+    for (const auto &source : m_sources) {
+        if (source.account != m_account) {
+            continue;
+        }
+        for (const auto &coin : coinsOf(source)) {
+            auto *row = new catalog::SelectRow;
+            row->setTitle(toBitcoin(coin.value));
+            row->setSub(coin.label.isEmpty() ? shortenOutpoint(coin.outpoint) : coin.label);
+            row->setProperty(K_OUTPOINT, coin.outpoint);
+            bool open = std::ranges::any_of(coin.variants, usable);
+            row->setClickable(open);
+            row->setEnabled(open);
+            if (coin.variants.isEmpty()) {
+                row->setNote(TR("external-coin-no-path"));
+            } else if (!open) {
+                row->setNote(TR("external-coin-locked"));
+            }
+            connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onCoinClicked,
+                    qontrol::UNIQUE);
+            rows.append(row);
+        }
+    }
+    return rows;
+}
+
+auto ExternalCoinPicker::pathRows() -> QList<QWidget *> {
+    QList<QWidget *> rows;
+    auto chosen = coin();
+    if (!chosen.has_value()) {
+        return rows;
+    }
+    for (qsizetype i = 0; i < chosen->variants.size(); ++i) {
+        const auto &path = chosen->variants[i];
+        auto *row = new catalog::SelectRow;
+        row->setTitle(path.display);
+        row->setProperty(K_INDEX, i);
+        row->setClickable(usable(path));
+        row->setEnabled(usable(path));
+        if (!usable(path)) {
+            row->setNote(TR("external-coin-locked"));
+        }
+        connect(row, &catalog::SelectRow::clicked, this, &ExternalCoinPicker::onPathClicked,
+                qontrol::UNIQUE);
+        rows.append(row);
+    }
+    return rows;
+}
+
+auto ExternalCoinPicker::coinsOf(const Source &source) const -> QList<plugin::Coin> {
+    QSet<QString> own;
+    for (const auto &coin : host::ask(m_services.blockchain, &backend::IBlockchain::coins)) {
+        own.insert(coin.outpoint);
+    }
+    auto network = publicNetwork(host::ask(m_services.account, &backend::IAccountBackend::network));
+    QList<plugin::Coin> coins;
+    for (const auto &coin : source.coins) {
+        if (own.contains(coin.outpoint)) {
+            return {};
+        }
+        if (!coin.spent && network == coin.network && !m_taken.contains(coin.outpoint)) {
+            coins.append(coin);
+        }
+    }
+    return coins;
+}
+
+auto ExternalCoinPicker::coin() const -> std::optional<plugin::Coin> {
+    for (const auto &source : m_sources) {
+        if (source.account != m_account) {
+            continue;
+        }
+        for (const auto &coin : coinsOf(source)) {
+            if (coin.outpoint == m_outpoint) {
+                return coin;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+auto ExternalCoinPicker::source() -> Source * {
+    for (auto &source : m_sources) {
+        if (source.account != nullptr && source.account == sender()) {
+            return &source;
+        }
+    }
+    return nullptr;
+}
+
+void ExternalCoinPicker::pick(const plugin::Coin &coin, const plugin::SpendVariant &path) {
+    for (const auto &source : m_sources) {
+        if (source.account == nullptr || source.account != m_account) {
+            continue;
+        }
+        emit picked(m_account, {.outpoint = coin.outpoint,
+                                .amount = coin.value,
+                                .account = source.name,
+                                .variant = path,
+                                .registrations = source.registrations});
+        accept();
+        return;
+    }
+}
+
+// ===== Slots =====
+
+void ExternalCoinPicker::onName([[maybe_unused]] ReqId req_id, const QString &name) {
+    if (auto *answering = source(); answering != nullptr) {
+        answering->name = name;
+        view();
+    }
+}
+
+void ExternalCoinPicker::onCoins([[maybe_unused]] ReqId req_id, const QList<plugin::Coin> &coins) {
+    if (auto *answering = source(); answering != nullptr) {
+        answering->coins = coins;
+        view();
+    }
+}
+
+void ExternalCoinPicker::onRegistrations([[maybe_unused]] ReqId req_id,
+                                         const QList<plugin::WalletRegistration> &registrations) {
+    if (auto *answering = source(); answering != nullptr) {
+        answering->registrations = registrations;
+    }
+}
+
+void ExternalCoinPicker::onAccountDestroyed() {
+    view();
+}
+
+void ExternalCoinPicker::onAccountClicked() {
+    auto index = sender()->property(K_INDEX).toLongLong();
+    m_account = m_sources[index].account;
+    view();
+}
+
+void ExternalCoinPicker::onCoinClicked() {
+    m_outpoint = sender()->property(K_OUTPOINT).toString();
+    auto chosen = coin();
+    if (chosen.has_value() && chosen->variants.size() == 1) {
+        pick(*chosen, chosen->variants.first());
+        return;
+    }
+    view();
+}
+
+void ExternalCoinPicker::onPathClicked() {
+    auto index = sender()->property(K_INDEX).toLongLong();
+    auto chosen = coin();
+    if (!chosen.has_value() || index >= chosen->variants.size()) {
+        view();
+        return;
+    }
+    pick(*chosen, chosen->variants[index]);
+}
+
+void ExternalCoinPicker::onBackClicked() {
+    if (m_outpoint.isEmpty()) {
+        m_account = nullptr;
+    }
+    m_outpoint.clear();
+    view();
+}
+
+// ===== ExternalCoins =====
+
+ExternalCoins::ExternalCoins(const Services &services, IModule *caller)
+    : m_services(services),
+      m_caller(caller) {
+    m_add_btn = catalog::btnAddExternalCoin();
+    m_add_btn->setVisible(m_caller != nullptr);
+    connect(m_add_btn, &QPushButton::clicked, this, &ExternalCoins::onAddClicked, qontrol::UNIQUE);
+    m_notice = new catalog::Notice(catalog::Notice::Tone::Warning);
+    m_notice->setVisible(false);
+    m_column = (new qontrol::Column)
+                   ->spacing(resolve(Spacing::S))
+                   ->push(m_notice)
+                   ->push((new qontrol::Row)->push(m_add_btn)->pushSpacer());
+    m_column->layout()->setContentsMargins(0, 0, 0, 0);
+    setLayout(m_column->layout());
+}
+
+auto ExternalCoins::inputs() const -> QList<backend::ExternalInput> {
+    QList<backend::ExternalInput> inputs;
+    for (const auto &entry : m_entries) {
+        inputs.append(entry.input);
+    }
+    return inputs;
+}
+
+void ExternalCoins::clear() {
+    m_entries.clear();
+    m_notice->setVisible(false);
+    updateRows();
+}
+
+void ExternalCoins::setLocked(bool locked) {
+    bool released = m_locked && !locked;
+    m_locked = locked;
+    setEnabled(!locked);
+    if (!released) {
+        return;
+    }
+    // What changed while locked was left aside.
+    QSet<IAccount *> asked;
+    auto entries = m_entries;
+    for (const auto &entry : entries) {
+        if (entry.account != nullptr && !asked.contains(entry.account)) {
+            asked.insert(entry.account);
+            entry.account->coins();
+        }
+    }
+}
+
+void ExternalCoins::updateRows() {
+    // Later: the box unticked is still in its event.
+    if (m_rows != nullptr) {
+        m_rows->hide();
+        m_rows->deleteLater();
+        m_rows = nullptr;
+    }
+    if (m_entries.isEmpty()) {
+        return;
+    }
+    auto *rows = (new qontrol::Column)
+                     ->spacing(resolve(Spacing::XS))
+                     ->push(new Label(TR("external-coins"), LabelRole::Eyebrow));
+    for (const auto &entry : m_entries) {
+        auto *line = row(entry);
+        connect(line->findChild<catalog::Checkbox *>(), &QCheckBox::toggled, this,
+                &ExternalCoins::onRowToggled, qontrol::UNIQUE);
+        rows->push(line);
+    }
+    m_rows = rows;
+    m_column->push(m_rows);
+    m_rows->show();
+}
+
+auto ExternalCoins::row(const Entry &entry) -> QWidget * {
+    auto *box = new catalog::Checkbox;
+    box->setChecked(true);
+    box->setProperty(K_OUTPOINT, entry.input.outpoint);
+    auto *name = new Label(entry.input.account, LabelRole::Body);
+    name->setTextFormat(Qt::PlainText);
+    return (new qontrol::Row)
+        ->spacing(resolve(Spacing::S))
+        ->push(box)
+        ->push(name)
+        ->push(new Label(shortenOutpoint(entry.input.outpoint), LabelRole::Mono))
+        ->pushSpacer()
+        ->push(catalog::amountLabel(entry.input.amount));
+}
+
+// ===== Slots =====
+
+void ExternalCoins::onAddClicked() {
+    if (m_locked || m_caller == nullptr) {
+        return;
+    }
+    m_notice->setVisible(false);
+    QSet<QString> taken;
+    for (const auto &entry : m_entries) {
+        taken.insert(entry.input.outpoint);
+    }
+    auto *picker = new ExternalCoinPicker(m_services, m_caller, taken);
+    connect(picker, &ExternalCoinPicker::picked, this, &ExternalCoins::onPicked, qontrol::UNIQUE);
+    qontrol::Controller::execModal(picker);
+}
+
+void ExternalCoins::onPicked(IAccount *account, const backend::ExternalInput &input) {
+    if (m_locked) {
+        return;
+    }
+    m_entries.append({.account = account, .input = input});
+    connect(
+        account,
+        qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(&IAccount::coins),
+        this, &ExternalCoins::onCoins, qontrol::UNIQUE);
+    updateRows();
+    emit changed();
+}
+
+void ExternalCoins::onRowToggled(bool checked) {
+    if (checked || m_locked) {
+        return;
+    }
+    auto outpoint = sender()->property(K_OUTPOINT).toString();
+    m_entries.removeIf(
+        [&outpoint](const Entry &entry) { return entry.input.outpoint == outpoint; });
+    updateRows();
+    emit changed();
+}
+
+void ExternalCoins::onCoins([[maybe_unused]] ReqId req_id, const QList<plugin::Coin> &coins) {
+    if (m_locked) {
+        return;
+    }
+    QString account;
+    auto gone = m_entries.removeIf([&](const Entry &entry) {
+        if (entry.account == nullptr || entry.account != sender()) {
+            return false;
+        }
+        bool unspent = std::ranges::any_of(coins, [&entry](const plugin::Coin &coin) {
+            return coin.outpoint == entry.input.outpoint && !coin.spent;
+        });
+        if (!unspent) {
+            account = entry.input.account;
+        }
+        return !unspent;
+    });
+    if (gone == 0) {
+        return;
+    }
+    m_notice->setText(TR("external-coin-gone").arg(account));
+    m_notice->setVisible(true);
+    updateRows();
+    emit changed();
+}
+
+} // namespace account::view

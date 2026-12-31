@@ -50,6 +50,7 @@
 #include "account/Labels.h"
 #include "account/services/ServiceAdapters.h"
 #include "account/views/BackupAccount.h"
+#include "account/views/ExternalCoins.h"
 #include "account/views/RestoreAccount.h"
 #include "account/views/Settings.h"
 #include "catalog/Button.h"
@@ -67,7 +68,9 @@
 #include "host/Host.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
+#include "interfaces/account.h"
 #include "interfaces/backend/account.h"
+#include "interfaces/instance.h"
 #include "modules/keys/DeviceName.h"
 #include "modules/multikey/MusigAccountWidget.h"
 #include "modules/multikey/MusigPlugin.h"
@@ -974,6 +977,218 @@ void accountTypePicker(MenuTab &menu, CreateOnlyModule &plugin, const QByteArray
     });
 }
 
+// An account of another plugin, answering its name and coins at once.
+class LendingAccount final : public IAccount {
+public:
+    [[nodiscard]] auto implemented() const -> bool override {
+        return true;
+    }
+
+    auto name() -> ReqId override {
+        auto request = ++m_next;
+        emit IAccount::name(request, QStringLiteral("Savings"));
+        return request;
+    }
+
+    auto coins() -> ReqId override {
+        auto request = ++m_next;
+        emit IAccount::coins(request, held, std::nullopt);
+        return request;
+    }
+
+    auto registrations() -> ReqId override {
+        auto request = ++m_next;
+        emit IAccount::registrations(
+            request, {{.descriptor = QStringLiteral("wsh"), .alias = QStringLiteral("vault")}});
+        return request;
+    }
+
+    void push() {
+        emit IAccount::coins(0, held, std::nullopt);
+    }
+
+    auto info() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto balance() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto newReceiveAddress() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto newChangeAddress() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto descriptor() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto transactionIds() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto transaction([[maybe_unused]] const QString &txid) -> ReqId override {
+        return ++m_next;
+    }
+
+    auto setLabel([[maybe_unused]] plugin::LabelKind kind, [[maybe_unused]] const QString &id,
+                  [[maybe_unused]] const QString &text) -> ReqId override {
+        return ++m_next;
+    }
+
+    auto savedPsbts() -> ReqId override {
+        return ++m_next;
+    }
+
+    auto updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        return ++m_next;
+    }
+
+    auto addPsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        return ++m_next;
+    }
+
+    auto setPsbtTemplate([[maybe_unused]] const QString &txid,
+                         [[maybe_unused]] const backend::TransactionTemplate &transaction)
+        -> ReqId override {
+        return ++m_next;
+    }
+
+    auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
+        return ++m_next;
+    }
+
+    QList<plugin::Coin> held;
+
+private:
+    ReqId m_next = 0;
+};
+
+class LendingInstance final : public IInstance {
+public:
+    [[nodiscard]] auto id() const -> QString override {
+        return QStringLiteral("lending");
+    }
+
+    void stop() override {
+    }
+
+    auto account() -> IAccount * override {
+        return &lender;
+    }
+
+    auto feed() -> IFeed * override {
+        return nullptr;
+    }
+
+    auto signer() -> ISigner * override {
+        return nullptr;
+    }
+
+    auto theme() -> IThemeProvider * override {
+        return nullptr;
+    }
+
+    LendingAccount lender;
+};
+
+auto lentCoin(const QString &outpoint, const QList<plugin::SpendAvailability> &paths)
+    -> plugin::Coin {
+    plugin::Coin coin{.outpoint = outpoint, .value = 50000, .network = plugin::Network::Regtest};
+    for (auto availability : paths) {
+        coin.variants.append({.pathId = QStringLiteral("path-%1").arg(coin.variants.size()),
+                              .display = QStringLiteral("Path %1").arg(coin.variants.size()),
+                              .availability = availability});
+    }
+    return coin;
+}
+
+auto pickerRows(const account::view::ExternalCoinPicker &picker) -> QList<catalog::SelectRow *> {
+    return picker.m_page->findChildren<catalog::SelectRow *>();
+}
+
+// The picker offers the unspent coins of another account on the same network, a locked path
+// and a coin without one greyed out; the coin picked is spent until unticked, or until its
+// account reports it spent. The account that sends is not offered.
+void externalCoinPicked(IModule *owner) {
+    using plugin::SpendAvailability;
+    const QString twoPaths = QString(64, QLatin1Char('a')) + QStringLiteral(":0");
+    const QString onePath = QString(64, QLatin1Char('b')) + QStringLiteral(":0");
+    const QString locked = QString(64, QLatin1Char('c')) + QStringLiteral(":0");
+    const QString noPath = QString(64, QLatin1Char('d')) + QStringLiteral(":0");
+    LendingInstance instance;
+    auto &account = instance.lender;
+    account.held = {lentCoin(twoPaths, {SpendAvailability::Available, SpendAvailability::Immature}),
+                    lentCoin(onePath, {SpendAvailability::Available}),
+                    lentCoin(locked, {SpendAvailability::Immature}), lentCoin(noPath, {})};
+    auto spent = lentCoin(QString(64, QLatin1Char('e')) + QStringLiteral(":0"),
+                          {SpendAvailability::Available});
+    spent.spent = true;
+    auto elsewhere = lentCoin(QString(64, QLatin1Char('f')) + QStringLiteral(":0"),
+                              {SpendAvailability::Available});
+    elsewhere.network = plugin::Network::Signet;
+    account.held.append({spent, elsewhere});
+    Host::get()->registerInstance(instance.id(), &instance, owner);
+
+    ViewServices fakes;
+    fakes.account.model.network = backend::Network::Regtest;
+    account::view::ExternalCoins external(fakes.services(), owner);
+    {
+        account::view::ExternalCoinPicker picker(fakes.services(), owner, {});
+        QObject::connect(&picker, &account::view::ExternalCoinPicker::picked, &external,
+                         &account::view::ExternalCoins::onPicked, qontrol::UNIQUE);
+        require(pickerRows(picker).size() == 1, "only the account holding coins is offered");
+        emit pickerRows(picker).first()->clicked();
+        auto coins = pickerRows(picker);
+        require(coins.size() == 4, "a spent coin and one of another network are left out");
+        require(coins.at(0)->isEnabled() && coins.at(1)->isEnabled() && !coins.at(2)->isEnabled() &&
+                    !coins.at(3)->isEnabled(),
+                "a coin with no path open yet, or none at all, cannot be picked");
+        emit coins.at(0)->clicked();
+        auto paths = pickerRows(picker);
+        require(paths.size() == 2 && paths.at(0)->isEnabled() && !paths.at(1)->isEnabled(),
+                "of its two paths the locked one is greyed out");
+        emit paths.at(0)->clicked();
+    }
+    auto inputs = external.inputs();
+    require(inputs.size() == 1 && inputs.first().outpoint == twoPaths &&
+                inputs.first().amount == 50000 &&
+                inputs.first().account == QStringLiteral("Savings") &&
+                inputs.first().variant.pathId == QStringLiteral("path-0") &&
+                inputs.first().registrations.size() == 1,
+            "the coin picked is spent through its path, with its account's registrations");
+    {
+        account::view::ExternalCoinPicker picker(fakes.services(), owner, {twoPaths});
+        QObject::connect(&picker, &account::view::ExternalCoinPicker::picked, &external,
+                         &account::view::ExternalCoins::onPicked, qontrol::UNIQUE);
+        emit pickerRows(picker).first()->clicked();
+        require(pickerRows(picker).size() == 3, "a coin already spent here is not offered again");
+        emit pickerRows(picker).first()->clicked();
+    }
+    require(external.inputs().size() == 2, "a coin with one path is picked at once");
+
+    account.held[0].spent = true;
+    external.setLocked(true);
+    account.push();
+    require(external.inputs().size() == 2, "a transaction being signed keeps its coins");
+    external.setLocked(false);
+    require(external.inputs().size() == 1 && external.inputs().first().outpoint == onePath &&
+                !external.m_notice->isHidden(),
+            "a coin spent meanwhile leaves the transaction, with a message");
+    external.m_rows->findChild<catalog::Checkbox *>()->setChecked(false);
+    require(external.inputs().isEmpty(), "unticking a coin takes it out");
+
+    fakes.blockchain.model.coins = {{.outpoint = onePath}};
+    account::view::ExternalCoinPicker own(fakes.services(), owner, {});
+    require(pickerRows(own).isEmpty(), "the account that sends is not offered");
+    Host::get()->removeInstance(instance.id(), owner);
+    QCoreApplication::processEvents();
+}
+
 void builtinBackups() {
     for (const auto &[name, descriptor, plugin] :
          {std::tuple{SP_ACCOUNT, SP_DESCRIPTOR, "sp"},
@@ -1022,6 +1237,7 @@ void builtinBackups() {
         "the launcher lists every module's entries");
     accountTypePicker(*qobject_cast<MenuTab *>(window.m_menu_tab), *createOnlyModule, spBackup,
                       multikeyBackup);
+    externalCoinPicked(createOnlyModule);
     decryptWithScanKey(spBackup, createOnlyModule);
     decryptWithDevice(QStringLiteral("musig"), multikeyBackup, MULTIKEY_PATH, MULTIKEY_XPUB,
                       SP_XPUB, createOnlyModule);

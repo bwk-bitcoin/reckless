@@ -246,8 +246,8 @@ auto MockAccountController::loadPanels() -> void {
     insertPanel(new qontrol::Panel(new account::view::Coins(services), "coins"));
     insertPanel(
         new qontrol::Panel(new account::view::Receive(services, SpModule::get()), "receive"));
-    insertPanel(new qontrol::Panel(new account::view::Send(services, new SpSigning(this, services)),
-                                   "send"));
+    insertPanel(new qontrol::Panel(
+        new account::view::Send(services, new SpSigning(this, services), SpModule::get()), "send"));
 }
 
 // Surface the segwit and taproot sections in the debug Receive view.

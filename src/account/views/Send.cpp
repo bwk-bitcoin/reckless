@@ -3,6 +3,7 @@
 #include "account/Money.h"
 #include "account/RequestId.h"
 #include "account/SendSigning.h"
+#include "account/views/ExternalCoins.h"
 #include "catalog/Button.h"
 #include "catalog/Table.h"
 #include "catalog/Variants.h"
@@ -337,6 +338,7 @@ void Send::restoreTransaction(const backend::TransactionTemplate &transaction,
         m_outputs.insert(m_output_id - 1, output);
     }
     m_selected_coins = inputs;
+    m_external->clear();
     m_auto_selected_outpoints.clear();
     m_auto_coin_selection->setChecked(false);
     m_estimated_fee = transaction.fee;
@@ -369,9 +371,10 @@ void Send::onFeeToggled() {
     onProcess();
 }
 
-Send::Send(const Services &services, SendSigning *signing)
+Send::Send(const Services &services, SendSigning *signing, IModule *caller)
     : m_services(services),
-      m_signing(signing) {
+      m_signing(signing),
+      m_external(new ExternalCoins(services, caller)) {
     qDebug() << "Send::Send()";
     this->init();
     this->doConnect();
@@ -389,6 +392,7 @@ void Send::init() {
     m_add_output_btn = catalog::btnAddPayment();
     m_clear_outputs_btn = catalog::btnClear();
     m_signing->setParent(this);
+    m_external->setParent(this);
     m_last_balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
 
     // Fee toggle: OFF = sats (absolute), ON = sats/vb (rate)
@@ -518,6 +522,8 @@ void Send::doConnect() {
     connect(m_services.transaction, &backend::ITransaction::coinsSelected, this,
             &Send::onCoinsSelected, qontrol::UNIQUE);
     connect(m_services.transaction, &backend::IService::error, this, &Send::onSelectionError,
+            qontrol::UNIQUE);
+    connect(m_external, &ExternalCoins::changed, this, &Send::onExternalCoinsChanged,
             qontrol::UNIQUE);
     connect(m_signing, &SendSigning::lockedChanged, this, &Send::onSigningLocked, qontrol::UNIQUE);
     connect(m_signing, &SendSigning::estimateChanged, this, &Send::onProcess, qontrol::UNIQUE);
@@ -683,6 +689,11 @@ void Send::updateTransactionFlow() {
         }
     } else {
         selectedCoins = m_selected_coins;
+    }
+    auto external =
+        m_preview.has_value() ? m_preview->transaction.externalInputs : m_external->inputs();
+    for (const auto &input : external) {
+        selectedCoins.append({.outpoint = input.outpoint, .amount = input.amount});
     }
 
     auto amounts = m_preview.has_value() ? m_preview->amounts : editableAmounts();
@@ -878,6 +889,7 @@ void Send::applyLocked() {
     m_coin_table->setEnabled(!m_locked);
     m_auto_coin_selection->setEnabled(!m_locked);
     m_clear_inputs_btn->setEnabled(!m_locked);
+    m_external->setLocked(m_locked);
 }
 
 auto Send::inputsView() -> QWidget * {
@@ -886,6 +898,7 @@ auto Send::inputsView() -> QWidget * {
     // Unparent persistent rows
     m_inputs_amounts_row->setParent(nullptr);
     m_auto_summary->setParent(nullptr);
+    m_external->setParent(nullptr);
 
     m_coin_table = new catalog::Table;
     m_coin_table->setHeaderVisible(true);
@@ -930,6 +943,8 @@ auto Send::inputsView() -> QWidget * {
     auto *col = new qontrol::Column;
     col->push(titleRow)->pushSpacer(resolve(Spacing::S))->push(m_auto_summary)->push(m_coin_table);
     col->pushSpacer(resolve(Spacing::XS))->push(m_inputs_amounts_row);
+    col->pushSpacer(resolve(Spacing::S))->push(m_external);
+    m_external->show();
     if (auto *coinsExtra = m_signing->coinsWidget(); coinsExtra != nullptr) {
         col->pushSpacer(resolve(Spacing::M))->push(coinsExtra);
     }
@@ -1036,6 +1051,7 @@ void Send::onClearOutputs() {
 void Send::onClearInputs() {
     qDebug() << "Send::onClearInputs()";
     m_selected_coins.clear();
+    m_external->clear();
     // Only the coin table and the totals change: rebuilding the screen would make it
     // blink.
     updateCoinCheckboxes();
@@ -1152,6 +1168,10 @@ void Send::onCoinsChanged() {
     }
 }
 
+void Send::onExternalCoinsChanged() {
+    onProcess();
+}
+
 void Send::onUpdateSelectedCoinsFromSimulation() {
     qDebug() << "Send::onUpdateSelectedCoinsFromSimulation()";
     m_selected_coins.clear();
@@ -1176,6 +1196,10 @@ auto Send::editableAmounts() -> money::Amounts {
         }
     }
 
+    for (const auto &input : m_external->inputs()) {
+        inputs.append(input.amount);
+    }
+
     QList<quint64> recipients;
     for (auto *out : m_outputs) {
         if (!out->isMax()) {
@@ -1198,8 +1222,8 @@ void Send::onUpdateInputsTotal() {
     m_inputs_total_value->setText(
         QString::number(static_cast<double>(totalSelected) / SATS, 'f', 8) + " BTC");
     m_auto_amount->setText(QString::number(static_cast<double>(totalSelected) / SATS, 'f', 8));
-    m_auto_count->setText(
-        QString("(%1)").arg(coinsCount(static_cast<uint64_t>(m_auto_selected_outpoints.size()))));
+    m_auto_count->setText(QString("(%1)").arg(coinsCount(
+        static_cast<uint64_t>(m_auto_selected_outpoints.size() + m_external->inputs().size()))));
 }
 
 void Send::updateCoinCheckboxes() {
@@ -1360,6 +1384,7 @@ auto Send::txTemplate() -> std::optional<backend::TransactionTemplate> {
             transaction.inputs.append(coin.outpoint);
         }
     }
+    transaction.externalInputs = m_external->inputs();
 
     return transaction;
 }
@@ -1429,8 +1454,13 @@ void Send::onProcess() {
 
 void Send::applyCraft(const backend::CraftResult &result) {
     if (!result.completion.complete) {
-        clearTransaction(result.completion.error.isEmpty() ? TR("send-transaction-invalid")
-                                                           : operationFailedSummary());
+        auto warning = result.completion.error.isEmpty() ? TR("send-transaction-invalid")
+                                                         : operationFailedSummary();
+        // Some coins cannot be spent together: the reason tells which to take out.
+        if (!m_external->inputs().isEmpty() && !result.completion.error.isEmpty()) {
+            warning += QStringLiteral("\n") + result.completion.error;
+        }
+        clearTransaction(warning);
         return;
     }
     const auto &crafted = result.transaction;
@@ -1447,7 +1477,11 @@ void Send::applyCraft(const backend::CraftResult &result) {
     for (const auto &output : crafted.outputs) {
         recipients.append(output.amount);
     }
-    preview.amounts = money::amounts(preview.inputValues, recipients, crafted.fee);
+    auto spentValues = preview.inputValues;
+    for (const auto &input : crafted.externalInputs) {
+        spentValues.append(input.amount);
+    }
+    preview.amounts = money::amounts(spentValues, recipients, crafted.fee);
     m_preview = preview;
 
     // Fill in estimated max amount for MAX outputs

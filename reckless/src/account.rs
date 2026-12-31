@@ -43,8 +43,9 @@ use crate::{
         AccountBackup, AccountTxids, AddressVerifyInfo, BackendErrorKind, BackupBackend,
         BroadcastReport, CoinState, CraftOutcome, FundsSnapshot, LabelEditResult, LabelKind,
         LabelSnapshot, Notification, NotificationFlag, Output, PsbtImport, ReceiveAddress,
-        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails, SpMerge,
-        SpSigningState, TransactionSimulation, TransactionTemplate, TxResult, UnsignedPsbt,
+        ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
+        SavedPsbtInput, SpMerge, SpSigningState, TransactionSimulation, TransactionTemplate,
+        TxResult, UnsignedPsbt,
     },
     psbt_transfer::decode_psbt_text,
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
@@ -1155,14 +1156,17 @@ impl Account {
         let psbt = decode_psbt_text(text)?;
         let coins = self.coins();
         let mut input_outpoints = Vec::new();
+        let mut foreign_inputs = Vec::new();
         let mut input_total: u64 = 0;
         for input in &psbt.inputs {
             let outpoint = input.previous_output.to_string();
             let Some(coin) = coins.iter().find(|coin| coin.outpoint == outpoint) else {
-                input_total += sp_signing::previous_output(input)
+                let value = sp_signing::previous_output(input)
                     .ok_or_else(|| format!("The PSBT does not tell the amount of {outpoint}"))?
                     .value
                     .to_sat();
+                input_total += value;
+                foreign_inputs.push(SavedPsbtInput { outpoint, value });
                 continue;
             };
             if coin.spent {
@@ -1225,6 +1229,7 @@ impl Account {
                 input_outpoints,
                 external_inputs: Vec::new(),
             },
+            foreign_inputs,
         })
     }
 

@@ -89,8 +89,8 @@ protected:
     // The PSBT Sign would sign: the paused one, the imported one, else the crafted transaction
     // finalized (its reason, on failure, in m_finalize_error).
     auto unsignedPsbt() -> std::optional<QByteArray>;
-    // Shows the imported transaction in Send, frozen.
-    void restoreImported();
+    // Shows the imported transaction in Send, frozen, with its inputs of other wallets.
+    void restoreImported(const rust::Vec<SavedPsbtInput> &foreign);
     // Lets go of the prepared or signed transaction, and Send of its payments.
     void dropTransaction();
     // A prepare failure as the user reads it: what failed, then why when known.

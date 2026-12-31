@@ -2136,6 +2136,24 @@ musig-restore-psbts-left
 
 btn-view-transaction => "View transaction"
 
+btn-add-external-coin
+=> "Add external coin";;
+external-coins
+=> "Coins of other accounts";;
+external-coin-pick-account
+=> "Choose the account the coin is from.";;
+external-coin-pick-coin
+=> "Choose the coin to spend.";;
+external-coin-pick-path
+=> "Choose how to spend it.";;
+external-coin-none
+=> "No other open account has a coin to spend on this network.";;
+external-coin-locked
+=> "Locked for now";;
+external-coin-no-path
+=> "Its account does not tell how to spend it";;
+external-coin-gone
+=> "A coin of %1 is no longer available: it left the transaction.";;
 coin-details-title => "Coin"
 
 coin-lock-open => "Available now"

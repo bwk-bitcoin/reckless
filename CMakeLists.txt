@@ -359,6 +359,8 @@ set(RECKLESS_APP_SOURCES
     src/account/views/RestoreAccount.h
     src/account/views/RestoreAccount.cpp
     src/account/SendSigning.h
+    src/account/views/ExternalCoins.h
+    src/account/views/ExternalCoins.cpp
     src/account/views/Send.h
     src/account/views/Send.cpp
     src/modules/sp/SpSigning.h

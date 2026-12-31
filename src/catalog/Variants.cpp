@@ -401,6 +401,11 @@ auto btnAddPath() -> Button * {
         {.role = ButtonRole::Default, .label = TR("musig-create-add-path"), .width = BtnWidth::L});
 }
 
+auto btnAddExternalCoin() -> Button * {
+    return make(
+        {.role = ButtonRole::Default, .label = TR("btn-add-external-coin"), .width = BtnWidth::L});
+}
+
 auto btnClear() -> Button * {
     return make({.role = ButtonRole::Default, .label = TR("common-clear"), .width = BtnWidth::M});
 }

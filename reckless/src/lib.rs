@@ -1139,6 +1139,8 @@ mod ffi {
         pub psbt: Vec<u8>,
         /// Its recipients, absolute fee and inputs.
         pub tx_template: TransactionTemplate,
+        /// The inputs that spend no coin of the account.
+        pub foreign_inputs: Vec<SavedPsbtInput>,
     }
 
     /// What a key is asked to sign of a silent payment account's transaction.

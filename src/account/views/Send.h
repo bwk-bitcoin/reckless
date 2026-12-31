@@ -57,6 +57,7 @@ class Card;
 class TxFlowCard;
 } // namespace catalog
 
+class IModule;
 class QCheckBox;
 #include <qstringlist.h>
 #include <qtmetamacros.h>
@@ -67,6 +68,7 @@ class SendSigning;
 } // namespace account
 
 namespace account::view {
+class ExternalCoins;
 class Send;
 
 class OutputW {
@@ -121,7 +123,8 @@ private:
 class Send : public qontrol::Screen {
     Q_OBJECT
 public:
-    Send(const Services &services, SendSigning *signing);
+    // `caller` is the module the coins of other accounts are read for, null for none.
+    Send(const Services &services, SendSigning *signing, IModule *caller = nullptr);
     // Shows `transaction`, spending `inputs`, frozen: the signing step holds it again.
     void restoreTransaction(const backend::TransactionTemplate &transaction,
                             const QList<backend::Coin> &inputs, const QString &warning);
@@ -152,6 +155,7 @@ public slots:
     void onFeeModeActivated(int index);
     void onFeeTierActivated(int index);
     void onCoinsChanged();
+    void onExternalCoinsChanged();
     void onCoinsSelected(backend::RequestId request_id, const backend::CraftResult &result);
     void onSelectionError(backend::RequestId request_id, const QString &message);
     // The signing step took or let go of a transaction.
@@ -195,7 +199,7 @@ private:
     // A complete crafted transaction and what it spends.
     struct Preview {
         backend::TransactionTemplate transaction;
-        // The value of each input, in order.
+        // The value of each input of the account, in order.
         QList<quint64> inputValues;
         money::Amounts amounts;
     };
@@ -203,6 +207,7 @@ private:
     static constexpr int SPLIT_WIDTH = 1569;
     Services m_services;
     account::SendSigning *m_signing = nullptr;
+    ExternalCoins *m_external = nullptr;
     bool m_locked = false;
     bool m_restored = false;
     bool m_stacked = true;

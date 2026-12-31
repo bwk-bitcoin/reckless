@@ -165,6 +165,7 @@ balance-title => "Balance" => "Saldo"
 balance-unconfirmed => "Unconfirmed" => "Non confermato"
 btn-add-a-key => "+ Add a Key" => "+ Chiave"
 btn-add-a-label => "Add a Label" => "Aggiungi etichetta"
+btn-add-external-coin => "Add external coin" => "Aggiungi moneta esterna"
 btn-add-key => "Add Key" => "Aggiungi chiave"
 btn-add-payment => "+ Add Payment" => "+ Nuovo pagamento"
 btn-add-route => "Add Route" => "Aggiungi percorso"
@@ -375,6 +376,24 @@ endpoint-unavailable
 => "Endpoint is unavailable or unsupported"
 => "Il server non è disponibile o non è supportato";;
 endpoint-unknown => "Unknown endpoint '%1'" => "Server “%1” sconosciuto"
+external-coin-gone
+=> "A coin of %1 is no longer available: it left the transaction."
+=> "Una moneta di %1 non è più disponibile: è uscita dalla transazione.";;
+external-coin-locked => "Locked for now" => "Bloccata per ora"
+external-coin-no-path
+=> "Its account does not tell how to spend it"
+=> "Il suo account non indica come spenderla";;
+external-coin-none
+=> "No other open account has a coin to spend on this network."
+=> "Nessun altro account aperto ha una moneta da spendere su questa rete.";;
+external-coin-pick-account
+=> "Choose the account the coin is from."
+=> "Scegli l'account da cui proviene la moneta.";;
+external-coin-pick-coin
+=> "Choose the coin to spend."
+=> "Scegli la moneta da spendere.";;
+external-coin-pick-path => "Choose how to spend it." => "Scegli come spenderla."
+external-coins => "Coins of other accounts" => "Monete di altri account"
 fee-default => "Default" => "Predefinita"
 fee-fast => "Fast" => "Rapida"
 fee-low => "Low" => "Bassa"
