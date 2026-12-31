@@ -1379,6 +1379,8 @@ public:
         connect(account, &IAccount::psbtSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
         connect(account, &IAccount::labelSaved, this, &PublicReplies::onLabelSaved,
                 qontrol::UNIQUE);
+        connect(account, &IAccount::psbtChanged, this, &PublicReplies::onPsbtChanged,
+                qontrol::UNIQUE);
     }
 
     QHash<ReqId, QStringList> txids;
@@ -1389,6 +1391,7 @@ public:
     QList<ReqId> labelled;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
+    QStringList changed;
 
 public slots:
 
@@ -1410,6 +1413,10 @@ public slots:
 
     void onLabelSaved(ReqId req_id) {
         labelled.append(req_id);
+    }
+
+    void onPsbtChanged(const QString &txid) {
+        changed.append(txid);
     }
 
     void onError(std::optional<ReqId> req_id, [[maybe_unused]] const QString &message) {
@@ -1690,6 +1697,7 @@ void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
     auto first = replies.saved.value(added);
     auto psbts = publicPsbts(account, replies);
     require(psbts.size() == 2 && psbts.contains(first), "beside the finalized spend");
+    require(std::exchange(replies.changed, {}) == QStringList{first}, "the new PSBT is told");
     auto transaction = psbts.value(first).transaction;
     require(transaction.inputs == QStringList{CHAIN_COIN} && transaction.outputs.size() == 1 &&
                 transaction.outputs.first().amount == 40000 && transaction.fee > 0,
@@ -1704,6 +1712,9 @@ void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
     require(psbts.size() == 2 && !psbts.contains(first) &&
                 psbts.value(second).transaction.outputs.first().amount == 30000,
             "it takes the place of the first one");
+    auto told = std::exchange(replies.changed, {});
+    require(told.size() == 2 && told.contains(first) && told.contains(second),
+            "both the transaction replaced and the new one are told");
 
     auto merged = account->addPsbt(psbts.value(second).psbtV2Hex);
     waitFor([&replies, merged] { return replies.saved.contains(merged); }, "the PSBT is taken");

@@ -724,6 +724,7 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
     connect(target, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
             &AccountHandle::onSavedPsbts, qontrol::UNIQUE);
     connect(target, &IAccount::psbtSaved, this, &AccountHandle::onPsbtSaved, qontrol::UNIQUE);
+    connect(target, &IAccount::psbtChanged, this, &AccountHandle::onPsbtChanged, qontrol::UNIQUE);
     connect(target, &IAccount::labelSaved, this, &AccountHandle::onLabelSaved, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QByteArray>(&IAccount::raw), this, &AccountHandle::onRaw,
             qontrol::UNIQUE);
@@ -811,7 +812,8 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request, Gra
     return reqId;
 }
 
-void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emit_answer) {
+void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emit_answer,
+                          Grant pushed) {
     // Authorization runs an event loop: the account's emitting native stack stays mapped.
     m_host->enterFrame(m_owner);
     m_host->enterFrame(m_module);
@@ -823,10 +825,8 @@ void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emi
             }
         });
     QPointer<AccountHandle> guard(this);
-    bool pushed = !req_id.has_value() || *req_id == 0;
-    if (pushed) {
-        // An update the account pushes goes to every caller allowed to use accounts.
-        auto allowed = m_host->allowed(m_module, Grant::Account, false);
+    if (!req_id.has_value() || *req_id == 0) {
+        auto allowed = m_host->allowed(m_module, pushed, false);
         if (guard != nullptr && m_target != nullptr && allowed) {
             emit_answer();
         }
@@ -971,6 +971,10 @@ void AccountHandle::onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &p
 
 void AccountHandle::onPsbtSaved(ReqId req_id, const QString &txid) {
     relay(req_id, [this, req_id, txid]() { emit psbtSaved(req_id, txid); });
+}
+
+void AccountHandle::onPsbtChanged(const QString &txid) {
+    relay(std::nullopt, [this, txid]() { emit psbtChanged(txid); }, Grant::Psbts);
 }
 
 void AccountHandle::onLabelSaved(ReqId req_id) {

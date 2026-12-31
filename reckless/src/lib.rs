@@ -3747,6 +3747,9 @@ mod ffi {
         /// change index durably, refusing one another transaction took.
         fn save_draft(self: &MusigAccount, replaced: &str, draft: PsbtDraft) -> SavedPsbtImport;
         fn saved_psbt_error(self: &MusigAccount) -> String;
+        /// The hex txid of each saved PSBT created, changed or deleted since the last call,
+        /// or since the account was opened.
+        fn take_changed_psbts(self: &MusigAccount) -> Vec<String>;
         fn active_attempt(self: &MusigAccount) -> MusigAttemptSnapshot;
         fn clear_active_attempt(self: &MusigAccount) -> bool;
         fn accept_signed_progress(self: &MusigAccount, answer: &str) -> MusigAttemptSnapshot;

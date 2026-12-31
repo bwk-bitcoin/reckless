@@ -103,6 +103,7 @@ public slots:
     void onTransaction(ReqId request, const plugin::TransactionDetails &transaction);
     // A saved label or PSBT.
     void onAnswered(ReqId request);
+    void onPsbtChanged(const QString &txid);
     void onError(std::optional<ReqId> request, const QString &message);
 
 private:

@@ -232,6 +232,7 @@ private slots:
     void onLabelSaved(ReqId req_id);
     void onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &psbts);
     void onPsbtSaved(ReqId req_id, const QString &txid);
+    void onPsbtChanged(const QString &txid);
     void onRaw(ReqId req_id, const QByteArray &response);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
@@ -241,8 +242,10 @@ protected:
     // id is known, so the answers given during the call wait for it.
     auto forward(const std::function<ReqId(IAccount *)> &request, Grant grant = Grant::Account)
         -> ReqId;
-    // Passes an answer on now, or once the call underway has returned its id.
-    void relay(std::optional<ReqId> req_id, std::function<void()> emit_answer);
+    // Passes an answer on now, or once the call underway has returned its id. An update the
+    // account pushes, with no request, goes to a caller holding `pushed`.
+    void relay(std::optional<ReqId> req_id, std::function<void()> emit_answer,
+               Grant pushed = Grant::Account);
 
 private:
     HostImpl *m_host = nullptr;

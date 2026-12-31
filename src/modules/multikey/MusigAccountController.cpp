@@ -1435,7 +1435,13 @@ void MusigAccountController::startStorage() {
     if (m_storage_thread != nullptr || m_storage_queue.empty() || m_stopping) {
         return;
     }
-    m_storage_thread = QThread::create(m_storage_queue.front().work);
+    // Every change of a saved PSBT is made by a storage work.
+    m_changed_psbts = std::make_shared<rust::Vec<rust::String>>();
+    m_storage_thread = QThread::create([account = &*m_account.value(), changed = m_changed_psbts,
+                                        work = m_storage_queue.front().work] {
+        work();
+        *changed = account->take_changed_psbts();
+    });
     connect(m_storage_thread, &QThread::finished, this, &MusigAccountController::onStorageFinished,
             qontrol::UNIQUE);
     startAcceptedWorker(m_storage_thread);
@@ -1448,7 +1454,11 @@ void MusigAccountController::onStorageFinished() {
     }
     auto done = std::move(m_storage_queue.front().done);
     m_storage_queue.pop_front();
+    auto changed = std::exchange(m_changed_psbts, nullptr);
     done();
+    for (const auto &txid : *changed) {
+        emit psbtChanged(toQString(txid));
+    }
     startStorage();
     // `done` may have started the change itself: it holds the account since.
     if (m_endpoint_busy && m_endpoint_account == nullptr && m_storage_queue.empty()) {

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     str::FromStr,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -35,8 +35,30 @@ struct SavedPsbtStateInternal {
 pub(crate) struct SavedPsbtStore {
     location: SavedPsbtLocation,
     records: Vec<SavedPsbtRecord>,
+    /// The records as take_changed() last told them, by id.
+    told: BTreeMap<String, ToldPsbt>,
     load_error: String,
     save_error: String,
+}
+
+/// What a caller is told of a record.
+#[derive(Clone, PartialEq, Eq)]
+struct ToldPsbt {
+    psbt_v2_hex: String,
+    label: String,
+    finalized: bool,
+    broadcast: bool,
+}
+
+impl From<&SavedPsbtRecord> for ToldPsbt {
+    fn from(record: &SavedPsbtRecord) -> Self {
+        Self {
+            psbt_v2_hex: record.current_psbt_v2_hex.clone(),
+            label: record.label.clone(),
+            finalized: !record.finalized_tx_hex.is_empty(),
+            broadcast: record.broadcast,
+        }
+    }
 }
 
 enum SavedPsbtLocation {
@@ -70,6 +92,7 @@ impl SavedPsbtStore {
         let mut store = Self {
             location,
             records: Vec::new(),
+            told: BTreeMap::new(),
             load_error: String::new(),
             save_error: String::new(),
         };
@@ -79,7 +102,38 @@ impl SavedPsbtStore {
                 "Saved PSBTs could not be loaded: {error}. The file will not be overwritten; new progress is only in memory and is not persisted"
             );
         }
+        store.told = store.tellable();
         store
+    }
+
+    fn tellable(&self) -> BTreeMap<String, ToldPsbt> {
+        self.records
+            .iter()
+            .map(|record| (record.id.clone(), record.into()))
+            .collect()
+    }
+
+    /// The txid of each PSBT saved, changed or deleted since the last call, or since the
+    /// store was loaded. One replaced by another transaction gives both txids.
+    pub(crate) fn take_changed(&mut self) -> BTreeSet<Txid> {
+        let now = self.tellable();
+        let before = std::mem::replace(&mut self.told, now);
+        let gone = before
+            .iter()
+            .filter(|(id, told)| self.told.get(*id) != Some(told));
+        let new = self
+            .told
+            .iter()
+            .filter(|(id, told)| before.get(*id) != Some(told));
+        gone.chain(new)
+            .filter_map(|(id, told)| match decode_psbt(&told.psbt_v2_hex) {
+                Ok(psbt) => Some(psbt.unsigned_tx.compute_txid()),
+                Err(error) => {
+                    log::error!("saved PSBT {id} not read: {error}");
+                    None
+                }
+            })
+            .collect()
     }
 
     fn read(&mut self) -> Result<(), String> {
@@ -633,7 +687,7 @@ pub(crate) fn mutation_error(error: String) -> SavedPsbtMutation {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{collections::BTreeSet, fs};
 
     use bitcoin::{
         absolute::LockTime,
@@ -780,6 +834,50 @@ mod tests {
             vec![marker; 32],
         );
         v2(&psbt)
+    }
+
+    #[test]
+    fn each_change_of_a_saved_psbt_is_told_once() {
+        let tmp = TempDir::new().expect("temporary state directory");
+        let path = tmp.path().join("saved_psbts.json");
+        let (template, spend, psbt) = fixture();
+        let first = psbt.unsigned_tx.compute_txid();
+        let mut other = psbt.clone();
+        other.unsigned_tx.lock_time = LockTime::from_consensus(1);
+        let second = other.unsigned_tx.compute_txid();
+        let mut store = SavedPsbtStore::load(path.clone());
+        assert!(store.take_changed().is_empty(), "nothing saved yet");
+
+        let id = store
+            .create(template.clone(), spend.clone(), v2(&psbt))
+            .expect("saved record")
+            .record_id;
+        assert_eq!(store.take_changed(), BTreeSet::from([first]), "created");
+        assert!(store.take_changed().is_empty(), "told once");
+
+        store.update(&id, &v2(&psbt)).expect("the same PSBT");
+        assert!(store.take_changed().is_empty(), "nothing changed in it");
+        store
+            .update(&id, &signing_progress(&psbt, 1))
+            .expect("signing progress");
+        assert_eq!(store.take_changed(), BTreeSet::from([first]), "signed");
+        store.label(&id, "rent".into()).expect("label");
+        assert_eq!(store.take_changed(), BTreeSet::from([first]), "labelled");
+
+        store
+            .replace(&id, template, spend, v2(&other))
+            .expect("another transaction");
+        assert_eq!(
+            store.take_changed(),
+            BTreeSet::from([first, second]),
+            "the transaction replaced and the one taking its place"
+        );
+        assert!(
+            SavedPsbtStore::load(path).take_changed().is_empty(),
+            "a PSBT loaded is no change"
+        );
+        store.delete(&id).expect("delete");
+        assert_eq!(store.take_changed(), BTreeSet::from([second]), "deleted");
     }
 
     #[test]

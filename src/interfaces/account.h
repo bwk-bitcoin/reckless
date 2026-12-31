@@ -102,6 +102,11 @@ signals:
     void savedPsbts(ReqId req_id, QList<plugin::SavedPsbt> psbts);
     // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as the PSBT of hex txid `txid`.
     void psbtSaved(ReqId req_id, QString txid);
+    // The saved PSBT of hex txid `txid` was created, signed, changed, labelled, finalized,
+    // broadcast or deleted, by the user or through this interface: savedPsbts() tells what it
+    // is now. A transaction changed for another gives both txids, the former no longer saved.
+    // Needs the PSBTs grant with the Accounts one. An sp account never emits it.
+    void psbtChanged(QString txid);
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);
 

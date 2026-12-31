@@ -204,6 +204,8 @@ signals:
     void psbtImported(SavedPsbtImport result);
     void psbtsRead(ReqId req_id, SavedPsbtList result);
     void psbtSaved(ReqId req_id, SavedPsbtImport result);
+    // The saved PSBT of hex txid `txid` was created, changed or deleted.
+    void psbtChanged(QString txid);
     void sessionCleared();
     // chooseBlockchainBackend() was refused or could not save: the backend is unchanged.
     void blockchainBackendFailed(QString message);
@@ -395,6 +397,8 @@ private:
 
     std::deque<StorageWork> m_storage_queue;
     QThread *m_storage_thread = nullptr;
+    // The saved PSBTs the running storage work changed, by txid.
+    std::shared_ptr<rust::Vec<rust::String>> m_changed_psbts;
     bool m_finalizing = false;
     bool m_broadcast_pending = false;
     // The signers of the spend path of the prepared transaction.

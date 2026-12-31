@@ -1843,6 +1843,20 @@ impl MusigAccount {
         })
     }
 
+    pub fn take_changed_psbts(&self) -> Vec<String> {
+        match self.saved_store() {
+            Ok(mut store) => store
+                .take_changed()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            Err(error) => {
+                log::error!("saved PSBT changes not read: {error}");
+                Vec::new()
+            }
+        }
+    }
+
     pub fn saved_psbt_error(&self) -> String {
         match self.saved_store() {
             Ok(store) => store.error(),

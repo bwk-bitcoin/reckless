@@ -49,6 +49,8 @@ MusigAccountAdapter::MusigAccountAdapter(MusigAccountController *controller)
                 &MusigAccountAdapter::onPsbtsRead, qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::psbtSaved, this,
                 &MusigAccountAdapter::onPsbtSaved, qontrol::UNIQUE);
+        connect(m_controller, &MusigAccountController::psbtChanged, this, &IAccount::psbtChanged,
+                qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::blockchainBackendChanged, this,
                 &MusigAccountAdapter::onBackendChanged, qontrol::UNIQUE);
         connect(m_controller, &MusigAccountController::updateCoins, this,

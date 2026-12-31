@@ -293,6 +293,8 @@ void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
                      qontrol::UNIQUE);
     QObject::connect(&handle, &IAccount::psbtSaved, &spy, &TransactionSpy::onAnswered,
                      qontrol::UNIQUE);
+    QObject::connect(&handle, &IAccount::psbtChanged, &spy, &TransactionSpy::onPsbtChanged,
+                     qontrol::UNIQUE);
     const auto kind = plugin::LabelKind::Transaction;
 
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
@@ -311,10 +313,14 @@ void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
             "the Labels grant gives the labels alone");
     emit target.labelSaved(ClosingAccount::LABEL_REQUEST);
     require(spy.answers() == 1, "the saved label is answered");
+    emit target.psbtChanged(QStringLiteral("ab"));
+    require(spy.txids().isEmpty(), "a changed PSBT is not told without the PSBTs grant");
 
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Allowed);
     require(handle.updatePsbt(QStringLiteral("00")) == ClosingAccount::PSBT_REQUEST,
             "the PSBTs grant gives them");
+    emit target.psbtChanged(QStringLiteral("ab"));
+    require(spy.txids() == QStringList{QStringLiteral("ab")}, "and tells the ones that change");
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
     emit target.psbtSaved(ClosingAccount::PSBT_REQUEST, QStringLiteral("ab"));
     require(spy.answers() == 1, "a grant withdrawn meanwhile withholds the answer");
@@ -465,6 +471,10 @@ void TransactionSpy::onTransaction([[maybe_unused]] ReqId request,
 
 void TransactionSpy::onAnswered([[maybe_unused]] ReqId request) {
     ++m_answers;
+}
+
+void TransactionSpy::onPsbtChanged(const QString &txid) {
+    m_txids.append(txid);
 }
 
 void TransactionSpy::onError(std::optional<ReqId> request,

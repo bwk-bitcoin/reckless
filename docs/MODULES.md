@@ -2111,7 +2111,11 @@ does in Reckless.
   goes to the account. A path may need hash preimages, its variant's
   `requiredPreimages`: the transaction waits for them once signed.
 
-Nothing is emitted when a saved PSBT changes: ask again.
+`psbtChanged(txid)` is emitted when a saved PSBT is created, signed, changed, labelled,
+finalized, broadcast or deleted, whether by the user or by a plugin, to the plugins holding
+the PSBTs grant. It carries no PSBT: `savedPsbts()` tells what it is now, or that it is gone.
+When `setPsbtTemplate()` changes a transaction, both its former txid and its new one are
+told. An SP account saves none and never emits it.
 
 ### Signing and contribution stages
 
