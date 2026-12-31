@@ -58,6 +58,7 @@ use crate::{
     keys::{DescriptorEntry, Error, KeyManager, KeyRecord, KeyStore, KEYS_DIR_NAME},
     musig::MUSIG_PLUGIN_ID,
     services::{FIRST_RECEIVE_INDEX, SEGWIT_KIND, TAPROOT_KIND},
+    state_crypt::device_path,
 };
 
 const SP_PLUGIN_ID: &str = "sp";
@@ -67,6 +68,8 @@ const PROPRIETARY_KEY: &str = "silent";
 /// In that object: what Keys holds of the account's keys, by fingerprint, and the saved PSBTs.
 const KEYS_ENTRY: &str = "keys";
 const SAVED_PSBTS_ENTRY: &str = "saved_psbts";
+/// The index of the xpub SP backups are encrypted to, under the app's own path.
+const SP_BACKUP_KEY_INDEX: u32 = 0;
 /// How many accounts' scan paths a backup that names no path is tried at: as many as the
 /// common paths of BIP138.
 const SCAN_ACCOUNTS: u32 = 10;
@@ -509,8 +512,22 @@ fn policy_keying(descriptor: &str) -> Result<Keying, String> {
     })
 }
 
-/// An SP account's backup is encrypted to its scan secret alone. It names no path: one in
-/// a BIP138 header is that of a public key it is encrypted to.
+/// The path of the xpub an SP account's backup is also encrypted to, beside its scan secret.
+/// Under the app's own path, as the state's unlock key: no wallet exports it, unlike an
+/// account's xpub.
+fn sp_backup_key() -> Result<DerivationPath, String> {
+    device_path(SP_BACKUP_KEY_INDEX)
+}
+
+pub fn sp_backup_key_path() -> String {
+    sp_backup_key()
+        .map(|path| path_text(&path))
+        .unwrap_or_default()
+}
+
+/// An SP account's backup is encrypted to its scan secret, and to its key's xpub at
+/// `sp_backup_key()` once Keys holds it, which any device of the seed gives. It names that
+/// path alone: one in a BIP138 header is that of a public key.
 /// The backup carries the scan secret (in the sp() descriptor) and is keyed by it: a
 /// knowing departure from BIP138, which asks to remove private material and to key by
 /// public keys. Unlike the spend key, which the SP address shows, and the sub-accounts'
@@ -521,11 +538,27 @@ fn scan_keying(config: &Config) -> Result<Keying, String> {
     let scan = sp
         .scan_secret_key(&Secp256k1::new())
         .map_err(|e| e.to_string())?;
-    Ok(Keying {
+    let mut keying = Keying {
         keys: Zeroizing::new(vec![scan.secret_bytes()]),
         paths: vec![],
         excluded: vec![],
-    })
+    };
+    let Some((fingerprint, _)) = sp.origin() else {
+        return Ok(keying);
+    };
+    let path = sp_backup_key()?;
+    let xpub = key_store(config).load(fingerprint).ok().and_then(|record| {
+        let mut entries = record.xpubs.into_iter();
+        entries.find(|entry| entry.path == path)
+    });
+    match xpub {
+        Some(entry) => {
+            keying.keys.push(xonly(&entry.xpub.public_key));
+            keying.paths.push(path);
+        }
+        None => keying.excluded.push(format!("[{fingerprint}/{path}]")),
+    }
+    Ok(keying)
 }
 
 fn keying(config: &Config) -> Result<Keying, String> {
@@ -916,7 +949,7 @@ fn decrypted(items: Vec<Item>) -> Result<Plaintext, Failure> {
 }
 
 /// The paths of the keys that may open `encrypted`: the ones it names, else the common ones
-/// of BIP138 and the scan paths, as an SP account's backup names none.
+/// of BIP138 and the scan paths, as an SP account's backup may name none.
 fn lookup_paths(encrypted: &Encrypted) -> Vec<DerivationPath> {
     let mut paths = encrypted.lookup_paths();
     if !encrypted.names_paths() {

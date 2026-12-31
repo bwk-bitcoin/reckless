@@ -114,17 +114,29 @@ pub fn sp_descriptor(
     network: Network,
     password: Password,
 ) -> Result<SpDescriptor, Error> {
+    sp_descriptor_and_xpub(record, network, password, &DerivationPath::master())
+        .map(|(descriptor, _)| descriptor)
+}
+
+/// As `sp_descriptor`, with the xpub at `path`, from one opening of the envelope.
+pub fn sp_descriptor_and_xpub(
+    record: &KeyRecord,
+    network: Network,
+    password: Password,
+    path: &DerivationPath,
+) -> Result<(SpDescriptor, Xpub), Error> {
     let mnemonic = crypto::open_mnemonic(record, network, password)?;
     let signer = HotSigner::new_from_mnemonics(network, mnemonic.as_str())
         .map_err(|e| Error::Signer(e.to_string()))?;
     let account = sp_account()?;
-    Ok(watch_only_sp_descriptor(
+    let descriptor = watch_only_sp_descriptor(
         signer.fingerprint(),
         network,
         account,
         signer.private_key_at(&scan_path(network, account)),
         signer.public_key_at(&spend_path(network, account)),
-    ))
+    );
+    Ok((descriptor, signer.xpub(path).xkey))
 }
 
 /// The watch-only sp() descriptor of the BIP-352 `account` of the key `fingerprint`,

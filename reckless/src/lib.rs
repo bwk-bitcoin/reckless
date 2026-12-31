@@ -1698,6 +1698,8 @@ mod ffi {
         pub wrong_password: bool,
         /// The sp() descriptor, origin included. Empty on error.
         pub descriptor: String,
+        /// The xpub at `sp_backup_key_path()`. Empty on error.
+        pub backup_xpub: String,
     }
 
     /// Result of converting a PSBT v2 into its v0 base64 payload for a USB signing
@@ -2688,6 +2690,9 @@ mod ffi {
             store_common_paths: bool,
         ) -> DescriptorBackupResult;
 
+        /// The path of the xpub an SP account's backup is encrypted to beside its scan
+        /// secret, once Keys holds it.
+        fn sp_backup_key_path() -> String;
         /// What the account backup `backup` holds, an encrypted one opened with one of
         /// `keys` (xpubs, or the sp() descriptor a key gives, whose scan secret opens an SP
         /// backup) or with `mnemonic` (empty for none): `Locked`, with the paths of the keys
@@ -4442,7 +4447,7 @@ fn failed_psbt_file(error: String) -> ffi::PsbtFileResult {
 }
 
 // Re-export main types
-pub use account_backup::{inspect_account_backup, restore_account_backup};
+pub use account_backup::{inspect_account_backup, restore_account_backup, sp_backup_key_path};
 pub use account_recovery::recreate_account;
 pub use account_storage::{
     delete_musig_account, delete_sp_account, musig_account_delete_check, sp_account_delete_check,

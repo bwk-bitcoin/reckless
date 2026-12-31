@@ -8,6 +8,7 @@
 #include "modules/keys/modals/Unseal.h"
 #include "theme/Palette.h"
 
+#include <QDebug>
 #include <QDialog>
 #include <QTimer>
 #include <Qontrol>
@@ -234,13 +235,22 @@ void HotRouteFlow::onHotSigned(ReqId req_id, bool is_ok, const QString &psbt_v2_
     answer(AnswerKind::Signed, is_ok, psbt_v2_hex, error, wrong_password, musig_session);
 }
 
-void HotRouteFlow::onHotDescriptorFetched(ReqId req_id, bool is_ok, const QString &descriptor,
-                                          const QString &error, bool wrong_password) {
+void HotRouteFlow::onHotDescriptorFetched(ReqId req_id, const HotSpDescriptorResult &result) {
     if (m_hot_req == 0 || req_id != m_hot_req) {
         return;
     }
     m_hot_req = 0;
-    answer(AnswerKind::Descriptor, is_ok, descriptor, error, wrong_password, false);
+    if (result.is_ok) {
+        // The xpub its account's backups are encrypted to, derived with the same password.
+        auto cached =
+            module()->cacheXpub(row().fingerprint, KeysModule::toQt(::sp_backup_key_path()),
+                                KeysModule::toQt(result.backup_xpub));
+        if (!cached.is_ok) {
+            qWarning() << "keys:" << KeysModule::toQt(cached.error);
+        }
+    }
+    answer(AnswerKind::Descriptor, result.is_ok, KeysModule::toQt(result.descriptor),
+           KeysModule::toQt(result.error), result.wrong_password, false);
 }
 
 void HotRouteFlow::onHotXpubFetched(ReqId req_id, bool is_ok, const QString &xpub,

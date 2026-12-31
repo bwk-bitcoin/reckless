@@ -68,6 +68,7 @@ auto main(int argc, char *argv[]) -> int {
     qRegisterMetaType<qr::QrRender>();
     qRegisterMetaType<qr::QrScan>();
     qRegisterMetaType<MnemonicResult>();
+    qRegisterMetaType<HotSpDescriptorResult>();
     qRegisterMetaType<KeyInfoResult>();
     qRegisterMetaType<std::optional<ReqId>>();
     qRegisterMetaType<plugin::SignError>();

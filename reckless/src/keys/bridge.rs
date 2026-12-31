@@ -28,6 +28,7 @@ use bwk_sp::bwk_tx::bwk_psbt::Error as PsbtV2Error;
 use zeroize::Zeroizing;
 
 use crate::{
+    account_backup::sp_backup_key_path,
     config::{datadir, list_configs, Config},
     error::BackendFailure,
     ffi,
@@ -35,8 +36,8 @@ use crate::{
     keys::{
         crypto::{open_mnemonic, Password},
         hot::{
-            create_sessions, publish_cached, seal_mnemonic, sign_hot, sp_descriptor, xpub_at,
-            CachedPublication,
+            create_sessions, publish_cached, seal_mnemonic, sign_hot, sp_descriptor_and_xpub,
+            xpub_at, CachedPublication,
         },
         ledger_nonces::{self, Fetch, SessionSource, Signing},
         manager::{
@@ -1653,12 +1654,17 @@ pub fn hot_sp_descriptor(material: &HotMaterial, password: &str) -> ffi::HotSpDe
         Ok(pair) => pair,
         Err(e) => return failed_hot_sp_descriptor(e),
     };
-    match sp_descriptor(record, *network, password) {
-        Ok(descriptor) => ffi::HotSpDescriptorResult {
+    let path = match DerivationPath::from_str(&sp_backup_key_path()) {
+        Ok(path) => path,
+        Err(e) => return failed_hot_sp_descriptor(&format!("invalid backup key path: {e}")),
+    };
+    match sp_descriptor_and_xpub(record, *network, password, &path) {
+        Ok((descriptor, xpub)) => ffi::HotSpDescriptorResult {
             is_ok: true,
             error: String::new(),
             wrong_password: false,
             descriptor: descriptor.to_string(),
+            backup_xpub: xpub.to_string(),
         },
         Err(e) => ffi::HotSpDescriptorResult {
             wrong_password: matches!(e, Error::WrongPassword),
@@ -2577,6 +2583,7 @@ fn failed_hot_sp_descriptor(error: &str) -> ffi::HotSpDescriptorResult {
         error: error.to_string(),
         wrong_password: false,
         descriptor: String::new(),
+        backup_xpub: String::new(),
     }
 }
 

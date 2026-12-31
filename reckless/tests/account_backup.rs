@@ -24,12 +24,14 @@ use reckless::{
     app_set_last_endpoint,
     backup::{encrypt_descriptor, Encrypted},
     bip139::WalletBackup,
+    config::datadir,
     config_from_file, create_musig_account, create_sp_account, inspect_account_backup,
+    keys::{KeyManager, KeyManagerImpl, KeyRecord, KeyStore, KEYS_DIR_NAME},
     new_account_offline, new_keys_module, new_musig_account_offline, restore_account_backup,
-    review_policy, save_allow_locked_paths, saved_key_name, segwit_descriptor_for, BackendServer,
-    BackupBackend, BackupContents, BackupEndpoint, BackupFailure, BackupRestore, LabelKind,
-    LabelSnapshot, MusigCreationRequest, Network, PolicyLocktime, SpCreationRequest,
-    MUSIG_PLUGIN_ID,
+    review_policy, save_allow_locked_paths, saved_key_name, segwit_descriptor_for,
+    sp_backup_key_path, BackendServer, BackupBackend, BackupContents, BackupEndpoint,
+    BackupFailure, BackupRestore, LabelKind, LabelSnapshot, MusigCreationRequest, Network,
+    PolicyLocktime, SpCreationRequest, MUSIG_PLUGIN_ID,
 };
 
 use common::{cleanup_test_account, descriptor_from_mnemonic, test_account_name, TEST_MNEMONIC};
@@ -41,6 +43,11 @@ const OTHER_MNEMONIC: &str =
     "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const SPEND_PATH: &str = "m/352'/1'/0'/0'/0";
 const SCAN_PATH: &str = "m/352'/1'/0'/1'/0";
+/// The path of the xpub an SP backup is encrypted to beside the scan secret.
+const BACKUP_KEY_PATH: &str = "m/45'/1936225652'/0'";
+/// The mnemonic of the one key a test puts in Keys.
+const KEYED_MNEMONIC: &str =
+    "letter advice cage absurd amount doctor acoustic avoid letter advice cage above";
 const SEGWIT_PATH: &str = "m/84'/1'/0'";
 const NOT_A_BACKUP: &str = "expected a BIP138 encrypted backup of a BIP139 wallet backup or of \
                             a descriptor, a BIP139 wallet backup or a descriptor";
@@ -247,7 +254,15 @@ fn sp_backup(name: &str) -> Vec<u8> {
     }
     let backup = account.backup();
     assert!(backup.is_ok, "back the SP account up: {}", backup.error);
-    assert!(backup.excluded.is_empty(), "every SP key opens the backup");
+    assert_eq!(
+        backup.excluded,
+        [format!(
+            "[{}/{}]",
+            test_signer().fingerprint(),
+            BACKUP_KEY_PATH.trim_start_matches("m/")
+        )],
+        "Keys holds no xpub of the key to encrypt to: it is told"
+    );
     assert!(
         account.shutdown_backend().is_empty(),
         "close the SP account"
@@ -672,6 +687,77 @@ fn an_sp_backup_opens_with_the_scan_secret_and_never_with_a_public_key() {
     assert!(
         !config_from_file(name).is_ok(),
         "no account is left by a refused restore"
+    );
+}
+
+#[test]
+fn an_sp_backup_is_also_encrypted_to_the_xpub_keys_holds() {
+    let network = bitcoin::Network::Regtest;
+    let signer = HotSigner::new_from_mnemonics(network, KEYED_MNEMONIC).expect("signer");
+    let path = DerivationPath::from_str(BACKUP_KEY_PATH).expect("backup key path");
+    assert_eq!(
+        sp_backup_key_path(),
+        BACKUP_KEY_PATH,
+        "every backup made depends on this path"
+    );
+    let xpub = signer.xpub(&path).xkey;
+    let store = KeyStore::new(datadir().join(KEYS_DIR_NAME), network);
+    let mut keys = KeyManager::new(store, network).expect("open the key store");
+    keys.add_key(KeyRecord::new(signer.fingerprint(), network, "sp".into()))
+        .expect("add the key");
+    keys.cache_xpub(signer.fingerprint(), path, xpub)
+        .expect("cache its xpub");
+
+    let name = test_account_name();
+    let descriptor = descriptor_from_mnemonic(KEYED_MNEMONIC, Network::Regtest);
+    let created = create_sp_account(SpCreationRequest {
+        account_name: name.clone(),
+        network: Network::Regtest,
+        descriptor: descriptor.clone(),
+        blindbit_url: BLINDBIT.into(),
+        electrum_url: ELECTRUM.into(),
+        ..Default::default()
+    });
+    assert!(created.is_ok, "create the SP account: {}", created.error);
+    let mut account = new_account_offline(&config_from_file(name.clone()));
+    let backup = account.backup();
+    assert!(
+        account.shutdown_backend().is_empty(),
+        "close the SP account"
+    );
+    cleanup_test_account(&name);
+    keys.remove_key(signer.fingerprint(), true)
+        .expect("remove the key");
+    assert!(backup.is_ok, "back the SP account up: {}", backup.error);
+    assert!(
+        backup.excluded.is_empty(),
+        "its key opens it: {:?}",
+        backup.excluded
+    );
+
+    let bytes: Vec<u8> = backup.bytes.into_iter().collect();
+    let locked = inspect_account_backup(&bytes, vec![], String::new());
+    assert_refused(&locked, BackupFailure::Locked, "no key");
+    assert_eq!(
+        locked.derivation_paths,
+        [BACKUP_KEY_PATH],
+        "it names the path of the xpub alone, not the scan path"
+    );
+    for (what, given, mnemonic) in [
+        ("the xpub", vec![xpub.to_string()], ""),
+        ("the sp() descriptor", vec![descriptor], ""),
+        ("the mnemonic", vec![], KEYED_MNEMONIC),
+    ] {
+        let opened = inspect_account_backup(&bytes, given, mnemonic.into());
+        assert!(opened.is_ok, "{what} opens it: {}", opened.error);
+    }
+    let spend = signer
+        .xpub(&DerivationPath::from_str(SPEND_PATH).expect("spend path"))
+        .xkey;
+    assert_refused(
+        &inspect_account_backup(&bytes, vec![spend.to_string()], String::new()),
+        BackupFailure::Locked,
+        "the spend path's xpub",
     );
 }
 

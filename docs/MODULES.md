@@ -1827,27 +1827,26 @@ saved.
   encrypted to, as BIP138 asks.
 - `account::view::RestoreAccount`: the backup file, then `inspectBackup()`; an encrypted one
   asks for a key, as Liana's decrypt modal does (`liana-gui/src/installer/decrypt.rs` at
-  liana `69657b0`):
-  each connected signing device (`Host::signers()`) is listed, a ready one asked its xpub
-  at each path the backup names (`ISigner::getXpub()`) and tried with them, a locked one
-  asked to be unlocked; the device that opens the backup is named in the review. A backup
-  that names no path may be an SP account's, or one encrypted to xpubs at common paths,
-  which BIP138 leaves out: it is tried at those and at the BIP352 scan paths, for ten
-  accounts. No connected device gives a silent payment scan key (`ISigner` has no such
-  request, and bwk-hwi reports silent payments for no USB device): the keys of Keys that can
-  (a QR or hot route, `KeyEntry::descriptor_route`) are then the ones listed, and a click
-  asks one for its silent payment account (`IKeys::spDescriptor()`, its QR
-  exchange or its password): the sp() descriptor it answers is tried, its scan secret the
-  key. A QR device whose reported bits lack silent payment accounts gives none. Under Other
-  options: the paths the backup names, an xpub pasted or imported from a file, and a
-  mnemonic, typed once its risk is acknowledged, which gives its scan secret at a scan path
-  and its public key elsewhere. An invalid xpub or mnemonic, and one that cannot decrypt the
-  backup, are said under its field. Then the review, with the account's name (and its
-  network when the backup does not tell it), then `restore()`. The module that opens it asks
-  for the devices to be polled while they are listed. It runs over a module's restore
-  target: an `IAccountBackend` with no account behind it, so no account is opened nor
-  scanned to restore one. A restore made through an open account's own service answers
-  `error()`.
+  liana `69657b0`): each connected signing device (`Host::signers()`) is listed, a ready one
+  asked its xpub at each path the backup names (`ISigner::getXpub()`) and tried with them, a
+  locked one asked to be unlocked; the device that opens the backup is named in the review.
+  A backup that names no path may be an SP account's made without its key's xpub, or one
+  encrypted to xpubs at common paths, which BIP138 leaves out: it is tried at those and at
+  the BIP352 scan paths, for ten accounts. No connected device gives a silent payment scan
+  key (`ISigner` has no such request, and bwk-hwi reports silent payments for no USB
+  device): the keys of Keys that can (a QR or hot route, `KeyEntry::descriptor_route`) are
+  then the ones listed, and a click asks one for its silent payment account
+  (`IKeys::spDescriptor()`, its QR exchange or its password): the sp() descriptor it answers
+  is tried, its scan secret the key. A QR device whose reported bits lack silent payment
+  accounts gives none. Under Other options: the paths the backup names, an xpub pasted or
+  imported from a file, and a mnemonic, typed once its risk is acknowledged, which gives its
+  scan secret at a scan path and its public key elsewhere. An invalid xpub or mnemonic, and
+  one that cannot decrypt the backup, are said under its field. Then the review, with the
+  account's name (and its network when the backup does not tell it), then `restore()`. The
+  module that opens it asks for the devices to be polled while they are listed. It runs over
+  a module's restore target: an `IAccountBackend` with no account behind it, so no account
+  is opened nor scanned to restore one. A restore made through an open account's own service
+  answers `error()`.
 - The restore is the module's: each built-in module lists `<id>.restore` among its creators
   (`sp.restore` in the SP module, `musig.restore` in the Multikey creator), which the account
   type picker offers as Restore once its type is picked. `PluginRegistry::isCreatorInstanceId()` takes
@@ -1855,16 +1854,20 @@ saved.
   the module refreshes the launcher, which lists the account.
 
 The built-in backups (`reckless/src/account_backup.rs`) are a BIP139 wallet backup document
-(`reckless/src/bip139.rs`) encrypted with BIP138 (`reckless/src/backup.rs`, the `bip138` crate)
-through its ll layer, its payload padded. A Multikey account is encrypted to its policy's
-keys as BIP138 picks them, any one of their xpubs opening it, their derivation paths in the
-clear part. An SP account is encrypted to its scan secret alone, the 32 bytes taken as the
-BIP138 key, and its clear part names no path, as one there is that of a public key: neither
-the spend key, which the SP address shows, nor the sub-accounts' xpubs, shared more widely,
-open it. The sp() descriptor it holds carries the scan secret, and BIP138 asks to remove
-private material and to key by public keys: the SP backup departs from both, knowingly, so
-that it restores the account and opens only for whoever can already see its payments. The
-document holds:
+(`reckless/src/bip139.rs`) encrypted with BIP138 (`reckless/src/backup.rs`, the `bip138`
+crate) through its ll layer, its payload padded. A Multikey account is encrypted to its
+policy's keys as BIP138 picks them, any one of their xpubs opening it, their derivation
+paths in the clear part. An SP account is encrypted to its scan secret, the 32 bytes taken
+as a BIP138 key, and to its key's xpub at `m/45'/1936225652'/0'` (`sp_backup_key_path()`),
+which any device of the seed gives and no wallet exports. The clear part names that path
+alone, as one there is that of a public key. Keys caches the xpub as a hot key gives its
+sp() descriptor; one it lacks is asked of the key when the account is backed up
+(`SpServices::backup()`), and without it the backup is encrypted to the scan secret alone,
+names no path and says so among the keys left out. Neither the spend key, which the SP
+address shows, nor the sub-accounts' xpubs, shared more widely, open it. The sp() descriptor
+it holds carries the scan secret, and BIP138 asks to remove private material and to key by
+public keys: the SP backup departs from both, knowingly, so that it restores the account and
+opens only for whoever can already see its payments. The document holds:
 
 | Covered                  | In the document                                                    |
 |--------------------------|--------------------------------------------------------------------|

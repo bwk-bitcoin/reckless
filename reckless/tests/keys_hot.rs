@@ -333,6 +333,12 @@ fn test_hot_reveal_and_sp_descriptor_with_right_and_wrong_password() {
         !descriptor.wrong_password,
         "expected no wrong password flag on success"
     );
+    let xpub = reckless::hot_xpub(&material, "password", &reckless::sp_backup_key_path());
+    assert_eq!(
+        (xpub.is_ok, descriptor.backup_xpub),
+        (true, xpub.xpub),
+        "the xpub of its backups comes with the descriptor"
+    );
 
     let refused = reckless::hot_sp_descriptor(&material, "wrong password");
     assert!(!refused.is_ok, "expected a wrong password to be refused");

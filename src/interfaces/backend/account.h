@@ -61,7 +61,7 @@ public slots:
 
     // The account's backup, its own format, answered by backupCreated(). A built-in one is
     // a BIP139 document encrypted with BIP138 to the account's keys (a Multikey account's
-    // policy keys, an SP account's scan secret).
+    // policy keys, an SP account's scan secret and an xpub of its key).
     virtual void backup(backend::RequestId request_id) = 0;
 
     // What `backup` holds, an encrypted one opened with one of `xpubs` (an xpub, or the sp()
@@ -98,7 +98,7 @@ signals:
 
     // Answers inspectBackup() when the backup is encrypted and none of the keys given opens
     // it: the derivation paths of the keys that may, written m/... For a backup that names
-    // none, as an SP account's, the common xpub paths and the BIP352 scan paths
+    // none, as an SP account's may, the common xpub paths and the BIP352 scan paths
     // (m/352'/coin'/account'/1'/0).
     void backupLocked(backend::RequestId request_id, QStringList derivation_paths);
 

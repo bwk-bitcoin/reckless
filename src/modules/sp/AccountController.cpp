@@ -2,10 +2,10 @@
 #include "AccountWidget.h"
 #include "AppController.h"
 #include "SpModule.h"
+#include "SpServices.h"
 #include "SpSigning.h"
 #include "account/AccountShell.h"
 #include "account/Services.h"
-#include "account/services/AccountServices.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
 #include "catalog/feedback/MessageModal.h"
@@ -22,7 +22,7 @@ AccountController::AccountController(const QString &account, AccountWidget *widg
     : AccountLifecycle(widget) {
     m_widget = widget;
     // Before the account loads, so its services follow the load.
-    m_services = new account::AccountServices<AccountController, Account>(account, this);
+    m_services = new SpServices(account, this);
     init(account);
 }
 

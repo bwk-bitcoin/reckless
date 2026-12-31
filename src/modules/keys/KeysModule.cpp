@@ -1559,12 +1559,13 @@ void KeysModule::onHotSignFinished(ReqId req_id, bool is_ok, QString psbt_v2_hex
 void KeysModule::fetchHotSpDescriptor(ReqId req_id, const QString &fingerprint,
                                       const QString &password) {
     if (rust() == nullptr) {
-        emit hotSpDescriptorFinished(req_id, false, QString(), TR("keys-module-not-ready"), false);
+        emit hotSpDescriptorFinished(
+            req_id, {.error = rust::String(TR("keys-module-not-ready").toStdString())});
         return;
     }
     auto material = rust()->hot_material(rust::String(fingerprint.toStdString()));
     if (!material->is_ok()) {
-        emit hotSpDescriptorFinished(req_id, false, QString(), toQt(material->get_error()), false);
+        emit hotSpDescriptorFinished(req_id, {.error = material->get_error()});
         return;
     }
     auto *thread = QThread::create([this, req_id, material = material.into_raw(),
@@ -1573,17 +1574,14 @@ void KeysModule::fetchHotSpDescriptor(ReqId req_id, const QString &fingerprint,
         auto result = ::hot_sp_descriptor(*box, password);
         password.assign(password.size(), '\0');
         password.clear();
-        emit hotSpDescriptorFinished(req_id, result.is_ok, toQt(result.descriptor),
-                                     toQt(result.error), result.wrong_password);
+        emit hotSpDescriptorFinished(req_id, result);
     });
     connect(thread, &QThread::finished, thread, &QThread::deleteLater, qontrol::UNIQUE);
     thread->start();
 }
 
-void KeysModule::onHotSpDescriptorFinished(ReqId req_id, bool is_ok, QString descriptor,
-                                           QString error, bool wrong_password) {
-    emit hotSpDescriptorFetched(req_id, is_ok, std::move(descriptor), std::move(error),
-                                wrong_password);
+void KeysModule::onHotSpDescriptorFinished(ReqId req_id, const HotSpDescriptorResult &result) {
+    emit hotSpDescriptorFetched(req_id, result);
 }
 
 void KeysModule::fetchHotXpub(ReqId req_id, const QString &fingerprint, const QString &password,

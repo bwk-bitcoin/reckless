@@ -50,8 +50,8 @@ namespace {
 
 // A BIP352 scan path, `m/352'/coin'/account'/1'/0`.
 const QRegularExpression SCAN_PATH_RE(QStringLiteral(R"(^m/352'/\d+'/\d+'/1'/0$)"));
-// The coin of a BIP44-style path.
-const QRegularExpression COIN_RE(QStringLiteral(R"(^m/\d+'/(\d+)')"));
+// The coin of a BIP44-style path: the app's own path names none.
+const QRegularExpression COIN_RE(QStringLiteral(R"(^m/\d+'/([01])')"));
 const char *const K_FINGERPRINT = "fingerprint";
 const char *const K_INSTANCE = "instance";
 

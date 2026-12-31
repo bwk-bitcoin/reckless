@@ -379,10 +379,8 @@ signals:
     void hotCachedReady(ReqId req_id, bool needs_password, bool is_ok, QString psbt_v2_hex,
                         QString error, bool musig_session);
     void hotSessionsCreated(ReqId req_id, bool is_ok, QString error, bool wrong_password);
-    void hotSpDescriptorFinished(ReqId req_id, bool is_ok, QString descriptor, QString error,
-                                 bool wrong_password);
-    void hotSpDescriptorFetched(ReqId req_id, bool is_ok, QString descriptor, QString error,
-                                bool wrong_password);
+    void hotSpDescriptorFinished(ReqId req_id, const HotSpDescriptorResult &result);
+    void hotSpDescriptorFetched(ReqId req_id, const HotSpDescriptorResult &result);
     void hotXpubFinished(ReqId req_id, bool is_ok, QString xpub, QString error,
                          bool wrong_password);
     void hotXpubFetched(ReqId req_id, bool is_ok, QString xpub, QString error, bool wrong_password);
@@ -420,8 +418,7 @@ private slots:
     void onMnemonicRevealFinished(ReqId req_id, const MnemonicResult &result);
     void onHotSignFinished(ReqId req_id, bool is_ok, QString psbt_v2_hex, QString error,
                            bool wrong_password, bool musig_session);
-    void onHotSpDescriptorFinished(ReqId req_id, bool is_ok, QString descriptor, QString error,
-                                   bool wrong_password);
+    void onHotSpDescriptorFinished(ReqId req_id, const HotSpDescriptorResult &result);
     void onHotXpubFinished(ReqId req_id, bool is_ok, QString xpub, QString error,
                            bool wrong_password);
     // A flow fetched an xpub: cached on its key, then handed to the caller.

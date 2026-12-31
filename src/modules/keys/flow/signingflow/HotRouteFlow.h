@@ -2,6 +2,7 @@
 
 #include <QPointer>
 #include <QString>
+#include <reckless.h>
 
 #include <cstdint>
 #include <optional>
@@ -40,8 +41,7 @@ public slots:
     void onPasswordEntered(const QString &password);
     void onHotSigned(ReqId req_id, bool is_ok, const QString &psbt_v2_hex, const QString &error,
                      bool wrong_password, bool musig_session);
-    void onHotDescriptorFetched(ReqId req_id, bool is_ok, const QString &descriptor,
-                                const QString &error, bool wrong_password);
+    void onHotDescriptorFetched(ReqId req_id, const HotSpDescriptorResult &result);
     void onHotXpubFetched(ReqId req_id, bool is_ok, const QString &xpub, const QString &error,
                           bool wrong_password);
     void onHotSessionsCreated(ReqId req_id, bool is_ok, const QString &error, bool wrong_password);

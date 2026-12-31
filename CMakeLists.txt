@@ -255,6 +255,8 @@ set(RECKLESS_APP_SOURCES
     src/modules/sp/SpInstance.cpp
     src/modules/sp/SpAccount.h
     src/modules/sp/SpAccount.cpp
+    src/modules/sp/SpServices.h
+    src/modules/sp/SpServices.cpp
     src/modules/sp/StatusBar.h
     src/modules/sp/StatusBar.cpp
     src/modules/multikey/MusigPlugin.h
