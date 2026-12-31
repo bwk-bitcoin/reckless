@@ -7,6 +7,7 @@ use std::{
 };
 
 use bitcoin::{
+    bip32::Fingerprint,
     consensus::encode::{deserialize_hex, serialize_hex},
     hashes::{hash160, Hash},
     secp256k1::Secp256k1,
@@ -34,7 +35,8 @@ use bwk::{
             PSBT_IN_MUSIG2_PARTIAL_SIG, PSBT_IN_MUSIG2_PUB_NONCE,
         },
         sp::{
-            PSBT_GLOBAL_SP_DLEQ, PSBT_GLOBAL_SP_ECDH_SHARE, PSBT_IN_SP_DLEQ, PSBT_IN_SP_ECDH_SHARE,
+            sp_input_spend_bip32_derivation, PSBT_GLOBAL_SP_DLEQ, PSBT_GLOBAL_SP_ECDH_SHARE,
+            PSBT_IN_SP_DLEQ, PSBT_IN_SP_ECDH_SHARE,
         },
         PsbtV2, TxModifiable,
     },
@@ -255,6 +257,43 @@ fn validate_path(template: &PsbtV2, path: &RustSpendVariant) -> Result<(), Failu
     Ok(())
 }
 
+/// The master fingerprints of the keys that have to sign the path `path`, each once.
+pub(crate) fn variant_signers(path: &RustSpendVariant) -> Result<Vec<Fingerprint>, String> {
+    let mut signers = Vec::new();
+    if path.descriptor.is_empty() {
+        let template = decode(&path.psbt_v2_hex).map_err(|(_, error)| error)?;
+        let key = bitcoin::secp256k1::PublicKey::from_str(&path.sp_spend_key)
+            .map_err(|e| e.to_string())?;
+        for input in &template.inputs {
+            if let Some((fingerprint, _)) =
+                sp_input_spend_bip32_derivation(&input.psbt, key).map_err(|e| e.to_string())?
+            {
+                signers.push(fingerprint);
+            }
+        }
+    } else {
+        let descriptor = WalletDescriptor::from_str(&path.descriptor).map_err(|e| e.to_string())?;
+        let exported = spend_variants(&descriptor, path.keychain as usize, path.derivation_index)
+            .map_err(|e| e.to_string())?;
+        let variant = exported
+            .variants
+            .iter()
+            .find(|variant| variant.id.to_string() == path.path_id)
+            .ok_or("path ID does not belong to this policy")?;
+        signers.extend(
+            variant
+                .requirements
+                .keys
+                .iter()
+                .flat_map(|key| key.plain_keys())
+                .map(|key| key.master_fingerprint()),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    signers.retain(|signer| seen.insert(*signer));
+    Ok(signers)
+}
+
 /// Refuses a path of a script with several satisfactions.
 fn only_satisfaction(path: &RustSpendVariant) -> Result<(), Failure> {
     if path.descriptor.is_empty() {
@@ -339,7 +378,7 @@ fn check_preimages<H: Hash + Ord>(
 }
 
 fn validate_sp_path(template: &PsbtV2, path: &RustSpendVariant) -> Result<(), Failure> {
-    use bwk::bwk_tx::bwk_psbt::sp::{sp_input_spend_bip32_derivation, sp_input_tweak};
+    use bwk::bwk_tx::bwk_psbt::sp::sp_input_tweak;
     let public_key =
         bitcoin::secp256k1::PublicKey::from_str(&path.sp_spend_key).map_err(invalid)?;
     if path.path_id != format!("sp-spend({public_key}):Key:0")

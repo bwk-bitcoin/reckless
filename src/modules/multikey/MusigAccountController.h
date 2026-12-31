@@ -129,6 +129,14 @@ public:
     [[nodiscard]] auto spendSigners() const -> QStringList;
     // How many of spendSigners() have to sign.
     [[nodiscard]] auto signaturesRequired() const -> int;
+    // The other wallets the prepared transaction spends coins of, each signed on its own.
+    // A `wallet` below is 0 for the account's own, then their position from 1.
+    [[nodiscard]] auto externalWallets() const -> const QList<MusigExternalWallet> &;
+    // The name of the account of `wallet`.
+    [[nodiscard]] auto walletName(int wallet) const -> QString;
+    // Whether a key signs now for `wallet`: `fingerprint` is asked for one at a time.
+    [[nodiscard]] auto signsFor(const QString &fingerprint, int wallet) const -> bool;
+    // signingPlanReady() answers the id returned, 0 when there is nothing to sign now.
     auto requestSigningPlan() -> uint64_t;
     // Lists the spend paths of the coins at `outpoints` on a worker: spendLeavesListed()
     // answers the id returned, 0 when the account cannot be read now.
@@ -156,7 +164,8 @@ signals:
     void updateBalance(CoinState balance);
     // The read of pollCoins() answered, from its worker.
     void coinsPolled(SpendCoinsResult coins, CoinState balance);
-    void signingPlanReady(uint64_t req_id, SigningPlan plan);
+    // The account's own plan, then those of externalWallets(), in their order.
+    void signingPlanReady(uint64_t req_id, SigningPlan plan, QList<SigningPlan> external);
     void spendLeavesListed(uint64_t req_id, MusigSpendLeaves leaves);
     void electrumConnected(QString address);
     void electrumDisconnected();
@@ -223,14 +232,14 @@ public slots:
     // change past what a blockchain backend plugin watches is revealed to it first.
     void exportTransaction(const backend::TransactionTemplate &tx, const MusigSpendLeaf &spend,
                            const QByteArray &psbt);
-    // keys()->sign() with the key `fingerprint` alone, for the current round of the PSBT
-    // in flight.
-    void signRound(const QString &fingerprint);
+    // keys()->sign() with the key `fingerprint` alone, for the current round of `wallet` in
+    // the PSBT in flight.
+    void signRound(const QString &fingerprint, int wallet);
     // The same over the key's connected USB device, with no window: the caller shows
     // the wait.
-    void signRoundOnDevice(const QString &fingerprint);
+    void signRoundOnDevice(const QString &fingerprint, int wallet);
     // Fills the key's nonce cache with one session, taking none for the transaction.
-    void prepareNonces(const QString &fingerprint);
+    void prepareNonces(const QString &fingerprint, int wallet);
     void cancelSigning();
     void restartRounds();
     void onKeysSigned(ReqId req_id, const QString &psbt_v2_hex);
@@ -258,6 +267,20 @@ public slots:
     void settingsClicked();
 
 protected:
+    // The key asked to sign and the wallet it signs for.
+    struct SignTarget {
+        QString fingerprint;
+        int wallet = 0;
+    };
+
+    // What a key is asked to sign for a wallet.
+    struct WalletRequest {
+        QString psbt_v2_hex;
+        // None for silent payment coins: Keys finds the one that spends them.
+        QStringList descriptors;
+        QString name;
+    };
+
     friend class musig::MusigServices;
 
     // Broadcasts `transaction` through the storage queue, behind the saved progress writes,
@@ -274,7 +297,12 @@ protected:
     // when no round can be signed now.
     // A request of `fingerprint`'s key allocated, null when none can be sent now (no
     // PSBT, or that key already asked). Every key may be asked at once.
-    [[nodiscard]] auto beginSignRequest(const QString &fingerprint) -> std::pair<IKeys *, ReqId>;
+    [[nodiscard]] auto beginSignRequest(const QString &fingerprint, int wallet)
+        -> std::pair<IKeys *, ReqId>;
+    [[nodiscard]] auto walletRequest(int wallet) -> WalletRequest;
+    // Has Keys know the external wallets of the prepared transaction, so its keys and their
+    // devices sign for them.
+    void recordExternalWallets();
     void finalizeIfReady();
     // An account is loaded and no endpoint change, stop or deletion keeps it from preparing
     // a transaction.
@@ -366,11 +394,14 @@ private:
     // The signers of the spend path of the prepared transaction.
     QStringList m_spend_signers;
     int m_signatures_required = 0;
+    QList<MusigExternalWallet> m_external_wallets;
+    // The PSBT in flight as the account's own keys are asked to sign it.
+    QString m_request_psbt_v2_hex;
     // Sign requests in flight, each one key's, by request id. Answers are merged into
     // the PSBT as it is by then, so keys sign at once.
-    QHash<ReqId, QString> m_sign_reqs;
+    QHash<ReqId, SignTarget> m_sign_reqs;
     // Nonce-cache preparations in flight, by request id.
-    QHash<ReqId, QString> m_prepare_reqs;
+    QHash<ReqId, SignTarget> m_prepare_reqs;
     QSet<ReqId> m_accepting_reqs;
     // A nonce session was durably taken from cache for this attempt.
     bool m_nonces_allocated = false;

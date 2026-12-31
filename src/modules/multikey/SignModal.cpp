@@ -31,10 +31,12 @@
 #include <QEvent>
 #include <QHash>
 #include <QPushButton>
+#include <QSet>
 #include <QThread>
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
+#include <initializer_list>
 #include <memory>
 #include <utility>
 
@@ -43,6 +45,7 @@ namespace musig {
 namespace {
 
 const char *const K_FINGERPRINT = "fingerprint";
+const char *const K_WALLET = "wallet";
 
 auto toQString(const rust::String &value) -> QString {
     return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
@@ -67,6 +70,15 @@ auto keyRow(const KeyEntry &entry, const QString &fingerprint, catalog::Badge *p
 void greyRow(catalog::SelectRow *row, const QString &why) {
     row->setEnabled(false);
     row->setNote(why);
+}
+
+// Whether a wallet of the transaction at `own` and `external` is at one of `rounds`.
+auto anyAt(const MusigRoundStatus &own, const QList<MusigExternalWallet> &external,
+           std::initializer_list<MusigRound> rounds) -> bool {
+    auto at = [&rounds](const MusigRoundStatus &status) {
+        return std::ranges::find(rounds, status.round) != rounds.end();
+    };
+    return at(own) || std::ranges::any_of(external, at, &MusigExternalWallet::round);
 }
 
 } // namespace
@@ -124,8 +136,10 @@ SignModal::SignModal(MusigAccountController *controller, backend::IBlockchain *b
       m_blockchain(blockchain),
       m_path_name(std::move(path_name)) {
     // Reopened past its nonces, the session goes on with the partial signatures.
-    auto round = m_controller->roundStatus().round;
-    m_partial = round == MusigRound::PartialSigs || round == MusigRound::Ready;
+    auto status = m_controller->roundStatus();
+    const auto &external = m_controller->externalWallets();
+    m_partial = !anyAt(status, external, {MusigRound::Nonces}) &&
+                anyAt(status, external, {MusigRound::PartialSigs, MusigRound::Ready});
     init();
     doConnect();
     view();
@@ -277,22 +291,111 @@ void SignModal::render(const MusigRoundStatus &status) {
         m_broadcast_btn->setEnabled(false);
         return;
     }
+    const auto &external = m_controller->externalWallets();
     // Keys that sign on their own do it once, with no MuSig2 rounds.
-    bool single = status.round == MusigRound::NotMusig;
+    bool single =
+        !anyAt(status, external, {MusigRound::Nonces, MusigRound::PartialSigs, MusigRound::Ready});
     bool partial = single || m_partial;
     m_steps->setVisible(!single);
     m_steps->setCurrent(partial ? 1 : 0);
     if (single) {
-        m_lead->setText(m_controller->signaturesRequired() > 1 ? TR("musig-sign-lead-several")
-                                                               : TR("musig-sign-lead-single"));
+        m_lead->setText(m_controller->signaturesRequired() > 1 || !external.isEmpty()
+                            ? TR("musig-sign-lead-several")
+                            : TR("musig-sign-lead-single"));
     } else {
         m_lead->setText(partial ? TR("musig-sign-lead-partial") : TR("musig-sign-lead-nonce"));
     }
 
+    Progress progress;
+    // A wallet that signs with no MuSig2 has nothing to do on the nonce step.
+    if (partial || status.round != MusigRound::NotMusig) {
+        pushWalletName(0);
+        pushRows(signerRows(0, status, partial, progress));
+        pushRows(otherRows(shownSigners(status)));
+    }
+    bool elsewhere = false;
+    for (int i = 0; i < external.size(); ++i) {
+        if (external[i].signers.empty()) {
+            elsewhere = true;
+            continue;
+        }
+        if (!partial && external[i].round.round == MusigRound::NotMusig) {
+            continue;
+        }
+        pushWalletName(i + 1);
+        pushRows(signerRows(i + 1, external[i].round, partial, progress));
+    }
+    pushRows(strangerRows());
+
+    QString reason;
+    if (progress.device_signing) {
+        reason = TR("musig-sign-reason-on-device");
+    } else if (progress.hot_signing) {
+        reason = TR("musig-sign-reason-signing");
+    } else if (progress.left == 1) {
+        reason = TR("musig-sign-reason-one");
+    } else if (progress.left > 1) {
+        reason = TR("musig-sign-reason").arg(progress.left);
+    } else if (elsewhere && partial) {
+        reason = TR("musig-sign-reason-elsewhere");
+    }
+    m_actions->setReason(reason);
+    auto busy = m_controller->signingKeys();
+    bool idle = busy.isEmpty() && m_plan->is_ok && !m_controller->restartPending() &&
+                !m_controller->isRestarting();
+    m_continue_btn->setVisible(!partial);
+    m_continue_btn->setEnabled(idle && progress.left == 0);
+    m_broadcast_btn->setVisible(partial);
+    // Broadcast opens once the transaction is finalized.
+    m_broadcast_btn->setEnabled(false);
+}
+
+// ===== Rows =====
+
+auto SignModal::planOf(int wallet) const -> const SigningPlan & {
+    static const SigningPlan none{};
+    if (wallet == 0) {
+        return *m_plan;
+    }
+    return wallet <= m_external_plans.size() ? m_external_plans[wallet - 1] : none;
+}
+
+void SignModal::pushRows(const QList<catalog::SelectRow *> &rows) {
+    for (auto *row : rows) {
+        m_rows->push(row);
+        row->show();
+    }
+}
+
+void SignModal::pushWalletName(int wallet) {
+    if (m_controller->externalWallets().isEmpty()) {
+        return;
+    }
+    auto *label = new catalog::Label(catalog::LabelRole::Subheading);
+    label->setTextFormat(Qt::PlainText);
+    label->setText(m_controller->walletName(wallet));
+    m_rows->push(label);
+    label->show();
+}
+
+auto SignModal::shownSigners(const MusigRoundStatus &status) const -> QStringList {
+    if (status.round == MusigRound::NotMusig) {
+        return m_controller->spendSigners();
+    }
+    QStringList signers;
+    for (const auto &cosigner : status.cosigners) {
+        signers.append(toQString(cosigner.fingerprint));
+    }
+    return signers;
+}
+
+auto SignModal::signerRows(int wallet, const MusigRoundStatus &status, bool partial,
+                           Progress &progress) -> QList<catalog::SelectRow *> {
+    const auto &plan = planOf(wallet);
     auto entries = keyEntries();
     QHash<QString, SigningCandidate> candidates;
-    if (m_plan->is_ok) {
-        for (const auto &candidate : m_plan->candidates) {
+    if (plan.is_ok) {
+        for (const auto &candidate : plan.candidates) {
             auto fingerprint = toQString(candidate.fingerprint).toLower();
             auto entry = entries.value(fingerprint);
             candidates.insert(fingerprint, candidate);
@@ -305,52 +408,51 @@ void SignModal::render(const MusigRoundStatus &status) {
             entries.insert(fingerprint, entry);
         }
     }
-    // The keys asked to sign now, each on its device (or in its window).
+    // The keys asked to sign now, for any wallet, each on its device (or in its window).
     auto busy = m_controller->signingKeys();
-    bool hotSigning = false;
-    bool deviceSigning = false;
-    // The spend path's signers, and whether each gave its part of the step shown.
-    QList<std::pair<QString, bool>> signers;
-    if (single) {
-        for (const auto &fingerprint : m_controller->spendSigners()) {
-            signers.append({fingerprint, candidates.value(fingerprint.toLower()).signatures_done});
-        }
+    QStringList signers;
+    QSet<QString> signedKeys;
+    if (wallet == 0) {
+        signers = shownSigners(status);
     } else {
-        for (const auto &cosigner : status.cosigners) {
-            auto fingerprint = toQString(cosigner.fingerprint);
-            auto candidate = candidates.value(fingerprint.toLower());
-            signers.append(
-                {fingerprint, partial ? candidate.signatures_done : candidate.nonces_done});
+        const auto &external = m_controller->externalWallets()[wallet - 1];
+        for (const auto &fingerprint : external.signers) {
+            signers.append(toQString(fingerprint));
+        }
+        for (const auto &fingerprint : external.signers_done) {
+            signedKeys.insert(toQString(fingerprint).toLower());
         }
     }
     QList<catalog::SelectRow *> ready;
     QList<catalog::SelectRow *> unusable;
-    QStringList fingerprints;
     int left = 0;
-    for (const auto &[fingerprint, in] : signers) {
-        fingerprints.append(fingerprint);
+    for (const auto &fingerprint : signers) {
+        auto candidate = candidates.value(fingerprint.toLower());
+        // Whether it gave its part of the step shown.
+        bool in = partial ? candidate.signatures_done || signedKeys.contains(fingerprint.toLower())
+                          : candidate.nonces_done;
         auto entry = entries.value(fingerprint.toLower());
         // On the nonce step a key whose session is already cached has nothing to do: it
         // counts as done.
-        bool cached = !in && !partial && candidates.value(fingerprint.toLower()).cache_ready &&
-                      candidates.value(fingerprint.toLower()).cache_supported;
+        bool cached = !in && !partial && candidate.cache_ready && candidate.cache_supported;
         if (!in && !cached) {
             ++left;
         }
-        bool signing = !in && busy.contains(fingerprint.toLower());
+        bool signing = !in && m_controller->signsFor(fingerprint, wallet);
         if (signing && entry.route == plugin::KeyRouteKind::Hot) {
-            hotSigning = true;
+            progress.hot_signing = true;
         } else if (signing) {
-            deviceSigning = true;
+            progress.device_signing = true;
         }
         // A signer still to sign that cannot: no connected device or route, or a MuSig2
         // round on a device that does not sign MuSig2. Greyed, its reason on its row.
         QString why;
         catalog::Badge *pill = nullptr;
-        // A plan that failed says nothing of a key: its error is the notice's.
-        if (!in && m_plan->is_ok) {
+        // The account's own plan that failed says nothing of a key: its error is the
+        // notice's. That of another wallet has keys Reckless does not know.
+        if (!in && (plan.is_ok || wallet > 0)) {
             auto unusableReason = candidates.contains(fingerprint.toLower())
-                                      ? candidates.value(fingerprint.toLower()).unusable
+                                      ? candidate.unusable
                                       : KeyUnusableReason::NotRegistered;
             switch (unusableReason) {
             case KeyUnusableReason::None:
@@ -386,8 +488,10 @@ void SignModal::render(const MusigRoundStatus &status) {
         }
         auto *row = keyRow(entry, fingerprint, pill);
         // Each key answers one request at a time; the others stay clickable meanwhile.
-        row->setClickable(!in && usable && !signing && !cached && m_plan->is_ok &&
-                          !m_controller->restartPending() && !m_controller->isRestarting());
+        row->setProperty(K_WALLET, wallet);
+        row->setClickable(!in && usable && !busy.contains(fingerprint.toLower()) && !cached &&
+                          plan.is_ok && !m_controller->restartPending() &&
+                          !m_controller->isRestarting());
         if (!usable) {
             greyRow(row, why);
         }
@@ -395,44 +499,20 @@ void SignModal::render(const MusigRoundStatus &status) {
                 qontrol::UNIQUE);
         (usable ? ready : unusable).append(row);
     }
-    for (const auto &group :
-         {ready, unusable, otherRows(fingerprints, entries), strangerRows(entries)}) {
-        for (auto *row : group) {
-            m_rows->push(row);
-            row->show();
-        }
-    }
-
-    if (single) {
+    if (wallet == 0 && status.round == MusigRound::NotMusig) {
         // Of a threshold's signers, only the signatures still missing count.
         auto signedCount = static_cast<int>(signers.size()) - left;
         left = std::max(0, m_controller->signaturesRequired() - signedCount);
     }
-
-    QString reason;
-    if (deviceSigning) {
-        reason = TR("musig-sign-reason-on-device");
-    } else if (hotSigning) {
-        reason = TR("musig-sign-reason-signing");
-    } else if (left == 1) {
-        reason = TR("musig-sign-reason-one");
-    } else if (left > 1) {
-        reason = TR("musig-sign-reason").arg(left);
-    }
-    m_actions->setReason(reason);
-    bool idle = busy.isEmpty() && m_plan->is_ok && !m_controller->restartPending() &&
-                !m_controller->isRestarting();
-    m_continue_btn->setVisible(!partial);
-    m_continue_btn->setEnabled(idle && left == 0);
-    m_broadcast_btn->setVisible(partial);
-    // Broadcast opens once the transaction is finalized.
-    m_broadcast_btn->setEnabled(false);
+    progress.left += left;
+    return ready + unusable;
 }
 
 // Finalized: the spend path's keys, each with the signature known to be in, then Broadcast.
 void SignModal::renderFinalized() {
     auto signers = m_controller->spendSigners();
-    bool single = signers.size() == 1;
+    const auto &external = m_controller->externalWallets();
+    bool single = signers.size() == 1 || !external.isEmpty();
     // The finalized transaction does not tell which signers of a threshold signed.
     bool allSigned = m_controller->signaturesRequired() >= signers.size();
     m_steps->setVisible(!single && allSigned);
@@ -444,12 +524,20 @@ void SignModal::renderFinalized() {
         auto *pill = allSigned ? catalog::pillSignerSigned() : nullptr;
         rows.append(keyRow(entries.value(fingerprint.toLower()), fingerprint, pill));
     }
-    for (const auto &group : {rows, otherRows(signers, entries), strangerRows(entries)}) {
-        for (auto *row : group) {
-            m_rows->push(row);
-            row->show();
+    pushWalletName(0);
+    pushRows(rows + otherRows(signers));
+    for (int i = 0; i < external.size(); ++i) {
+        if (external[i].signers.empty()) {
+            continue;
+        }
+        pushWalletName(i + 1);
+        for (const auto &signer : external[i].signers) {
+            auto fingerprint = toQString(signer);
+            pushRows({keyRow(entries.value(fingerprint.toLower()), fingerprint,
+                             catalog::pillSignerSigned())});
         }
     }
+    pushRows(strangerRows());
     // A finalized transaction is not reset.
     m_retry_btn->hide();
     m_continue_btn->hide();
@@ -482,8 +570,8 @@ auto SignModal::refreshKeys() -> bool {
     return true;
 }
 
-auto SignModal::otherRows(const QStringList &signers, const QHash<QString, KeyEntry> &entries) const
-    -> QList<catalog::SelectRow *> {
+auto SignModal::otherRows(const QStringList &signers) const -> QList<catalog::SelectRow *> {
+    auto entries = keyEntries();
     QList<catalog::SelectRow *> rows;
     for (const auto &fingerprint : m_controller->cosignerFingerprints()) {
         if (signers.contains(fingerprint, Qt::CaseInsensitive)) {
@@ -497,10 +585,15 @@ auto SignModal::otherRows(const QStringList &signers, const QHash<QString, KeyEn
     return rows;
 }
 
-auto SignModal::strangerRows(const QHash<QString, KeyEntry> &entries) const
-    -> QList<catalog::SelectRow *> {
+auto SignModal::strangerRows() const -> QList<catalog::SelectRow *> {
+    auto entries = keyEntries();
     QList<catalog::SelectRow *> rows;
     auto wallet = m_controller->cosignerFingerprints();
+    for (const auto &external : m_controller->externalWallets()) {
+        for (const auto &fingerprint : external.signers) {
+            wallet.append(toQString(fingerprint));
+        }
+    }
     for (const auto &device : Host::get()->signers()) {
         if (device.signer == nullptr) {
             continue;
@@ -552,11 +645,13 @@ auto SignModal::failureTitle() const -> QString {
 
 // ===== Slots =====
 
-void SignModal::onPlanReady(uint64_t req_id, const SigningPlan &plan) {
+void SignModal::onPlanReady(uint64_t req_id, const SigningPlan &plan,
+                            const QList<SigningPlan> &external) {
     if (req_id != m_plan_req_id) {
         return;
     }
     *m_plan = plan;
+    m_external_plans = external;
     m_plan_loading = false;
     if (m_plan_dirty || m_plan_psbt != m_controller->psbtInFlight()) {
         refresh();
@@ -580,16 +675,15 @@ void SignModal::onPlanReady(uint64_t req_id, const SigningPlan &plan) {
 // session. A signer that cannot sign at all keeps the nonce step on display.
 auto SignModal::everyPendingCached() const -> bool {
     bool pending = false;
-    for (const auto &candidate : m_plan->candidates) {
-        if (!candidate.can_sign) {
-            continue;
-        }
-        if (candidate.musig_done) {
-            continue;
-        }
-        pending = true;
-        if (!candidate.cache_ready) {
-            return false;
+    for (int wallet = 0; wallet <= m_external_plans.size(); ++wallet) {
+        for (const auto &candidate : planOf(wallet).candidates) {
+            if (!candidate.can_sign || candidate.musig_done) {
+                continue;
+            }
+            pending = true;
+            if (!candidate.cache_ready) {
+                return false;
+            }
         }
     }
     return pending;
@@ -627,10 +721,11 @@ void SignModal::onCosignerClicked() {
         return;
     }
     auto fingerprint = sender()->property(K_FINGERPRINT).toString();
+    auto wallet = sender()->property(K_WALLET).toInt();
     bool usable = false;
     bool cacheSupported = false;
     bool cacheReady = false;
-    for (const auto &candidate : m_plan->candidates) {
+    for (const auto &candidate : planOf(wallet).candidates) {
         if (toQString(candidate.fingerprint).compare(fingerprint, Qt::CaseInsensitive) == 0) {
             usable = candidate.can_sign && !candidate.musig_done;
             cacheSupported = candidate.cache_supported;
@@ -650,7 +745,7 @@ void SignModal::onCosignerClicked() {
             return;
         }
         if (cacheSupported) {
-            m_controller->prepareNonces(fingerprint);
+            m_controller->prepareNonces(fingerprint, wallet);
             refresh();
             return;
         }
@@ -658,12 +753,12 @@ void SignModal::onCosignerClicked() {
     // A key on its connected USB device signs in place, its row On Device while every
     // other key can be asked too; another route runs in its own window, over this one.
     if (onDevice(fingerprint)) {
-        m_controller->signRoundOnDevice(fingerprint);
+        m_controller->signRoundOnDevice(fingerprint, wallet);
         refresh();
         return;
     }
     // Returns once the flow's window has closed, its answer delivered.
-    m_controller->signRound(fingerprint);
+    m_controller->signRound(fingerprint, wallet);
     refresh();
 }
 

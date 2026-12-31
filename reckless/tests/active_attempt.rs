@@ -261,7 +261,7 @@ fn ordinary_satisfaction(policy: Policy, restore_ready: bool) {
             "available signer retains its configured route"
         );
     }
-    let plan = fixture.account.active_signing_plan(Vec::new());
+    let plan = fixture.account.active_signing_plan(0, Vec::new());
     assert!(plan.is_ok, "ordinary plan: {}", plan.error);
     for fingerprint in &fixture.fingerprints[..threshold] {
         assert!(
@@ -408,7 +408,7 @@ fn archive_write_failure_does_not_clear_required_restart_fence() {
         fixture.account.active_attempt().reset_pending,
         "Rust active fence survives store rollback"
     );
-    let plan = fixture.account.active_signing_plan(Vec::new());
+    let plan = fixture.account.active_signing_plan(0, Vec::new());
     assert!(
         !plan.is_ok,
         "Rust refuses an active signing plan while restart is required"
@@ -458,7 +458,7 @@ fn archive_write_failure_does_not_clear_required_restart_fence() {
         "failed archive did not leave a phantom archived attempt"
     );
     assert!(
-        fixture.account.active_signing_plan(Vec::new()).is_ok,
+        fixture.account.active_signing_plan(0, Vec::new()).is_ok,
         "fresh attempt can be planned"
     );
     assert!(

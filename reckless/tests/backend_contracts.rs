@@ -344,7 +344,7 @@ fn builder_previews_and_active_attempt_transitions_keep_unsaved_progress() {
     let mut ordinary =
         PsbtV2::deserialize(&hex::decode(prepared.bytes_v2_hex()).expect("ordinary hex"))
             .expect("ordinary PSBT");
-    let plan = account.active_signing_plan(Vec::new());
+    let plan = account.active_signing_plan(0, Vec::new());
     assert!(plan.is_ok, "active ordinary plan: {}", plan.error);
     assert_eq!(
         plan.candidates.len(),

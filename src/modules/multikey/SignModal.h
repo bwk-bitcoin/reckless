@@ -73,7 +73,9 @@ private:
 // route runs its own window over this modal, which stays under it. A round cannot go back (a
 // nonce is spent), so there is no Back; closing keeps the session, Sign on the Send
 // panel opens it again. Finalized, it lists the spend path's keys with the signatures
-// known to be in, and Broadcast, which sends it through `blockchain`.
+// known to be in, and Broadcast, which sends it through `blockchain`. A transaction that
+// spends coins of other accounts lists the signers of each wallet under its account's name:
+// a key of two of them signs once for each.
 class SignModal final : public catalog::Modal {
     Q_OBJECT
 
@@ -96,7 +98,7 @@ public slots:
     void onFinalizeFailed(const QString &message);
     void onBroadcastFinished(backend::RequestId request_id, const backend::BroadcastResult &result);
     void onBroadcastError(backend::RequestId request_id, const QString &message);
-    void onPlanReady(uint64_t req_id, const SigningPlan &plan);
+    void onPlanReady(uint64_t req_id, const SigningPlan &plan, const QList<SigningPlan> &external);
     void onDevicesChanged();
     void onRetryClicked();
     void onResetConfirmed();
@@ -106,6 +108,13 @@ public slots:
 protected:
     // What the notice reports, so a language change can retitle it.
     enum class Failure : std::uint8_t { None, Sign, SessionLost, Finalize };
+
+    // How far the step shown is, over every wallet.
+    struct Progress {
+        int left = 0;
+        bool hot_signing = false;
+        bool device_signing = false;
+    };
 
     void init();
     void doConnect();
@@ -118,15 +127,22 @@ protected:
     // The same from `status`.
     void render(const MusigRoundStatus &status);
     void renderFinalized();
+    // The rows of the signers of `wallet` at `status`, those that can sign first, their step
+    // counted in `progress`. `partial` shows the signatures, not the nonces.
+    [[nodiscard]] auto signerRows(int wallet, const MusigRoundStatus &status, bool partial,
+                                  Progress &progress) -> QList<catalog::SelectRow *>;
+    [[nodiscard]] auto planOf(int wallet) const -> const SigningPlan &;
+    // The name of the account of `wallet`, over its signers when there are several.
+    void pushWalletName(int wallet);
+    void pushRows(const QList<catalog::SelectRow *> &rows);
     auto refreshKeys() -> bool;
     [[nodiscard]] auto keyEntries() const -> QHash<QString, KeyEntry>;
+    // The keys of the account asked at `status`: its spend path's signers.
+    [[nodiscard]] auto shownSigners(const MusigRoundStatus &status) const -> QStringList;
     // The wallet's keys the spend path `signers` does not use, greyed out.
-    [[nodiscard]] auto otherRows(const QStringList &signers,
-                                 const QHash<QString, KeyEntry> &entries) const
-        -> QList<catalog::SelectRow *>;
-    // Connected devices whose key is not one of the wallet's, greyed out.
-    [[nodiscard]] auto strangerRows(const QHash<QString, KeyEntry> &entries) const
-        -> QList<catalog::SelectRow *>;
+    [[nodiscard]] auto otherRows(const QStringList &signers) const -> QList<catalog::SelectRow *>;
+    // Connected devices whose key is not one of the wallets', greyed out.
+    [[nodiscard]] auto strangerRows() const -> QList<catalog::SelectRow *>;
     void showFailure(Failure failure, const QString &text);
     [[nodiscard]] auto failureTitle() const -> QString;
     // Whether the key `fingerprint` signs on its connected USB device.
@@ -155,6 +171,7 @@ private:
     bool m_partial = false;
     Failure m_failure = Failure::None;
     std::shared_ptr<SigningPlan> m_plan;
+    QList<SigningPlan> m_external_plans;
     QString m_plan_psbt;
     uint64_t m_plan_req_id = 0;
     bool m_plan_loading = false;

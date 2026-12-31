@@ -23,7 +23,7 @@ use bwk::{
         address_store::AddressEntry, label_store::LabelKey,
         notification::Notification as BwkNotification, scanner::ElectrumScanner, tx_store::TxEntry,
     },
-    bwk_sign::{miniscript, musig::MusigRound as BwkMusigRound},
+    bwk_sign::miniscript,
     bwk_tx::{
         bwk_psbt::PsbtV2,
         recipient::{ChangeRecipientProvider, Recipient},
@@ -48,7 +48,7 @@ use crate::{
         AccountBackup, AccountTxids, AddressVerifyInfo, BackupBackend, BroadcastRecord,
         BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome, FundsSnapshot,
         LabelEditResult, LabelKind, LabelSnapshot, MusigAttemptSnapshot, MusigCoinLock,
-        MusigCoinLocks, MusigCosignerStatus, MusigDescriptorResult, MusigElectrumUrlResult,
+        MusigCoinLocks, MusigDescriptorResult, MusigElectrumUrlResult, MusigExternalWallet,
         MusigFinalizeResult, MusigPathLock, MusigReceiveAddress, MusigRound, MusigRoundStatus,
         MusigSpendLeaf, MusigSpendLeaves, Network, Output, PsbtDraft, ReceiveAddress,
         ReceiveAddressResult, ReceiveKind, RustChainTip, RustCoin, RustTx, RustTxDetails,
@@ -56,13 +56,11 @@ use crate::{
         SavedPsbtRecord, SavedPsbtReset, SavedPsbtRestore, TransactionSimulation,
         TransactionTemplate, UnsignedPsbt,
     },
-    keys::{
-        bridge::{merge_signed_psbt, musig_session_restart},
-        psbt::ordinary_signature_complete,
-    },
+    keys::{bridge::musig_session_restart, psbt::ordinary_signature_complete},
     psbt_transfer::decode_psbt_text,
     saved_psbt::{apply_chain_state, frozen_entry, mutation_error, SavedPsbtStore},
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
+    signing_wallets::{self, external_wallets},
     spend_paths::{blocks_left, paths_of_tx},
     spending::{account_type, spenders, with_spender},
     tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
@@ -1233,6 +1231,10 @@ impl MusigAccount {
             Ok(result) => result,
             Err(error) => return failed(error),
         };
+        let external_wallets = match external_wallets(&tx_template, &psbt) {
+            Ok(wallets) => wallets,
+            Err(error) => return failed(error),
+        };
         let psbt_v2_hex = result.bytes_v2_hex();
         let signers = spend.fingerprints.clone();
         let signatures_required = spend.threshold;
@@ -1248,61 +1250,61 @@ impl MusigAccount {
                 result.save_error = format!("Prepared transaction is not persisted: {error}")
             }
         }
-        let snapshot = MusigAttemptSnapshot {
+        let mut snapshot = MusigAttemptSnapshot {
             is_ok: true,
             psbt_v2_hex,
+            external_wallets,
             signers,
             signatures_required,
             record_id: result.saved_record_id.clone(),
             save_error: result.save_error.clone(),
             ..Default::default()
         };
+        if let Err(error) = update_requests(&mut snapshot) {
+            return failed(error);
+        }
         *active = Some(snapshot);
         Box::new(result)
     }
 
     /// Per cosigner nonce and partial signature counts of the PSBT.
     pub fn round_status(&self, psbt_v2_hex: &str) -> MusigRoundStatus {
-        let error = |error: String| MusigRoundStatus {
-            is_ok: false,
-            error,
-            round: MusigRound::NotMusig,
-            cosigners: Vec::new(),
-        };
         let Some(inner) = &self.inner else {
-            return error(NOT_INITIALIZED.to_string());
+            return signing_wallets::round_status(Err(NOT_INITIALIZED.to_string()));
         };
-        let psbt = match decode_psbt(psbt_v2_hex) {
-            Ok(psbt) => psbt,
-            Err(e) => return error(e),
-        };
-        match inner.account.musig_status(&psbt) {
-            Ok(status) => MusigRoundStatus {
-                is_ok: true,
-                error: String::new(),
-                round: match status.round {
-                    BwkMusigRound::NotMusig => MusigRound::NotMusig,
-                    BwkMusigRound::Nonces => MusigRound::Nonces,
-                    BwkMusigRound::PartialSigs => MusigRound::PartialSigs,
-                    BwkMusigRound::Ready => MusigRound::Ready,
-                },
-                cosigners: status
-                    .cosigners
-                    .into_iter()
-                    .map(|cosigner| MusigCosignerStatus {
-                        fingerprint: cosigner.fingerprint.to_string(),
-                        nonces: cosigner.nonces,
-                        partial_sigs: cosigner.partial_sigs,
-                        expected: cosigner.expected,
-                    })
-                    .collect(),
-            },
-            Err(e) => error(format!("Failed to read the signing round: {e}")),
-        }
+        signing_wallets::round_status(decode_psbt(psbt_v2_hex).and_then(|psbt| {
+            inner
+                .account
+                .musig_status(&psbt)
+                .map(Some)
+                .map_err(|e| format!("Failed to read the signing round: {e}"))
+        }))
     }
 
     /// Aggregate the partial signatures and keep the finalized PSBT alongside the tx.
     pub fn finalize_psbt(&self, psbt_v2_hex: &str) -> MusigFinalizeResult {
+        let wallets = self.saved_store().and_then(|store| {
+            store
+                .records()
+                .iter()
+                .find(|record| record.current_psbt_v2_hex == psbt_v2_hex)
+                .map_or_else(|| Ok(Vec::new()), wallets_of)
+        });
+        match wallets {
+            Ok(wallets) => self.finalize_wallets(psbt_v2_hex, &wallets),
+            Err(error) => MusigFinalizeResult {
+                error,
+                ..MusigFinalizeResult::default()
+            },
+        }
+    }
+
+    /// `finalize_psbt` of a transaction that spends coins of `wallets` too.
+    fn finalize_wallets(
+        &self,
+        psbt_v2_hex: &str,
+        wallets: &[MusigExternalWallet],
+    ) -> MusigFinalizeResult {
         let failed = |error| MusigFinalizeResult {
             error,
             ..MusigFinalizeResult::default()
@@ -1314,6 +1316,9 @@ impl MusigAccount {
             Ok(psbt) => psbt,
             Err(e) => return failed(e),
         };
+        if let Err(e) = signing_wallets::aggregate(&mut psbt, wallets) {
+            return failed(format!("Failed to finalize PSBT: {e}"));
+        }
         let tx = match inner.account.finalize(&mut psbt) {
             Ok(tx) => tx,
             Err(e) => return failed(format!("Failed to finalize PSBT: {e}")),
@@ -1355,10 +1360,12 @@ impl MusigAccount {
             .as_ref()
             .ok_or_else(|| NOT_INITIALIZED.to_string())?;
         let mut entry = frozen_entry(record)?;
-        entry.signatures_required = record.spend.threshold;
-        entry.signatures_known = entry.signatures_required > 0;
+        let wallets = wallets_of(record)?;
+        entry.signatures_required = signatures_needed(record, &wallets);
+        entry.signatures_known = record.spend.threshold > 0;
         entry.signatures_complete = self.signatures_in(
             record,
+            &wallets,
             &record.current_psbt_v2_hex,
             !record.finalized_tx_hex.is_empty(),
         )?;
@@ -1379,6 +1386,7 @@ impl MusigAccount {
                 active: false,
                 signatures_complete: self.signatures_in(
                     record,
+                    &wallets,
                     &attempt.current_psbt_v2_hex,
                     false,
                 )?,
@@ -1402,38 +1410,26 @@ impl MusigAccount {
     }
 
     /// How many of the signatures `record` needs `psbt_v2_hex` holds: all of them once
-    /// `finalized`.
+    /// `finalized`. `wallets` are the other ones it spends coins of.
     fn signatures_in(
         &self,
         record: &SavedPsbtRecord,
+        wallets: &[MusigExternalWallet],
         psbt_v2_hex: &str,
         finalized: bool,
     ) -> Result<u32, String> {
         if finalized {
-            return Ok(record.spend.threshold);
+            return Ok(signatures_needed(record, wallets));
         }
-        let status = self.round_status(psbt_v2_hex);
-        if !status.is_ok {
-            return Err(status.error);
-        }
-        let psbt = decode_psbt(psbt_v2_hex)?;
-        let signed = record
-            .spend
-            .fingerprints
-            .iter()
-            .filter(|fingerprint| {
-                if let Some(cosigner) = status
-                    .cosigners
-                    .iter()
-                    .find(|cosigner| cosigner.fingerprint.eq_ignore_ascii_case(fingerprint))
-                {
-                    return cosigner.expected > 0 && cosigner.partial_sigs == cosigner.expected;
-                }
-                Fingerprint::from_str(fingerprint)
-                    .is_ok_and(|fp| ordinary_signature_complete(&psbt, fp))
-            })
-            .count() as u32;
-        Ok(signed.min(record.spend.threshold))
+        let mut wallets = wallets.to_vec();
+        let request = signing_wallets::update(psbt_v2_hex, &mut wallets)?;
+        let own = signing_wallets::signed_by(
+            &record.spend.fingerprints,
+            &request,
+            &self.round_status(&request),
+        )?;
+        let external: usize = wallets.iter().map(|wallet| wallet.signers_done.len()).sum();
+        Ok((own.len() as u32).min(record.spend.threshold) + external as u32)
     }
 
     pub fn saved_psbts(&self, include_confirmed: bool) -> SavedPsbtList {
@@ -1507,9 +1503,28 @@ impl MusigAccount {
                 }
             }
         };
+        let wallets = match store.get(id).and_then(wallets_of) {
+            Ok(wallets) => wallets,
+            Err(error) => {
+                return SavedPsbtReset {
+                    error,
+                    ..Default::default()
+                }
+            }
+        };
         let result = store.reset(id, |current, baseline| {
-            let reset =
+            let mut reset =
                 musig_session_restart(self.network(), &self.descriptor(), current, baseline);
+            for descriptor in signing_wallets::musig_descriptors(&wallets) {
+                if reset.is_ok {
+                    reset = musig_session_restart(
+                        self.network(),
+                        descriptor,
+                        current,
+                        &reset.psbt_v2_hex,
+                    );
+                }
+            }
             if reset.is_ok {
                 Ok(reset.psbt_v2_hex)
             } else {
@@ -1649,12 +1664,7 @@ impl MusigAccount {
                 .fee()
                 .map_err(|e| format!("Cannot read the PSBT fee: {e}"))?
                 .to_sat(),
-            input_outpoints: psbt
-                .unsigned_tx
-                .input
-                .iter()
-                .map(|input| input.previous_output.to_string())
-                .collect(),
+            input_outpoints: spent.iter().map(ToString::to_string).collect(),
             external_inputs: Vec::new(),
         };
         import_change(scanner, chain, &psbt)?;
@@ -1813,11 +1823,12 @@ impl MusigAccount {
             }
             snapshot.save_error
         } else {
-            let merged = merge_signed_psbt(&record.current_psbt_v2_hex, psbt_v2_hex);
-            if !merged.is_ok {
-                return Err(merged.error);
-            }
-            let saved = self.update_saved_psbt(&record.id, &merged.psbt_v2_hex);
+            let merged = signing_wallets::merge_answer(
+                &record.current_psbt_v2_hex,
+                &wallets_of(record)?,
+                psbt_v2_hex,
+            )?;
+            let saved = self.update_saved_psbt(&record.id, &merged);
             if !saved.is_ok {
                 return Err(saved.error);
             }
@@ -1862,44 +1873,55 @@ impl MusigAccount {
         let Ok(real) = decode_psbt(&snapshot.psbt_v2_hex) else {
             return false;
         };
-        let Ok(policy) = crate::keys::musig_sessions::descriptor(&self.descriptor()) else {
-            return false;
+        let took = |policy: &str, signers: &[String]| {
+            let Ok(policy) = crate::keys::musig_sessions::descriptor(policy) else {
+                return false;
+            };
+            signers.iter().any(|signer| {
+                let Ok(fingerprint) = Fingerprint::from_str(signer) else {
+                    return false;
+                };
+                crate::keys::musig_sessions::binding(&real, &policy, fingerprint).is_ok_and(
+                    |binding| crate::keys::musig_sessions::binding_allocated(fingerprint, binding),
+                )
+            })
         };
-        snapshot.signers.iter().any(|signer| {
-            let Ok(fingerprint) = bitcoin::bip32::Fingerprint::from_str(signer) else {
-                return false;
-            };
-            let Ok(binding) = crate::keys::musig_sessions::binding(&real, &policy, fingerprint)
-            else {
-                return false;
-            };
-            crate::keys::musig_sessions::binding_allocated(fingerprint, binding)
-        })
+        took(&self.descriptor(), &snapshot.signers)
+            || snapshot
+                .external_wallets
+                .iter()
+                .any(|wallet| took(&wallet.descriptor, &wallet.signers))
     }
 
     pub fn active_signing_plan(
         &self,
+        wallet: usize,
         devices: Vec<crate::ffi::LiveDevice>,
     ) -> crate::ffi::SigningPlan {
+        let failed = |error: String| crate::ffi::SigningPlan {
+            is_ok: false,
+            error,
+            candidates: Vec::new(),
+            sp_outputs_pending: false,
+            musig_inputs: false,
+        };
         let snapshot = self.active_attempt();
-        if !snapshot.is_ok || snapshot.reset_pending {
-            return crate::ffi::SigningPlan {
-                is_ok: false,
-                error: if snapshot.is_ok {
-                    "Active attempt requires reset".into()
-                } else {
-                    snapshot.error
-                },
-                candidates: Vec::new(),
-                sp_outputs_pending: false,
-                musig_inputs: false,
-            };
+        if !snapshot.is_ok {
+            return failed(snapshot.error);
         }
-        let mut plan =
-            crate::keys::bridge::musig_session_plan(self.network(), &snapshot.psbt_v2_hex, devices);
+        if snapshot.reset_pending {
+            return failed("Active attempt requires reset".into());
+        }
+        let (request, signers) = match wallet.checked_sub(1) {
+            None => (&snapshot.request_psbt_v2_hex, &snapshot.signers),
+            Some(index) => match snapshot.external_wallets.get(index) {
+                Some(wallet) => (&wallet.psbt_v2_hex, &wallet.signers),
+                None => return failed("The transaction spends no such wallet".into()),
+            },
+        };
+        let mut plan = crate::keys::bridge::musig_session_plan(self.network(), request, devices);
         plan.candidates.retain(|candidate| {
-            snapshot
-                .signers
+            signers
                 .iter()
                 .any(|signer| signer.eq_ignore_ascii_case(&candidate.fingerprint))
         });
@@ -1930,21 +1952,25 @@ impl MusigAccount {
         if active.reset_pending {
             return attempt_error("Active attempt cannot accept signing progress".into());
         }
-        let merged = merge_signed_psbt(&active.psbt_v2_hex, answer);
-        if !merged.is_ok {
-            return attempt_error(merged.error);
-        }
+        let merged = match signing_wallets::merge_answer(
+            &active.psbt_v2_hex,
+            &active.external_wallets,
+            answer,
+        ) {
+            Ok(merged) => merged,
+            Err(error) => return attempt_error(error),
+        };
         if !active.tx_hex.is_empty() {
             return self.with_allocation(active.clone());
         }
         if !active.record_id.is_empty() {
-            let saved = self.update_saved_psbt(&active.record_id, &merged.psbt_v2_hex);
+            let saved = self.update_saved_psbt(&active.record_id, &merged);
             if !saved.is_ok {
                 return attempt_error(saved.error);
             }
             active.save_error = saved.save_error;
         }
-        active.psbt_v2_hex = merged.psbt_v2_hex;
+        active.psbt_v2_hex = merged;
         self.advance_attempt(active);
         self.with_allocation(active.clone())
     }
@@ -1954,16 +1980,27 @@ impl MusigAccount {
         if active.reset_pending || !active.tx_hex.is_empty() {
             return;
         }
-        let status = self.round_status(&active.psbt_v2_hex);
-        if !status.is_ok {
-            active.error = status.error;
+        if let Err(error) = update_requests(active) {
+            active.error = error;
             active.is_ok = false;
             return;
         }
-        let readiness = match status.round {
-            MusigRound::Ready => Ok(true),
-            MusigRound::NotMusig => self.ordinary_transaction_ready(&active.psbt_v2_hex),
-            _ => Ok(false),
+        let own = self.round_status(&active.request_psbt_v2_hex);
+        let rounds: Vec<_> = std::iter::once(&own)
+            .chain(active.external_wallets.iter().map(|wallet| &wallet.round))
+            .collect();
+        if let Some(failed) = rounds.iter().find(|status| !status.is_ok) {
+            active.error = failed.error.clone();
+            active.is_ok = false;
+            return;
+        }
+        let at = |round: MusigRound| rounds.iter().any(|status| status.round == round);
+        let readiness = if at(MusigRound::Nonces) || at(MusigRound::PartialSigs) {
+            Ok(false)
+        } else if at(MusigRound::NotMusig) {
+            self.ordinary_transaction_ready(&active.psbt_v2_hex, &active.external_wallets)
+        } else {
+            Ok(true)
         };
         let ready = match readiness {
             Ok(ready) => ready,
@@ -1975,7 +2012,7 @@ impl MusigAccount {
         if !ready {
             return;
         }
-        let finalized = self.finalize_psbt(&active.psbt_v2_hex);
+        let finalized = self.finalize_wallets(&active.psbt_v2_hex, &active.external_wallets);
         if !finalized.is_ok {
             active.finalize_error = finalized.error;
             return;
@@ -1987,9 +2024,14 @@ impl MusigAccount {
         }
     }
 
-    fn ordinary_transaction_ready(&self, psbt_v2_hex: &str) -> Result<bool, String> {
+    fn ordinary_transaction_ready(
+        &self,
+        psbt_v2_hex: &str,
+        wallets: &[MusigExternalWallet],
+    ) -> Result<bool, String> {
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let mut psbt = decode_psbt(psbt_v2_hex)?;
+        signing_wallets::aggregate(&mut psbt, wallets)?;
         // Trial finalization is pure; candidate progress does not imply policy satisfaction.
         match inner.account.finalize(&mut psbt) {
             Ok(_) => Ok(true),
@@ -2025,9 +2067,20 @@ impl MusigAccount {
             return restored;
         }
         let record = &restored.entry.record;
+        let external_wallets = match wallets_of(record) {
+            Ok(wallets) => wallets,
+            Err(error) => {
+                return SavedPsbtRestore {
+                    error,
+                    ..Default::default()
+                }
+            }
+        };
         let mut snapshot = MusigAttemptSnapshot {
             is_ok: true,
             psbt_v2_hex: record.current_psbt_v2_hex.clone(),
+            request_psbt_v2_hex: record.current_psbt_v2_hex.clone(),
+            external_wallets,
             tx_hex: record.finalized_tx_hex.clone(),
             record_id: record.id.clone(),
             signers: record.spend.fingerprints.clone(),
@@ -2070,6 +2123,9 @@ impl MusigAccount {
         active.psbt_v2_hex = reset.psbt_v2_hex;
         active.tx_hex.clear();
         active.finalize_error.clear();
+        if let Err(error) = update_requests(active) {
+            return attempt_error(error);
+        }
         active.clone()
     }
 
@@ -2087,6 +2143,27 @@ impl MusigAccount {
             Err(error) => attempt_error(format!("Active attempt lock failed: {error}")),
         }
     }
+}
+
+/// The wallets other than the account's own the PSBT of `record` spends coins of.
+fn wallets_of(record: &SavedPsbtRecord) -> Result<Vec<MusigExternalWallet>, String> {
+    external_wallets(
+        &record.tx_template,
+        &decode_psbt(&record.original_psbt_v2_hex)?,
+    )
+}
+
+/// The signatures `record` needs, those of the other `wallets` it spends coins of included.
+fn signatures_needed(record: &SavedPsbtRecord, wallets: &[MusigExternalWallet]) -> u32 {
+    let external: usize = wallets.iter().map(|wallet| wallet.signers.len()).sum();
+    record.spend.threshold + external as u32
+}
+
+/// Writes what the signers of each wallet of `active` are asked to sign now.
+fn update_requests(active: &mut MusigAttemptSnapshot) -> Result<(), String> {
+    active.request_psbt_v2_hex =
+        signing_wallets::update(&active.psbt_v2_hex, &mut active.external_wallets)?;
+    Ok(())
 }
 
 fn attempt_error(error: String) -> MusigAttemptSnapshot {
@@ -3208,8 +3285,9 @@ mod tests {
         account_backup::RestoredState,
         config::Config,
         ffi::{
-            ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigSpendLeaf, Network,
-            Output, RustExternalInput, SavedPsbtImport, SpendAvailability, TransactionTemplate,
+            ChainOutput, ChainUsedIndex, ChainView, MusigAttemptSnapshot, MusigRound,
+            MusigSpendLeaf, Network, Output, RustExternalInput, SavedPsbtImport, SpendAvailability,
+            TransactionTemplate,
         },
         keys::bridge::usb_sign_payload,
         musig::{decode_psbt, MusigAccount},
@@ -3390,7 +3468,7 @@ mod tests {
             current.save_error, required.save_error,
             "failed reset cannot erase the unsaved-progress warning"
         );
-        let plan = fixture.account.active_signing_plan(Vec::new());
+        let plan = fixture.account.active_signing_plan(0, Vec::new());
         assert!(!plan.is_ok, "Rust signing plan refuses the fenced attempt");
         assert_eq!(
             plan.error, "Active attempt requires reset",
@@ -4236,6 +4314,200 @@ mod tests {
                 "the account takes the transaction: {}",
                 exported.get_psbt_error()
             );
+        }
+    }
+
+    /// Adopts the transaction spending `coin`, a coin of `account`, next to `external`.
+    fn adopt_joint(account: &MusigAccount, coin: String, external: RustExternalInput) {
+        let crafted = account.craft_transaction(joint_payment(vec![coin.clone()], external));
+        assert!(crafted.complete, "craft: {}", crafted.error);
+        let unsigned = account.finalize_transaction(crafted.transaction.clone());
+        assert!(unsigned.is_ok, "build: {}", unsigned.error);
+        let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
+        let adopted = account.adopt_transaction(crafted.transaction, spend, &unsigned.psbt);
+        assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+    }
+
+    /// Signs `request` for the wallet of `descriptor` with `signer`, and hands the answer to
+    /// the active attempt.
+    fn sign_request(
+        account: &MusigAccount,
+        signer: &HotSigner,
+        request: &str,
+        descriptor: &str,
+    ) -> MusigAttemptSnapshot {
+        let mut psbt = PsbtV2::deserialize(&hex::decode(request).expect("hex")).expect("PSBT");
+        let descriptor = Descriptor::from_str(descriptor).expect("descriptor");
+        signer
+            .sign_v2(&mut psbt, descriptor.as_miniscript().expect("policy"))
+            .expect("hot signature");
+        let accepted =
+            account.accept_signed_progress(&hex::encode(psbt.serialize().expect("signed PSBT")));
+        assert!(
+            accepted.is_ok && accepted.finalize_error.is_empty(),
+            "the signature is accepted: {} {}",
+            accepted.error,
+            accepted.finalize_error
+        );
+        accepted
+    }
+
+    fn hot_signer(seed: u8) -> HotSigner {
+        HotSigner::new_from_xpriv(bitcoin::Network::Regtest, chain_master(seed))
+    }
+
+    fn fingerprint_of_seed(seed: u8) -> String {
+        chain_master(seed)
+            .fingerprint(&Secp256k1::new())
+            .to_string()
+    }
+
+    #[test]
+    fn each_wallet_of_a_transaction_is_signed_by_its_own_keys() {
+        let own = format!("tr({})", chain_key(CHAIN_SEED, 0));
+        let single = format!("tr({})", chain_key(93, 0));
+        let leaf = format!("tr({},pk({}))", chain_key(93, 0), chain_key(94, 0));
+        // The last one shares its first key with the account.
+        for (descriptor, path, seeds) in [
+            (single, 0, vec![93]),
+            (leaf, 1, vec![94]),
+            (liana_wsh(), 1, vec![CHAIN_SEED, 92]),
+        ] {
+            let (_directory, account, coin) = policy_account(&own, CHAIN_TIP);
+            let external = external_coin(&descriptor, path);
+            let mut signers: Vec<_> = external_signers(&external);
+            signers.sort();
+            let mut expected: Vec<_> = seeds
+                .iter()
+                .map(|seed| fingerprint_of_seed(*seed))
+                .collect();
+            expected.sort();
+            assert_eq!(signers, expected, "the keys of the path of {descriptor}");
+
+            adopt_joint(&account, coin, external);
+            let mut snapshot = account.active_attempt();
+            assert_eq!(
+                (snapshot.signers.clone(), snapshot.external_wallets.len()),
+                (vec![fingerprint_of_seed(CHAIN_SEED)], 1),
+                "one group of signers per wallet"
+            );
+            let own_signer = hot_signer(CHAIN_SEED);
+            snapshot = sign_request(&account, &own_signer, &snapshot.request_psbt_v2_hex, &own);
+            for (index, seed) in seeds.iter().enumerate() {
+                assert!(
+                    snapshot.tx_hex.is_empty(),
+                    "nothing is finalized before the signature of key {seed}"
+                );
+                assert_eq!(
+                    snapshot.external_wallets[0].signers_done.len(),
+                    index,
+                    "a signature for the account is none for the other wallet"
+                );
+                let request = snapshot.external_wallets[0].psbt_v2_hex.clone();
+                snapshot = sign_request(&account, &hot_signer(*seed), &request, &descriptor);
+            }
+            let tx: Transaction = deserialize_hex(&snapshot.tx_hex).expect("finalized transaction");
+            assert!(
+                tx.input.len() == 2 && tx.input.iter().all(|input| !input.witness.is_empty()),
+                "both inputs of {descriptor} are signed"
+            );
+            let saved = account.saved_psbts(true).entries.remove(0);
+            assert_eq!(
+                (saved.signatures_complete, saved.signatures_required),
+                (seeds.len() as u32 + 1, seeds.len() as u32 + 1),
+                "the saved PSBT counts the signatures of both wallets"
+            );
+        }
+    }
+
+    fn external_signers(external: &RustExternalInput) -> Vec<String> {
+        crate::coordination::variant_signers(&external.variant)
+            .expect("signers of the path")
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn two_musig2_wallets_go_through_their_rounds_apart() {
+        let participant = |seed: u8| {
+            let secp = Secp256k1::new();
+            let master = chain_master(seed);
+            format!(
+                "[{}]{}",
+                master.fingerprint(&secp),
+                Xpub::from_priv(&secp, &master)
+            )
+        };
+        let policy = |first: u8, second: u8| {
+            format!(
+                "tr(musig({},{})/<0;1>/*)",
+                participant(first),
+                participant(second)
+            )
+        };
+        let (own, other) = (policy(CHAIN_SEED, 92), policy(CHAIN_SEED, 93));
+        let (_directory, account, coin) = policy_account(&own, CHAIN_TIP);
+        adopt_joint(&account, coin, external_coin(&other, 0));
+
+        // Each signer keeps its nonces from the first round to the second.
+        let signers = [CHAIN_SEED, 92, 93].map(hot_signer);
+        for _ in 0..2 {
+            for signer in &signers[..2] {
+                let request = account.active_attempt().request_psbt_v2_hex;
+                sign_request(&account, signer, &request, &own);
+            }
+        }
+        let snapshot = account.active_attempt();
+        assert!(
+            account.round_status(&snapshot.psbt_v2_hex).round == MusigRound::Ready
+                && snapshot.external_wallets[0].round.round == MusigRound::Nonces,
+            "the account signed while the other wallet has no nonce yet"
+        );
+        assert!(
+            snapshot.tx_hex.is_empty(),
+            "nothing is finalized for one wallet alone"
+        );
+        for _ in 0..2 {
+            for signer in [&signers[0], &signers[2]] {
+                let request = account.active_attempt().external_wallets[0]
+                    .psbt_v2_hex
+                    .clone();
+                sign_request(&account, signer, &request, &other);
+            }
+        }
+        let tx: Transaction = deserialize_hex(&account.active_attempt().tx_hex)
+            .expect("the MuSig2 signatures of both wallets are aggregated");
+        assert!(
+            tx.input.iter().all(|input| input.witness.len() == 1),
+            "both inputs are spent on their key path"
+        );
+    }
+
+    #[test]
+    fn a_wallet_is_asked_to_sign_its_own_inputs_only() {
+        let (_directory, account, coin) =
+            policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+        let external = external_coin(&format!("tr({})", chain_key(93, 0)), 0);
+        let outpoint = external.outpoint.clone();
+        adopt_joint(&account, coin.clone(), external);
+        let snapshot = account.active_attempt();
+        for (request, signed) in [
+            (&snapshot.request_psbt_v2_hex, &coin),
+            (&snapshot.external_wallets[0].psbt_v2_hex, &outpoint),
+        ] {
+            let psbt = decode_psbt(request).expect("request");
+            for (input, spent) in psbt.inputs.iter().zip(&psbt.unsigned_tx.input) {
+                assert_eq!(
+                    !input.tap_key_origins.is_empty(),
+                    spent.previous_output.to_string() == *signed,
+                    "only the input of the wallet names a key"
+                );
+                assert!(
+                    input.witness_utxo.is_some(),
+                    "every signature commits to every spent output"
+                );
+            }
         }
     }
 

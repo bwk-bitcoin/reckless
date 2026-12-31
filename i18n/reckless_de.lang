@@ -1431,6 +1431,9 @@ musig-sign-reason
 => "%1 cosigners still to go."
 => "Noch %1 Mitunterzeichner ausstehend.";;
 musig-sign-reason-on-device => "On the device…" => "Auf dem Gerät…"
+musig-sign-reason-elsewhere
+=> "Other inputs are signed elsewhere: export the PSBT, then import it once signed."
+=> "Andere Eingänge werden anderswo signiert: Exportieren Sie die PSBT und importieren Sie sie signiert wieder.";;
 musig-sign-reason-one
 => "1 cosigner still to go."
 => "Noch 1 Mitunterzeichner ausstehend.";;

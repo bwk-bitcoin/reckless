@@ -15,6 +15,7 @@ use std::{
 use base64::{prelude::BASE64_STANDARD, Engine};
 use bitcoin::{
     bip32::{DerivationPath, Fingerprint, Xpub},
+    secp256k1::Secp256k1,
     Network as BtcNetwork,
 };
 use bwk::{
@@ -22,7 +23,7 @@ use bwk::{
     bwk_keys::musig::MusigKey,
     bwk_sign::{miniscript, musig::own_slots},
 };
-use bwk_sp::bwk_sign::bwk_descriptor::descriptor::Descriptor;
+use bwk_sp::bwk_sign::bwk_descriptor::{descriptor::Descriptor, sp_descriptor::SpDescriptor};
 use bwk_sp::bwk_tx::bwk_psbt::Error as PsbtV2Error;
 use zeroize::Zeroizing;
 
@@ -849,6 +850,27 @@ impl KeysModule {
             self.key_descriptors(fingerprint),
             crate::config::account_summaries(),
         )
+    }
+
+    /// See the bridge declaration.
+    pub fn sp_descriptor_spending(&self, fingerprint: &str, psbt_v2_hex: &str) -> String {
+        let Some(manager) = self.inner.as_ref() else {
+            return String::new();
+        };
+        let (Ok(fp), Ok(bytes)) = (parse_fingerprint(fingerprint), hex::decode(psbt_v2_hex)) else {
+            return String::new();
+        };
+        manager
+            .registered_descriptors(fp)
+            .iter()
+            .find(|entry| {
+                SpDescriptor::from_str(&entry.descriptor).is_ok_and(|descriptor| {
+                    psbt::inspect_bytes(&bytes, &[descriptor], &Secp256k1::new())
+                        .is_ok_and(|artifacts| artifacts.sp_fingerprint == Some(fp))
+                })
+            })
+            .map(|entry| entry.descriptor.clone())
+            .unwrap_or_default()
     }
 
     pub fn keys_for_descriptor(&self, descriptor: &str) -> Vec<ffi::KeyInfo> {

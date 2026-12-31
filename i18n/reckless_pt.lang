@@ -1397,6 +1397,9 @@ musig-sign-lead-single
 => "Clique no cossignatário para adicionar sua assinatura.";;
 musig-sign-reason => "%1 cosigners still to go." => "Faltam %1 cossignatários."
 musig-sign-reason-on-device => "On the device…" => "No dispositivo…"
+musig-sign-reason-elsewhere
+=> "Other inputs are signed elsewhere: export the PSBT, then import it once signed."
+=> "Outras entradas são assinadas em outro lugar: exporte a PSBT e importe-a depois de assinada.";;
 musig-sign-reason-one => "1 cosigner still to go." => "Falta 1 cossignatário."
 musig-sign-reason-signing => "Signing…" => "Assinando…"
 musig-sign-session-lost-title

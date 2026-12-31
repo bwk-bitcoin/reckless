@@ -839,6 +839,12 @@ void KeysModule::runFlow(flow::SigningFlow *flow) {
     flow->activateWindow();
 }
 
+auto KeysModule::spDescriptorSpending(const QString &fingerprint, const QString &psbt_v2_hex) const
+    -> QString {
+    return toQt(rust()->sp_descriptor_spending(rust::Str(fingerprint.toStdString()),
+                                               rust::Str(psbt_v2_hex.toStdString())));
+}
+
 void KeysModule::sign(ReqId req_id, const QString &requested_psbt_v2_hex,
                       const QStringList &descriptors, const QString &wallet_name,
                       const QString &fingerprint, bool nonce_stage) {
@@ -895,15 +901,17 @@ void KeysModule::sign(ReqId req_id, const QString &requested_psbt_v2_hex,
                    candidate.cache_route &&
                    toQt(candidate.fingerprint).compare(fingerprint, Qt::CaseInsensitive) == 0;
         });
-    runFlow(new flow::SigningFlow(
-        this, {.context = flow::Context::Sign,
-               .req_id = req_id,
-               .psbt_v2_hex = psbt_v2_hex,
-               .descriptor = descriptors.isEmpty() ? QString() : descriptors.first(),
-               .wallet_name = wallet_name,
-               .fingerprint = fingerprint,
-               .cached_musig = cachedMusig,
-               .routes = routes}));
+    // An account knows no descriptor for the silent payment coins of another one.
+    auto descriptor = descriptors.isEmpty() ? spDescriptorSpending(fingerprint, psbt_v2_hex)
+                                            : descriptors.first();
+    runFlow(new flow::SigningFlow(this, {.context = flow::Context::Sign,
+                                         .req_id = req_id,
+                                         .psbt_v2_hex = psbt_v2_hex,
+                                         .descriptor = descriptor,
+                                         .wallet_name = wallet_name,
+                                         .fingerprint = fingerprint,
+                                         .cached_musig = cachedMusig,
+                                         .routes = routes}));
 }
 
 void KeysModule::signOnDevice(ReqId req_id, const QString &requested_psbt_v2_hex,
@@ -957,7 +965,8 @@ void KeysModule::signOnDevice(ReqId req_id, const QString &requested_psbt_v2_hex
             qontrol::UNIQUE);
     connect(sign, &flow::DeviceSign::failed, this, &KeysModule::onDeviceSignFailed,
             qontrol::UNIQUE);
-    sign->start(descriptor, signingRoutes(plan));
+    sign->start(descriptor.isEmpty() ? spDescriptorSpending(fingerprint, psbt_v2_hex) : descriptor,
+                signingRoutes(plan));
 }
 
 void KeysModule::prepareNonces(ReqId req_id, const QString &psbt_v2_hex, const QString &descriptor,

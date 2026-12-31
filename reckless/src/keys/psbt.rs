@@ -14,7 +14,7 @@ use bwk_sp::{
             musig_input_partial_sigs, musig_input_participants_all, musig_input_pub_nonces,
             remove_musig_input_partial_sigs, remove_musig_input_pub_nonces,
             set_musig_input_participants, Error as MusigFieldError, PSBT_IN_MUSIG2_PARTIAL_SIG,
-            PSBT_IN_MUSIG2_PUB_NONCE,
+            PSBT_IN_MUSIG2_PARTICIPANT_PUBKEYS, PSBT_IN_MUSIG2_PUB_NONCE,
         },
         sp::{
             sp_global_ecdh_share_v2, sp_input_dleq, sp_input_ecdh_share, sp_input_ecdh_shares,
@@ -695,6 +695,31 @@ pub fn musig_completed_fingerprints(
         .collect())
 }
 
+/// Takes what names a signer out of `input`, its MuSig2 round included. Its previous output
+/// and its signatures stay.
+pub(crate) fn forget_signers(input: &mut bitcoin::psbt::Input) {
+    input.bip32_derivation.clear();
+    input.tap_key_origins.clear();
+    input.unknown.retain(|key, _| {
+        !matches!(
+            key.type_value,
+            PSBT_IN_MUSIG2_PARTICIPANT_PUBKEYS
+                | PSBT_IN_MUSIG2_PUB_NONCE
+                | PSBT_IN_MUSIG2_PARTIAL_SIG
+                | PSBT_IN_SP_TWEAK
+                | PSBT_IN_SP_SPEND_BIP32_DERIVATION
+        )
+    });
+}
+
+/// Whether the key `fingerprint` spends the silent payment output `input` does.
+fn spends_sp_output(input: &bitcoin::psbt::Input, fingerprint: Fingerprint) -> bool {
+    input.unknown.iter().any(|(key, value)| {
+        key.type_value == PSBT_IN_SP_SPEND_BIP32_DERIVATION
+            && value.starts_with(fingerprint.as_bytes())
+    })
+}
+
 /// Whether `fingerprint` signed every input it has a key in, one of its keys being enough:
 /// an ECDSA input does not tell which of them its spend path takes.
 pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> bool {
@@ -714,7 +739,8 @@ pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> boo
             .filter(|(_, (origin, _))| *origin == fingerprint)
             .map(|(key, _)| key)
             .collect();
-        if origins.is_empty() && ecdsa_keys.is_empty() {
+        let silent_payment = spends_sp_output(input, fingerprint);
+        if origins.is_empty() && ecdsa_keys.is_empty() && !silent_payment {
             continue;
         }
         required = true;
@@ -727,6 +753,7 @@ pub fn ordinary_signature_complete(psbt: &Psbt, fingerprint: Fingerprint) -> boo
                 .as_ref()
                 .is_some_and(|script| !script.is_empty());
         let complete = finalized
+            || (silent_payment && input.tap_key_sig.is_some())
             || input
                 .partial_sigs
                 .keys()

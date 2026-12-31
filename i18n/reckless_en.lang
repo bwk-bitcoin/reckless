@@ -1405,6 +1405,8 @@ musig-sign-lead-single => "Click the cosigner to add its signature."
 
 musig-sign-lead-several => "Click the cosigners to add their signatures."
 
+musig-sign-reason-elsewhere
+=> "Other inputs are signed elsewhere: export the PSBT, then import it once signed.";;
 musig-sign-reason-one => "1 cosigner still to go."
 musig-sign-reason-on-device => "On the device…"
 musig-sign-reason-signing => "Signing…"

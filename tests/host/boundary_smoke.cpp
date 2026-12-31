@@ -695,6 +695,35 @@ void signerPlanPresentation(const SoftwareKey &key) {
     view.render(status);
     require(signerRow(view, QStringLiteral("ffffffff"))->focusPolicy() != Qt::NoFocus,
             "Rust cached-nonce eligibility is not rejected by missing Qt capability metadata");
+    // The same key signs for the wallet of another account: once for each.
+    MusigExternalWallet other{};
+    other.account = rust::String("Savings");
+    other.signers.push_back(rust::String(key.fingerprint.toStdString()));
+    other.round.is_ok = true;
+    other.round.round = MusigRound::NotMusig;
+    controller.m_external_wallets = {other};
+    candidate.fingerprint = rust::String(key.fingerprint.toStdString());
+    candidate.route = KeyRouteKind::Hot;
+    candidate.signatures_done = true;
+    view.m_plan->candidates[0] = candidate;
+    candidate.signatures_done = false;
+    SigningPlan otherPlan{};
+    otherPlan.is_ok = true;
+    otherPlan.candidates.push_back(candidate);
+    view.m_external_plans = {otherPlan};
+    status.round = MusigRound::NotMusig;
+    status.cosigners.clear();
+    view.render(status);
+    require(hasText(*view.m_rows, QStringLiteral("Savings")),
+            "the signers of another account's wallet are under its name");
+    QList<bool> clickable;
+    for (auto *row : view.m_rows->findChildren<catalog::SelectRow *>()) {
+        if (row->property("fingerprint").toString() == key.fingerprint) {
+            clickable.append(row->focusPolicy() != Qt::NoFocus);
+        }
+    }
+    require(clickable == QList<bool>({false, true}),
+            "a key that signed for one wallet still signs for the other");
     view.reject();
     SignalSpy stopped;
     QObject::connect(&controller, &MusigAccountController::stopped, &stopped, &SignalSpy::onSignal,

@@ -245,6 +245,10 @@ public:
     // MuSig first signature request to take every pending signer's session.
     [[nodiscard]] static auto signingRoutes(const SigningPlan &plan)
         -> QHash<QString, KeyRouteKind>;
+    // The sp() descriptor of the key `fingerprint` that spends the silent payment inputs of
+    // the PSBT, empty for none.
+    [[nodiscard]] auto spDescriptorSpending(const QString &fingerprint,
+                                            const QString &psbt_v2_hex) const -> QString;
     [[nodiscard]] static auto toBridgeRoutes(const QHash<QString, KeyRouteKind> &routes)
         -> rust::Vec<MusigSignerRoute>;
     // 0 on Bitcoin, 1 on every test network.

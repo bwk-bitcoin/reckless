@@ -33,6 +33,7 @@ pub mod psbt_transfer;
 mod removal_process_tests;
 pub mod saved_psbt;
 mod services;
+mod signing_wallets;
 mod spend_paths;
 pub mod spending;
 pub mod state_crypt;
@@ -981,6 +982,26 @@ mod ffi {
         pub save_error: String,
     }
 
+    /// Coins of a wallet not the account's own that a signing attempt spends, signed apart
+    /// from the others.
+    #[derive(Debug, Clone)]
+    pub struct MusigExternalWallet {
+        /// The name of its account, empty for inputs of no known account.
+        pub account: String,
+        /// Empty for silent payment coins.
+        pub descriptor: String,
+        pub outpoints: Vec<String>,
+        /// Master fingerprints of its keys, all of which have to sign.
+        pub signers: Vec<String>,
+        /// Those of `signers` whose signature is in.
+        pub signers_done: Vec<String>,
+        /// The transaction as its signers are asked to sign it.
+        pub psbt_v2_hex: String,
+        pub round: MusigRoundStatus,
+        /// How devices know the wallet, for Keys to record.
+        pub registrations: Vec<RustWalletRegistration>,
+    }
+
     #[derive(Debug, Clone, Default)]
     pub struct MusigAttemptSnapshot {
         pub is_ok: bool,
@@ -988,6 +1009,10 @@ mod ffi {
         pub save_error: String,
         pub finalize_error: String,
         pub psbt_v2_hex: String,
+        /// The transaction as `signers` are asked to sign it: that of `psbt_v2_hex`, the
+        /// inputs of `external_wallets` naming no key.
+        pub request_psbt_v2_hex: String,
+        pub external_wallets: Vec<MusigExternalWallet>,
         pub tx_hex: String,
         pub record_id: String,
         pub signers: Vec<String>,
@@ -3145,6 +3170,13 @@ mod ffi {
         /// discovery pass.
         fn key_accounts(self: &KeysModule, fingerprint: &str) -> Vec<KeyAccount>;
         /// Every registered key whose descriptor list contains this descriptor.
+        /// The sp() descriptor registered with the key `fingerprint` that spends the silent
+        /// payment inputs of the PSBT, empty for none.
+        fn sp_descriptor_spending(
+            self: &KeysModule,
+            fingerprint: &str,
+            psbt_v2_hex: &str,
+        ) -> String;
         fn keys_for_descriptor(self: &KeysModule, descriptor: &str) -> Vec<KeyInfo>;
 
         /// Builds the signer picker for this PSBT. Blocks on nothing; safe to call
@@ -3638,7 +3670,13 @@ mod ffi {
         fn activate_saved_psbt(self: &MusigAccount, id: &str) -> SavedPsbtRestore;
         fn reset_active_attempt(self: &MusigAccount) -> MusigAttemptSnapshot;
         fn require_active_restart(self: &MusigAccount) -> MusigAttemptSnapshot;
-        fn active_signing_plan(self: &MusigAccount, devices: Vec<LiveDevice>) -> SigningPlan;
+        /// The plan of the wallet `wallet` of the attempt: 0 for the account's own, then
+        /// one for each of its external_wallets.
+        fn active_signing_plan(
+            self: &MusigAccount,
+            wallet: usize,
+            devices: Vec<LiveDevice>,
+        ) -> SigningPlan;
 
         fn funds_snapshot(self: &MusigAccount) -> FundsSnapshot;
         fn labels(self: &MusigAccount) -> LabelSnapshot;

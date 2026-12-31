@@ -4,6 +4,7 @@
 #include "account/AccountShell.h"
 #include "account/InterfaceEnums.h"
 #include "account/Services.h"
+#include "account/Spending.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
 #include "account/views/Send.h"
@@ -27,6 +28,7 @@
 
 #include <QDebug>
 #include <QThread>
+#include <algorithm>
 #include <common.h>
 #include <memory>
 #include <string>
@@ -561,6 +563,24 @@ auto MusigAccountController::signaturesRequired() const -> int {
     return m_signatures_required;
 }
 
+auto MusigAccountController::externalWallets() const -> const QList<MusigExternalWallet> & {
+    return m_external_wallets;
+}
+
+auto MusigAccountController::walletName(int wallet) const -> QString {
+    if (wallet > 0) {
+        return toQString(m_external_wallets[wallet - 1].account);
+    }
+    return m_account.has_value() ? toQString(m_account.value()->name()) : QString();
+}
+
+auto MusigAccountController::signsFor(const QString &fingerprint, int wallet) const -> bool {
+    return std::ranges::any_of(m_sign_reqs, [&](const SignTarget &target) {
+        return target.wallet == wallet &&
+               target.fingerprint.compare(fingerprint, Qt::CaseInsensitive) == 0;
+    });
+}
+
 auto MusigAccountController::requestSigningPlan() -> uint64_t {
     auto reqId = ++m_next_plan_id;
     if (!m_account.has_value() || !m_account.value()->is_ok() || m_psbt_v2_hex.isEmpty() ||
@@ -575,12 +595,16 @@ auto MusigAccountController::requestSigningPlan() -> uint64_t {
         }
     }
     auto plan = std::make_shared<SigningPlan>();
+    auto external = std::make_shared<QList<SigningPlan>>();
     auto *account = &*m_account.value();
     enqueueStorage(
-        [account, plan, devices = std::move(devices)]() mutable {
-            *plan = account->active_signing_plan(std::move(devices));
+        [account, plan, external, devices = std::move(devices), count = m_external_wallets.size()] {
+            *plan = account->active_signing_plan(0, devices);
+            for (qsizetype i = 1; i <= count; ++i) {
+                external->append(account->active_signing_plan(i, devices));
+            }
         },
-        [this, plan, reqId] { emit signingPlanReady(reqId, *plan); });
+        [this, plan, external, reqId] { emit signingPlanReady(reqId, *plan, *external); });
     return reqId;
 }
 
@@ -919,6 +943,7 @@ void MusigAccountController::startAdoption(const backend::TransactionTemplate &t
                 return;
             }
             applyAttempt(*snapshot);
+            recordExternalWallets();
             emit prepared(m_psbt_v2_hex, toQString(psbt->get_txid_preview()));
             emit roundChanged(roundStatus());
         });
@@ -967,7 +992,7 @@ void MusigAccountController::startExport(const backend::TransactionTemplate &tx,
         });
 }
 
-auto MusigAccountController::beginSignRequest(const QString &fingerprint)
+auto MusigAccountController::beginSignRequest(const QString &fingerprint, int wallet)
     -> std::pair<IKeys *, ReqId> {
     if (m_restart_pending || m_endpoint_busy) {
         return {nullptr, 0};
@@ -975,7 +1000,7 @@ auto MusigAccountController::beginSignRequest(const QString &fingerprint)
     if (m_resetting) {
         return {nullptr, 0};
     }
-    if (m_psbt_v2_hex.isEmpty() || !m_account.has_value() ||
+    if (m_psbt_v2_hex.isEmpty() || !m_account.has_value() || wallet > m_external_wallets.size() ||
         signingKeys().contains(fingerprint.toLower())) {
         return {nullptr, 0};
     }
@@ -991,40 +1016,68 @@ auto MusigAccountController::beginSignRequest(const QString &fingerprint)
     // The answer may arrive during the request: the id is stored first.
     auto req = keys->newRequest();
     m_signing_keys = keys;
-    m_sign_reqs.insert(req, fingerprint);
+    m_sign_reqs.insert(req, {.fingerprint = fingerprint, .wallet = wallet});
     return {keys, req};
 }
 
 auto MusigAccountController::signingKeys() const -> QSet<QString> {
     QSet<QString> keys;
-    for (const auto &fingerprint : m_sign_reqs) {
-        keys.insert(fingerprint.toLower());
+    for (const auto &target : m_sign_reqs) {
+        keys.insert(target.fingerprint.toLower());
     }
     return keys;
 }
 
-void MusigAccountController::signRound(const QString &fingerprint) {
-    auto [keys, req] = beginSignRequest(fingerprint);
+auto MusigAccountController::walletRequest(int wallet) -> WalletRequest {
+    if (wallet == 0) {
+        return {.psbt_v2_hex = m_request_psbt_v2_hex,
+                .descriptors = {toQString(getDescriptor())},
+                .name = walletName(wallet)};
+    }
+    const auto &external = m_external_wallets[wallet - 1];
+    return {.psbt_v2_hex = toQString(external.psbt_v2_hex),
+            .descriptors = external.descriptor.empty()
+                               ? QStringList{}
+                               : QStringList{toQString(external.descriptor)},
+            .name = walletName(wallet)};
+}
+
+void MusigAccountController::recordExternalWallets() {
+    auto *keys = Host::get()->keys(MusigModule::get());
+    if (keys == nullptr || !m_tx_hex.isEmpty()) {
+        return;
+    }
+    for (const auto &wallet : m_external_wallets) {
+        if (!wallet.registrations.empty()) {
+            keys->recordRegistrations(account::toPublic<plugin::Network>(network()),
+                                      account::fromRust(wallet.registrations));
+        }
+    }
+}
+
+void MusigAccountController::signRound(const QString &fingerprint, int wallet) {
+    auto [keys, req] = beginSignRequest(fingerprint, wallet);
     if (keys == nullptr) {
         return;
     }
-    keys->sign(req, account::toPublic<plugin::Network>(network()), m_psbt_v2_hex,
-               QStringList{toQString(getDescriptor())}, toQString(m_account.value()->name()),
-               fingerprint);
+    auto request = walletRequest(wallet);
+    keys->sign(req, account::toPublic<plugin::Network>(network()), request.psbt_v2_hex,
+               request.descriptors, request.name, fingerprint);
 }
 
-void MusigAccountController::signRoundOnDevice(const QString &fingerprint) {
-    auto [keys, req] = beginSignRequest(fingerprint);
+void MusigAccountController::signRoundOnDevice(const QString &fingerprint, int wallet) {
+    auto [keys, req] = beginSignRequest(fingerprint, wallet);
     if (keys == nullptr) {
         return;
     }
-    keys->signOnDevice(req, account::toPublic<plugin::Network>(network()), m_psbt_v2_hex,
-                       toQString(getDescriptor()), fingerprint);
+    auto request = walletRequest(wallet);
+    keys->signOnDevice(req, account::toPublic<plugin::Network>(network()), request.psbt_v2_hex,
+                       request.descriptors.value(0), fingerprint);
 }
 
-void MusigAccountController::prepareNonces(const QString &fingerprint) {
+void MusigAccountController::prepareNonces(const QString &fingerprint, int wallet) {
     if (m_restart_pending || m_endpoint_busy || m_resetting || m_psbt_v2_hex.isEmpty() ||
-        !m_account.has_value() || !m_prepare_reqs.isEmpty() ||
+        !m_account.has_value() || wallet > m_external_wallets.size() || !m_prepare_reqs.isEmpty() ||
         preparingKeys().contains(fingerprint.toLower()) ||
         signingKeys().contains(fingerprint.toLower())) {
         return;
@@ -1041,15 +1094,16 @@ void MusigAccountController::prepareNonces(const QString &fingerprint) {
             qontrol::UNIQUE);
     auto req = keys->newRequest();
     m_signing_keys = keys;
-    m_prepare_reqs.insert(req, fingerprint);
-    keys->prepareNonces(req, account::toPublic<plugin::Network>(network()), m_psbt_v2_hex,
-                        toQString(getDescriptor()), fingerprint);
+    m_prepare_reqs.insert(req, {.fingerprint = fingerprint, .wallet = wallet});
+    auto request = walletRequest(wallet);
+    keys->prepareNonces(req, account::toPublic<plugin::Network>(network()), request.psbt_v2_hex,
+                        request.descriptors.value(0), fingerprint);
 }
 
 auto MusigAccountController::preparingKeys() const -> QSet<QString> {
     QSet<QString> keys;
-    for (const auto &fingerprint : m_prepare_reqs) {
-        keys.insert(fingerprint.toLower());
+    for (const auto &target : m_prepare_reqs) {
+        keys.insert(target.fingerprint.toLower());
     }
     return keys;
 }
@@ -1076,7 +1130,9 @@ void MusigAccountController::clearSigning() {
     m_restart_pending = false;
     m_spend_signers.clear();
     m_signatures_required = 0;
+    m_external_wallets.clear();
     m_psbt_v2_hex.clear();
+    m_request_psbt_v2_hex.clear();
     m_tx_hex.clear();
     m_saved_record_id.clear();
     m_finalizing = false;
@@ -1157,7 +1213,7 @@ void MusigAccountController::onKeysSigned(ReqId req_id, const QString &psbt_v2_h
     if (!m_sign_reqs.contains(req_id) || m_accepting_reqs.contains(req_id)) {
         return;
     }
-    auto fingerprint = m_sign_reqs.value(req_id);
+    auto fingerprint = m_sign_reqs.value(req_id).fingerprint;
     m_accepting_reqs.insert(req_id);
     auto *account = &*m_account.value();
     auto generation = m_signing_generation;
@@ -1516,6 +1572,9 @@ void MusigAccountController::onEndpointFinished() {
 
 void MusigAccountController::applyAttempt(const MusigAttemptSnapshot &snapshot) {
     m_psbt_v2_hex = toQString(snapshot.psbt_v2_hex);
+    m_request_psbt_v2_hex = toQString(snapshot.request_psbt_v2_hex);
+    m_external_wallets = QList<MusigExternalWallet>(snapshot.external_wallets.begin(),
+                                                    snapshot.external_wallets.end());
     m_tx_hex = toQString(snapshot.tx_hex);
     m_saved_record_id = toQString(snapshot.record_id);
     m_restart_pending = snapshot.reset_pending;
@@ -1568,6 +1627,7 @@ void MusigAccountController::restoreSavedPsbt(const QString &id) {
             }
             auto &entry = result->entry;
             applyAttempt(*snapshot);
+            recordExternalWallets();
             emit savedPsbtRestored(entry);
             loadPanel("send");
             auto status = roundStatus();
