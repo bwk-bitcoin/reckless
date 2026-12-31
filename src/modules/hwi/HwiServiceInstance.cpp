@@ -20,6 +20,32 @@ public:
     ReqId newReceiveAddress() override { return 0; }
     ReqId newChangeAddress() override { return 0; }
     ReqId descriptor() override { return 0; }
+    ReqId transactionIds() override { return 0; }
+    ReqId transaction(const QString &txid) override {
+        Q_UNUSED(txid);
+        return 0;
+    }
+    ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override {
+        Q_UNUSED(kind);
+        Q_UNUSED(id);
+        Q_UNUSED(text);
+        return 0;
+    }
+    ReqId savedPsbts() override { return 0; }
+    ReqId addPsbt(const QString &psbt_v2_hex) override {
+        Q_UNUSED(psbt_v2_hex);
+        return 0;
+    }
+    ReqId updatePsbt(const QString &psbt_v2_hex) override {
+        Q_UNUSED(psbt_v2_hex);
+        return 0;
+    }
+    ReqId setPsbtTemplate(const QString &txid,
+                          const backend::TransactionTemplate &transaction) override {
+        Q_UNUSED(txid);
+        Q_UNUSED(transaction);
+        return 0;
+    }
     ReqId raw(const QByteArray &request) override {
         Q_UNUSED(request);
         return 0;
