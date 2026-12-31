@@ -1053,6 +1053,24 @@ void receiveFollowsKindNames() {
             "a language change shows the names in the new language");
 }
 
+// Receive opened before the account's kinds of address are read shows them once they are.
+void receiveShowsKindsReadLate() {
+    ViewContext context;
+    ViewServices view(&context);
+    account::view::Receive receive(view.services, nullptr);
+    receive.show();
+    require(receive.m_sections.isEmpty(), "no kind of address is known yet");
+    context.receiving = {
+        .kinds = {{.id = QStringLiteral("taproot"), .name = QStringLiteral("Taproot")}}};
+    context.freshAddresses = {RECIPIENT};
+    context.onReceivingChanged();
+    require(receive.m_sections.size() == 1 && receive.m_sections.first().row->isVisible(),
+            "the kind read after the view opened shows in it");
+    emit receive.m_sections.first().row->generateRequested();
+    require(receive.m_sections.first().row->address() == RECIPIENT, "Generate gives an address");
+    receive.hide();
+}
+
 // Receive opens without an address, whatever was generated when it was last shown: that
 // address is in the list awaiting payment. A reusable address shows at once.
 void receiveOpensTheSame() {
@@ -1453,6 +1471,7 @@ void accountViewsSmoke() {
     settingsIgnoresScanUpdates();
     settingsCopiesDescriptor();
     receiveFollowsKindNames();
+    receiveShowsKindsReadLate();
     receiveOpensTheSame();
     finalizeReasonShown();
     feeRow();

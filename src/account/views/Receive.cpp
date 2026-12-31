@@ -290,6 +290,13 @@ void Receive::shelveAddress(Section &section) {
 // ===== Slots =====
 
 void Receive::onAddressesChanged() {
+    // The view may open before the account's kinds of address are read.
+    if (m_sections.isEmpty() && !m_services.account->addressKinds().isEmpty()) {
+        init();
+        doConnect();
+        view();
+        return;
+    }
     showKindNames();
     showReusableAddresses();
 }
