@@ -82,7 +82,7 @@ void QrRouteFlow::start() {
 }
 
 void QrRouteFlow::init() {
-    m_qr_engine = new BwkQrEngine(module(), this);
+    m_qr_engine = new BwkQrEngine(module(), request().network, this);
     initDisplay();
     initCamera();
     initVerifyResult();

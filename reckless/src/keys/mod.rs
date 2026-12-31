@@ -18,8 +18,8 @@ pub mod record;
 pub mod sdcard;
 pub mod store;
 
-pub(crate) use bridge::stored_wallet_name;
 pub use bridge::{new_keys_module, KeysModule};
+pub(crate) use bridge::{stored_wallet_name, wallet_network};
 pub use crypto::Password;
 pub use error::Error;
 pub use hot::{generate_mnemonic, MNEMONIC_WORDS_LONG, MNEMONIC_WORDS_SHORT};

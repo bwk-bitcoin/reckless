@@ -40,7 +40,8 @@ public:
     [[nodiscard]] QList<HwiDevice> devices() const;
     // The signer for a device id, or null when no instance holds it.
     [[nodiscard]] HwiSigner *deviceSigner(const QString &device_id) const;
-    [[nodiscard]] static Network network();
+    [[nodiscard]] auto network() const -> Network;
+    // Of the service. The keys module saves the one picked in the Keys tab.
     void setNetwork(Network network);
     void requestPolling(bool enabled);
     [[nodiscard]] bool polling() const;
@@ -91,4 +92,5 @@ private:
     QHash<ReqId, HwiSigner *> m_pending;
     ReqId m_next_req_id = 0;
     bool m_polling = false;
+    Network m_network = Network::Bitcoin;
 };

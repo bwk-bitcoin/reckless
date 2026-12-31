@@ -32,12 +32,6 @@ auto toPath(const QJsonObject &object) -> PathLock {
     return path;
 }
 
-// "1 block", "1,234 blocks".
-auto blocksText(quint32 blocks) -> QString {
-    return blocks == 1 ? TR("musig-count-block")
-                       : TR("musig-count-blocks").arg(QLocale().toString(blocks));
-}
-
 // The first of `a` and `b` to unlock, one not known last.
 auto unlocksBefore(const PathLock &a, const PathLock &b) -> bool {
     return a.blocks.has_value() && (!b.blocks.has_value() || *a.blocks < *b.blocks);
@@ -112,6 +106,11 @@ auto nextUnlockText(const QList<PathLock> &paths) -> QString {
         }
     }
     return next.has_value() ? lockText(*next) : TR("coin-lock-open");
+}
+
+auto blocksText(quint32 blocks) -> QString {
+    return blocks == 1 ? TR("musig-count-block")
+                       : TR("musig-count-blocks").arg(QLocale().toString(blocks));
 }
 
 auto blocksSpan(quint32 blocks) -> QString {

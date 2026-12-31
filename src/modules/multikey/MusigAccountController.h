@@ -103,6 +103,8 @@ public:
     // Adds to `entries`, the keys in Keys by lowercase fingerprint, an entry holding its name
     // alone for each key of the policy not in Keys that has one, a restored backup's.
     void nameAbsentKeys(QHash<QString, KeyEntry> &entries);
+    // The keys in Keys by lowercase fingerprint, and the names of the policy's others.
+    auto keyEntries() -> QHash<QString, KeyEntry>;
     // The chosen blockchain backend plugin's service once assembled, null for Electrum or a
     // missing plugin.
     [[nodiscard]] auto blockchainBackendService() const -> backend::IBlockchain *;

@@ -478,6 +478,8 @@ mod ffi {
         pub path_id: String,
         pub keychain: u32,
         pub derivation_index: u32,
+        /// The name the user gave the path, empty for one without: the C++ side then says
+        /// what it needs.
         pub display: String,
         pub psbt_v2_hex: String,
         pub descriptor: String,
@@ -2312,6 +2314,9 @@ mod ffi {
             endpoint: &str,
             tx_hex: &str,
         ) -> CoordinationResult;
+        /// The master fingerprints of `key`, one of a RustSpendVariant's required_keys: each
+        /// participant's for a musig(). Empty for a key without an origin.
+        fn key_signers(key: &str) -> Vec<String>;
         /// `m/87'/coin'/account'` for `network`.
         fn bip87_account_path(network: Network, account: u32) -> String;
         /// `target` rounded up to the grid a renewable absolute timelock sits on.
@@ -3257,6 +3262,9 @@ mod ffi {
         /// Reads the records again, for the ones an account's restore named. Whether one
         /// changed.
         fn reload(self: &mut KeysModule) -> bool;
+        /// The network whose record of the key `fingerprint` holds the wallet `descriptor`,
+        /// `network` first, and `network` when none does. Reads the records from disk.
+        fn registration_network(network: Network, fingerprint: &str, descriptor: &str) -> Network;
         /// The name of a key, in Keys or not: a removed key's, or the one a restored backup
         /// gives a key not added yet. Empty when none is known. Reads its record from disk.
         fn saved_key_name(network: Network, fingerprint: &str) -> String;
@@ -4603,10 +4611,10 @@ pub use keys::{
         ledger_nonce_refresh, ledger_nonce_restart, ledger_nonce_sign, merge_signed_psbt,
         musig_session_count, musig_session_limit, musig_session_plan, musig_session_refresh,
         musig_session_restart, new_keys_module, qr_musig_accept, qr_musig_prepare_material,
-        qr_musig_sign_material, saved_key_name, stored_xpub_path, usb_bound_request,
-        usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial, KeyFileCommit,
-        KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign, QrResponse,
-        SealedHotKey,
+        qr_musig_sign_material, registration_network, saved_key_name, stored_xpub_path,
+        usb_bound_request, usb_merge_signed, usb_sign_payload, AccountXpubUsage, HotMaterial,
+        KeyFileCommit, KeyFilePreview, KeysModule, LedgerNonceFetch, QrMusigPrepare, QrMusigSign,
+        QrResponse, SealedHotKey,
     },
     capability_bits, supports_nonce_cache, supports_silent_payments, supports_unregister,
 };
@@ -4638,6 +4646,7 @@ pub use policy::{
 };
 pub use psbt_transfer::export_psbt;
 pub use services::{save_endpoints, test_endpoint};
+pub use spending::key_signers;
 pub use state_crypt::{
     state_clear_file, state_create_with_device, state_create_with_password, state_device_path,
     state_draw_index, state_lock, state_unlock_info, state_unlock_with_device,

@@ -9,6 +9,7 @@
 
 #include <interfaces/signer.h>
 #include <interfaces/types.h>
+#include <reckless.h>
 
 struct HwiDevice;
 struct HwiEvent;
@@ -91,6 +92,9 @@ protected:
     // take it. Either way the caller gets an id and an answer on a signal.
     ReqId dispatch(Request request, const QString &first, const QString &second = QString());
     [[nodiscard]] bool ready() const;
+    // The network whose key record holds the wallet `descriptor`: the account's, which the
+    // Keys tab may not show.
+    [[nodiscard]] auto walletNetwork(const QString &descriptor) const -> Network;
     // The stored registration proof of `descriptor` on this device's key, empty when
     // none (or no keys module).
     [[nodiscard]] auto storedHmac(const QString &descriptor) const -> QString;

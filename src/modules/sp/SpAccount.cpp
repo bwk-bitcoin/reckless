@@ -1,13 +1,19 @@
 #include "SpAccount.h"
 
 #include "AccountController.h"
+#include "SpModule.h"
+#include "account/InterfaceEnums.h"
+#include "account/SpendPaths.h"
 #include "account/Spending.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
+#include "interfaces/host.h"
+#include "interfaces/keys.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountPsbts.h"
 #include "modules/shared/AccountTransactions.h"
 
+#include <QHash>
 #include <QMap>
 #include <QString>
 #include <common.h>
@@ -233,6 +239,14 @@ void SpAccount::emitCoins(ReqId req_id, const SpendCoinsResult &result) {
     for (const auto &coin : result.coins) {
         out.append(account::spendingCoin(coin));
     }
+    QHash<QString, KeyEntry> entries;
+    if (auto *keys = Host::get()->keys(SpModule::get()); keys != nullptr) {
+        auto listed = keys->keys(account::toPublic<plugin::Network>(m_controller->network()));
+        for (const auto &entry : listed.entries) {
+            entries.insert(entry.fingerprint.toLower(), entry);
+        }
+    }
+    account::namePaths(out, entries);
     emit IAccount::coins(req_id, out, account::chainTip(result));
 }
 

@@ -6,16 +6,20 @@
 #include "account/Spending.h"
 #include "account/TransactionJob.h"
 #include "account/services/Conversions.h"
+#include "catalog/SelectRow.h"
 #include "catalog/containers/Tabs.h"
 #include "host/CallerHandles.h"
 #include "host/Host.h"
 #include "modules/hwi/HwiSigner.h"
 #include "modules/keys/KeysModule.h"
+#include "modules/keys/flow/SigningFlow.h"
 #include "modules/keys/flow/signingflow/DeviceSign.h"
 #include "theme/Theme.h"
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QLabel>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QTabBar>
@@ -104,8 +108,9 @@ void operationRouting(keys::KeysModule &module, ExternalSigner &signer, quint32 
         }
         SignalSpy failed;
         auto calls = signer.signCalls();
-        auto *request = new keys::flow::DeviceSign(&module, &signer, QStringLiteral("external"),
-                                                   psbt, signer.fingerprint());
+        auto *request =
+            new keys::flow::DeviceSign(&module, keys::KeysModule::network(), &signer,
+                                       QStringLiteral("external"), psbt, signer.fingerprint());
         QObject::connect(request, &keys::flow::DeviceSign::failed, &failed, &SignalSpy::onSignal,
                          qontrol::UNIQUE);
         request->start(QString(), {});
@@ -178,6 +183,60 @@ void signerCapabilities(keys::KeysModule &module) {
         require(signer.capabilities() == plugin::SignerCapabilities{},
                 "unusable HWI records explicitly advertise no supported operation");
     }
+}
+
+// The titles of the keys window open now, empty for none.
+auto keysWindowTitles() -> QStringList {
+    QStringList titles;
+    for (auto *widget : QApplication::topLevelWidgets()) {
+        auto *flow = qobject_cast<keys::flow::SigningFlow *>(widget);
+        if (flow == nullptr || !flow->isVisible()) {
+            continue;
+        }
+        for (auto *row : flow->findChildren<catalog::SelectRow *>()) {
+            for (auto *label : row->findChildren<QLabel *>()) {
+                titles.append(label->text());
+            }
+        }
+    }
+    return titles;
+}
+
+// Signs for a Regtest account while the Keys tab shows Bitcoin.
+void signsOnTheAccountNetwork(keys::KeysModule &module) {
+    auto previous = keys::KeysModule::network();
+    module.setNetwork(Network::Regtest);
+    require(::hwi_config_network() == Network::Regtest,
+            "the network of the tab is saved, no device ever seen");
+    auto added = module.rust()->add_key("aabbccdd", "account key").is_ok ||
+                 module.rust()->set_alias("aabbccdd", "account key").is_ok;
+    require(added && module.rust()->add_route("aabbccdd", KeyRouteKind::Qr).is_ok,
+            "the account's key is on Regtest");
+    module.setNetwork(Network::Bitcoin);
+    QFile fixture(QDir(QStringLiteral(RECKLESS_KEYS_FIXTURES))
+                      .filePath(QStringLiteral("signer-taproot.hex")));
+    require(fixture.open(QIODevice::ReadOnly), "the PSBT fixture opens");
+    constexpr ReqId REQUEST = 7001;
+    module.bus()->sign(REQUEST, plugin::Network::Regtest,
+                       QString::fromLatin1(fixture.readAll().trimmed()), {},
+                       QStringLiteral("wallet"), QString());
+    QElapsedTimer timer;
+    timer.start();
+    while (keysWindowTitles().isEmpty() && timer.elapsed() < 5000) {
+        QApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    require(keysWindowTitles().contains(QStringLiteral("account key")),
+            "the signing window knows the key of the account's network");
+    // A device that comes or goes lists the keys again.
+    emit module.liveDevicesChanged();
+    require(keysWindowTitles().contains(QStringLiteral("account key")),
+            "the key is still known once listed again");
+    module.bus()->cancelRequest(REQUEST);
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(keysWindowTitles().isEmpty(), "the cancelled window closes");
+    require(module.rust(Network::Regtest)->remove_route("aabbccdd", KeyRouteKind::Qr).is_ok,
+            "the fixture's QR route is removed");
+    module.setNetwork(previous);
 }
 
 template <typename Public> void bridgeValues(quint32 count) {
@@ -392,6 +451,7 @@ void keysContractSmoke(const QString &screenshots) {
     invalidEnums(*module);
     externalInputTemplate();
     signerCapabilities(*module);
+    signsOnTheAccountNetwork(*module);
     auto *keysModule = module.get();
     AppController::get()->registerBuiltinPlugin(std::move(module));
     auto *host = dynamic_cast<HostImpl *>(Host::get());

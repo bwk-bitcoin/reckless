@@ -235,6 +235,47 @@ pub fn descriptor_registration_recorded(
     }
 }
 
+/// See the bridge declaration.
+pub fn registration_network(
+    network: ffi::Network,
+    fingerprint: &str,
+    descriptor: &str,
+) -> ffi::Network {
+    let Ok(fp) = parse_fingerprint(fingerprint) else {
+        log::error!("registration_network: invalid fingerprint '{fingerprint}'");
+        return network;
+    };
+    wallet_network(network.into(), fp, descriptor).into()
+}
+
+/// The network whose record of the key `fingerprint` holds the wallet `descriptor`, `network`
+/// first, and `network` when none does.
+pub(crate) fn wallet_network(
+    network: BtcNetwork,
+    fingerprint: Fingerprint,
+    descriptor: &str,
+) -> BtcNetwork {
+    [
+        network,
+        BtcNetwork::Bitcoin,
+        BtcNetwork::Testnet,
+        BtcNetwork::Signet,
+        BtcNetwork::Regtest,
+    ]
+    .into_iter()
+    .find(|network| {
+        KeyStore::new(datadir().join(KEYS_DIR_NAME), *network)
+            .load(fingerprint)
+            .is_ok_and(|record| {
+                record
+                    .descriptors
+                    .iter()
+                    .any(|entry| entry.descriptor == descriptor)
+            })
+    })
+    .unwrap_or(network)
+}
+
 /// The name the devices of the key `fingerprint` know the wallet `descriptor` by: the one
 /// stored with it, else the one a first registration gives it.
 pub(crate) fn stored_wallet_name(

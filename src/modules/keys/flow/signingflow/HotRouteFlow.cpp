@@ -31,12 +31,14 @@ void HotRouteFlow::start() {
     if (request().context == Context::Sign) {
         showWaiting();
         m_hot_req = module()->nextReqId();
+        NetworkScope scope(module(), request().network);
         module()->publishHotCached(m_hot_req, row().fingerprint, psbt(), request().routes);
         return;
     }
     if (request().context == Context::Nonces) {
         showWaiting();
         m_hot_req = module()->nextReqId();
+        NetworkScope scope(module(), request().network);
         module()->createHotSessions(m_hot_req, row().fingerprint, QString(), request().descriptor,
                                     1);
         return;
@@ -201,6 +203,7 @@ void HotRouteFlow::onAskPassword() {
 
 void HotRouteFlow::onPasswordEntered(const QString &password) {
     m_hot_req = module()->nextReqId();
+    NetworkScope scope(module(), request().network);
     switch (request().context) {
     case Context::Sign:
         module()->signHot(m_hot_req, row().fingerprint, password,
@@ -241,6 +244,7 @@ void HotRouteFlow::onHotDescriptorFetched(ReqId req_id, const HotSpDescriptorRes
     }
     m_hot_req = 0;
     if (result.is_ok) {
+        NetworkScope scope(module(), request().network);
         // The xpub its account's backups are encrypted to, derived with the same password.
         auto cached =
             module()->cacheXpub(row().fingerprint, KeysModule::toQt(::sp_backup_key_path()),

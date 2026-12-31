@@ -1995,6 +1995,9 @@ and independent `SpendVariant` values per coin. Persist the instance ID, outpoin
 and `pathId`, never an owning account pointer. Descriptor path IDs come from bwk's
 underived policy and satisfaction alternative, not a derived tapleaf hash.
 `keychain` and `derivationIndex` identify the concrete derivation separately.
+`display` is for the user only: the name given to the path in the account, or what the
+path needs ("Alice + Bob, after 144 blocks") when it has none. It can change with the
+language or a key's name, so a path is never looked up by it.
 
 Each `psbtV2Hex` is a construction envelope: one populated input and no outputs.
 It carries the prevout, origins, scripts and required SP/MuSig metadata, but no

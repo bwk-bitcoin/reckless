@@ -44,7 +44,7 @@ void QrFlow::start() {
 }
 
 void QrFlow::init() {
-    m_qr_engine = new BwkQrEngine(m_module, this);
+    m_qr_engine = new BwkQrEngine(m_module, KeysModule::network(), this);
     initDisplay();
     initCamera();
     initReview();

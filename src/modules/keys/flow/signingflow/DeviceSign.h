@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include <interfaces/types.h>
+#include <reckless.h>
 
 class ISigner;
 struct LedgerNonceSignResult;
@@ -37,8 +38,8 @@ class DeviceSign final : public QObject {
     Q_OBJECT
 
 public:
-    DeviceSign(KeysModule *module, ISigner *device, QString instance_id, QString psbt_v2_hex,
-               QString fingerprint, QObject *parent = nullptr);
+    DeviceSign(KeysModule *module, Network network, ISigner *device, QString instance_id,
+               QString psbt_v2_hex, QString fingerprint, QObject *parent = nullptr);
     ~DeviceSign() override;
     // Asks the device to sign for the wallet `descriptor`. `routes` name each pending
     // MuSig2 signer's route, for the first request to take every session.
@@ -73,6 +74,8 @@ protected:
 
 private:
     QPointer<KeysModule> m_module;
+    // Of the keys that sign.
+    Network m_network;
     QPointer<ISigner> m_device;
     QString m_instance_id;
     QString m_psbt_v2_hex;

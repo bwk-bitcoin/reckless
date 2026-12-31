@@ -212,8 +212,8 @@ void KeysTab::hideEvent(QHideEvent *event) {
 void KeysTab::onNetworkChanged() {
     auto network = static_cast<Network>(m_network_selector->currentData().toInt());
     dismissError();
-    // The hwi module owns the persistence, the keys module owns the records, and one
-    // combobox drives both.
+    // The keys module owns the records and saves the network, the hwi module lists the
+    // devices, and one combobox drives both.
     m_module->setNetwork(network);
     if (m_module->hwi() != nullptr) {
         m_module->hwi()->setNetwork(network);

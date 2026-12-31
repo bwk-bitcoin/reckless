@@ -1,23 +1,32 @@
 //! Transaction-independent public coin exports. Envelopes contain one input, no outputs.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, str::FromStr};
 
 use bitcoin::{
     absolute, hashes::Hash, relative, transaction, BlockHash, OutPoint, Psbt, Transaction, Txid,
 };
 use bwk::{
     bwk_coin::{Coin, CoinSourceKind, CoinSpendInfo, CoinStatus},
-    bwk_descriptor::spend::{
-        restrict_variant, spend_variants, ChainContext, Confirmation, Locks, Maturity, Preimage,
+    bwk_descriptor::{
+        descriptor::Descriptor,
+        spend::{
+            restrict_variant, spend_variants, ChainContext, Confirmation, Locks, Maturity, Path,
+            Preimage, SpendVariant,
+        },
+        wallet::{WalletDescriptor, WalletKey, WalletKeyExt},
     },
     bwk_electrum::{header_store::ChainSnapshot, tx_store::TxEntry},
     bwk_tx::{bwk_psbt::PsbtV2, recipient::SpUpdater},
 };
 use bwk_sp::account::updater::SpInputUpdater;
 
-use crate::ffi::{
-    Network, RustChainTip, RustSpendCoin, RustSpendLock, RustSpendVariant, SpendAvailability,
-    SpendCoinStatus, SpendCoinsResult, SpendLockKind, SpendMaturity,
+use crate::{
+    ffi::{
+        MusigSpendLeaf, Network, RustChainTip, RustSpendCoin, RustSpendLock, RustSpendVariant,
+        SpendAvailability, SpendCoinStatus, SpendCoinsResult, SpendLockKind, SpendMaturity,
+    },
+    keys::manager::descriptor_key_fingerprint,
+    policy::spend_path_indexes,
 };
 
 pub(crate) const SP_SATISFACTION_WU: u64 = 67;
@@ -235,6 +244,81 @@ pub(crate) fn preimage_requirement(preimage: &Preimage) -> String {
     }
 }
 
+/// The master fingerprints of the signers of `key`, its origins' that are known.
+fn signers(key: &WalletKey) -> impl Iterator<Item = String> + '_ {
+    WalletKeyExt::plain_keys(key)
+        .into_iter()
+        .filter_map(descriptor_key_fingerprint)
+        .map(|fingerprint| fingerprint.to_string())
+}
+
+pub fn key_signers(key: &str) -> Vec<String> {
+    match WalletKey::from_str(key) {
+        Ok(key) => signers(&key).collect(),
+        Err(e) => {
+            log::error!("key_signers(): {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// Names the paths of `coins`, all of one descriptor, after `names`, those the user gave its
+/// spend paths in review_policy() order. A path without a name keeps none.
+pub(crate) fn name_paths(coins: &mut [RustSpendCoin], names: &[String]) -> Result<(), String> {
+    if names.iter().all(String::is_empty) {
+        return Ok(());
+    }
+    let Some(path) = coins.first().and_then(|coin| coin.variants.first()) else {
+        return Ok(());
+    };
+    let wallet = WalletDescriptor::from_str(&path.descriptor).map_err(|e| e.to_string())?;
+    // A path is the same at every index.
+    let exported = spend_variants(&wallet, 0, 0).map_err(|e| e.to_string())?;
+    // The export spells a musig() as bwk's own token, the policy reads BIP-390 text.
+    let descriptor = Descriptor::from(wallet).to_string();
+    let (ids, leaves): (Vec<_>, Vec<_>) = exported
+        .variants
+        .iter()
+        .filter_map(|variant| Some((variant.id.to_string(), policy_leaf(variant)?)))
+        .unzip();
+    let named: BTreeMap<_, _> = ids
+        .into_iter()
+        .zip(spend_path_indexes(&descriptor, &leaves))
+        .filter_map(|(id, index)| Some((id, names.get(usize::try_from(index).ok()?)?)))
+        .collect();
+    for path in coins.iter_mut().flat_map(|coin| &mut coin.variants) {
+        if let Some(name) = named.get(&path.path_id) {
+            path.display = name.to_string();
+        }
+    }
+    Ok(())
+}
+
+/// `variant` as spend_path_indexes() takes it, `None` under a timelock in time: a policy's
+/// are all in blocks.
+fn policy_leaf(variant: &SpendVariant) -> Option<MusigSpendLeaf> {
+    let Locks { absolute, relative } = variant.requirements.locks;
+    let absolute = match absolute {
+        None => 0,
+        Some(absolute::LockTime::Blocks(height)) => height.to_consensus_u32(),
+        Some(absolute::LockTime::Seconds(_)) => return None,
+    };
+    let relative = match relative {
+        None => 0,
+        Some(relative::LockTime::Blocks(blocks)) => u32::from(blocks.value()),
+        Some(relative::LockTime::Time(_)) => return None,
+    };
+    let fingerprints: Vec<_> = variant.requirements.keys.iter().flat_map(signers).collect();
+    Some(MusigSpendLeaf {
+        key_path: variant.id.path == Path::Key,
+        threshold: fingerprints.len() as u32,
+        fingerprints,
+        relative,
+        absolute,
+        ..MusigSpendLeaf::default()
+    })
+}
+
 pub(crate) fn descriptor_coin(
     coin: &Coin,
     network: Network,
@@ -265,10 +349,7 @@ pub(crate) fn descriptor_coin(
             path_id: variant.id.to_string(),
             keychain: keychain as u32,
             derivation_index: *index,
-            display: format!(
-                "{:?}, alternative {}",
-                variant.id.path, variant.id.alternative
-            ),
+            display: String::new(),
             psbt_v2_hex: encode(psbt)?,
             descriptor: exported.descriptor.to_string(),
             sp_spend_key: String::new(),
@@ -401,6 +482,7 @@ mod tests {
     use bwk::{
         bwk_coin::{derive_descriptor, Coin, CoinSpendInfo, CoinStatus, KeyChain},
         bwk_descriptor::{
+            descriptor::Descriptor,
             spend::{ChainContext, Confirmation, Locks},
             wallet::WalletDescriptor,
         },
@@ -410,10 +492,11 @@ mod tests {
     use crate::{
         coordination::coordination_prepare,
         ffi::{
-            Network, RustSelectedInput, SigningStage, SpendAvailability, SpendCoinStatus,
-            SpendError, SpendLockKind, SpendMaturity,
+            Network, RustSelectedInput, RustSpendCoin, SigningStage, SpendAvailability,
+            SpendCoinStatus, SpendError, SpendLockKind, SpendMaturity,
         },
-        spending::{descriptor_coin, sp_coin, Funding},
+        policy::review_policy,
+        spending::{descriptor_coin, key_signers, name_paths, sp_coin, Funding},
     };
 
     /// A non-coinbase coin read without a validated chain.
@@ -680,6 +763,10 @@ mod tests {
             "confirmation status retained"
         );
         assert_eq!(first.label, "exported coin", "label retained");
+        assert!(
+            first.variants.iter().all(|path| path.display.is_empty()),
+            "no name is made up for a path the user gave none"
+        );
         for (a, b) in first.variants.iter().zip(&second.variants) {
             assert_eq!(
                 a.path_id, b.path_id,
@@ -900,6 +987,112 @@ mod tests {
             descriptor_coin(&input, Network::Regtest, &unchained()).is_err(),
             "mismatched prevout must fail, not export a false policy"
         );
+    }
+
+    /// A key path of two signers, in the text WalletDescriptor reads.
+    fn musig(first: u8, second: u8) -> String {
+        let plain = |seed| key(seed).trim_end_matches("/<0;1>/*").to_string();
+        Descriptor::from_str(&format!(
+            "tr(musig({},{})/<0;1>/*,and_v(v:pk({}),older(144)))",
+            plain(first),
+            plain(second),
+            key(3)
+        ))
+        .and_then(Descriptor::into_miniscript)
+        .expect("musig descriptor")
+        .to_string()
+    }
+
+    fn displays(coin: &RustSpendCoin) -> Vec<&str> {
+        coin.variants
+            .iter()
+            .map(|path| path.display.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_path_takes_the_name_the_user_gave_it() {
+        for (text, primary, recovery) in [
+            (
+                format!("tr({},and_v(v:pk({}),older(144)))", key(1), key(2)),
+                0,
+                1,
+            ),
+            (
+                format!(
+                    "wsh(or_d(pk({}),and_v(v:pkh({}),older(144))))",
+                    key(1),
+                    key(2)
+                ),
+                0,
+                1,
+            ),
+        ] {
+            let review = review_policy(text.clone());
+            assert!(review.is_ok, "the policy is read: {}", review.error);
+            let mut names = vec![String::new(); review.paths.len()];
+            for (name, lock) in [("Everyday", 0), ("Recovery", 144)] {
+                let index = review
+                    .paths
+                    .iter()
+                    .position(|path| path.locktime_value == lock)
+                    .expect("the path is reviewed");
+                names[index] = name.to_string();
+            }
+            let mut coins = [0, 7].map(|index| {
+                descriptor_coin(&coin(&text, index), Network::Regtest, &unchained())
+                    .expect("export")
+            });
+            name_paths(&mut coins, &names).expect("named paths");
+            for coin in &coins {
+                let shown = displays(coin);
+                assert_eq!(shown.len(), 2, "both paths of {text}");
+                assert_eq!(shown[primary], "Everyday", "main path of {text}");
+                assert_eq!(shown[recovery], "Recovery", "recovery path of {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_musig_path_takes_its_name() {
+        let mut coins = [
+            descriptor_coin(&coin(&musig(1, 2), 0), Network::Regtest, &unchained())
+                .expect("musig export"),
+        ];
+        name_paths(
+            &mut coins,
+            &["Everyday".to_string(), "Recovery".to_string()],
+        )
+        .expect("named paths");
+        assert_eq!(
+            displays(&coins[0]),
+            ["Everyday", "Recovery"],
+            "the key path of two signers, then the recovery"
+        );
+    }
+
+    #[test]
+    fn a_path_locked_in_time_never_takes_the_name_of_another() {
+        let text = format!("tr({},and_v(v:pk({}),older(4194306)))", key(1), key(2));
+        let mut coins =
+            [descriptor_coin(&coin(&text, 0), Network::Regtest, &unchained()).expect("export")];
+        name_paths(&mut coins, &["Everyday".to_string()]).expect("named paths");
+        assert_eq!(displays(&coins[0])[1], "", "the path locked in time");
+    }
+
+    #[test]
+    fn the_signers_of_a_key_are_its_origins() {
+        let fingerprint = |key: &str| key[1..9].to_string();
+        let (first, second) = (key(1), key(2));
+        assert_eq!(key_signers(&first), [fingerprint(&first)], "a plain key");
+        let exported = descriptor_coin(&coin(&musig(1, 2), 0), Network::Regtest, &unchained())
+            .expect("musig export");
+        let mut participants = key_signers(&exported.variants[0].required_keys[0]);
+        participants.sort();
+        let mut expected = [fingerprint(&first), fingerprint(&second)];
+        expected.sort();
+        assert_eq!(participants, expected, "every participant");
+        assert!(key_signers("not a key").is_empty(), "no key, no signer");
     }
 
     #[test]

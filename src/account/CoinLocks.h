@@ -40,6 +40,8 @@ auto lockText(const PathLock &path) -> QString;
 // lockText() of the timelocked path that unlocks next, else of the first still locked, else
 // of an unlocked one.
 auto nextUnlockText(const QList<PathLock> &paths) -> QString;
+// "1 block", "1,234 blocks".
+auto blocksText(quint32 blocks) -> QString;
 // About how long `blocks` last, at ten minutes a block.
 auto blocksSpan(quint32 blocks) -> QString;
 

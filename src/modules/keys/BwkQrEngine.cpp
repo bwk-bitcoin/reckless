@@ -43,9 +43,10 @@ auto toQrXpubs(const rust::Vec<KeyXpub> &entries) -> QList<qr::QrXpub> {
 
 } // namespace
 
-BwkQrEngine::BwkQrEngine(KeysModule *module, QObject *parent)
+BwkQrEngine::BwkQrEngine(KeysModule *module, Network network, QObject *parent)
     : qr::QrEngine(parent),
-      m_module(module) {
+      m_module(module),
+      m_network(network) {
     // The workers answer through queued signals: the boxes are reclaimed and the
     // request issued only if these stay connected.
     connect(this, &BwkQrEngine::musigPrepareReady, this, &BwkQrEngine::onMusigPrepareReady,
@@ -57,43 +58,27 @@ BwkQrEngine::BwkQrEngine(KeysModule *module, QObject *parent)
 }
 
 void BwkQrEngine::getXpubs(const QStringList &paths) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
     rust::Vec<rust::String> rustPaths;
     for (const auto &path : paths) {
         rustPaths.push_back(rust::String(path.toStdString()));
     }
-    issue(m_module->rust()->qr_request_get_xpubs(std::move(rustPaths)));
+    issue(m_module->rust(m_network)->qr_request_get_xpubs(std::move(rustPaths)));
 }
 
 void BwkQrEngine::getSpDescriptor() {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_get_sp_descriptor());
+    issue(m_module->rust(m_network)->qr_request_get_sp_descriptor());
 }
 
 void BwkQrEngine::sign(const QString &fingerprint, const QString &psbt_v2_hex,
                        const QString &descriptor) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
     rust::Vec<rust::String> descriptors;
     descriptors.push_back(rust::String(descriptor.toStdString()));
-    issue(m_module->rust()->qr_request_sign(rust::Str(fingerprint.toStdString()),
-                                            std::move(descriptors),
-                                            rust::Str(psbt_v2_hex.toStdString())));
+    issue(m_module->rust(m_network)->qr_request_sign(rust::Str(fingerprint.toStdString()),
+                                                     std::move(descriptors),
+                                                     rust::Str(psbt_v2_hex.toStdString())));
 }
 
 void BwkQrEngine::prepareMusig(const QString &fingerprint, const QString &descriptor) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
     m_cancelled = false;
     m_musig_fingerprint = fingerprint;
     m_musig_policy = descriptor;
@@ -109,10 +94,6 @@ void BwkQrEngine::prepareMusig(const QString &fingerprint, const QString &descri
 
 void BwkQrEngine::signMusig(const QString &fingerprint, const QString &psbt_v2_hex,
                             const QString &descriptor, const QHash<QString, KeyRouteKind> &routes) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
     m_cancelled = false;
     m_musig_fingerprint = fingerprint;
     m_musig_policy = descriptor;
@@ -130,40 +111,24 @@ void BwkQrEngine::signMusig(const QString &fingerprint, const QString &psbt_v2_h
 
 void BwkQrEngine::verifyAddress(const QString &fingerprint, const QString &descriptor,
                                 const QString &path, const QString &address) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_verify_address(
+    issue(m_module->rust(m_network)->qr_request_verify_address(
         rust::Str(fingerprint.toStdString()), rust::Str(descriptor.toStdString()),
         rust::Str(path.toStdString()), rust::Str(address.toStdString())));
 }
 
 void BwkQrEngine::registerDescriptor(const QString &fingerprint, const QString &descriptor) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_register_descriptor(rust::Str(fingerprint.toStdString()),
-                                                           rust::Str(descriptor.toStdString())));
+    issue(m_module->rust(m_network)->qr_request_register_descriptor(
+        rust::Str(fingerprint.toStdString()), rust::Str(descriptor.toStdString())));
 }
 
 void BwkQrEngine::unregisterDescriptor(const QString &fingerprint, const QString &descriptor) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_unregister_descriptor(rust::Str(fingerprint.toStdString()),
-                                                             rust::Str(descriptor.toStdString())));
+    issue(m_module->rust(m_network)->qr_request_unregister_descriptor(
+        rust::Str(fingerprint.toStdString()), rust::Str(descriptor.toStdString())));
 }
 
 void BwkQrEngine::checkRegistration(const QString &fingerprint, const QString &descriptor) {
-    if (m_module->rust() == nullptr) {
-        emit error(qr::QrError::RequestFailed, TR("keys-module-not-ready"));
-        return;
-    }
-    issue(m_module->rust()->qr_request_check_registration(rust::Str(fingerprint.toStdString()),
-                                                          rust::Str(descriptor.toStdString())));
+    issue(m_module->rust(m_network)->qr_request_check_registration(
+        rust::Str(fingerprint.toStdString()), rust::Str(descriptor.toStdString())));
 }
 
 void BwkQrEngine::stop() {
@@ -185,10 +150,10 @@ void BwkQrEngine::issue(const QrMessageResult &message) {
 }
 
 void BwkQrEngine::response(const qr::QrResponse &response) {
-    if (!m_waiting || m_module->rust() == nullptr) {
+    if (!m_waiting) {
         return;
     }
-    auto decoded = m_module->rust()->qr_decode_response(rust::Slice<const std::uint8_t>(
+    auto decoded = m_module->rust(m_network)->qr_decode_response(rust::Slice<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t *>(response.payload.data()), response.payload.size()));
     // A device's own refusal decodes: the reply was read, its refusal follows as an
     // error. Any other failed decode is Reckless refusing the reply.
@@ -238,7 +203,7 @@ void BwkQrEngine::acceptMusig(rust::Box<::QrResponse> decoded) {
 }
 
 void BwkQrEngine::onMusigPrepareReady(quintptr material) {
-    if (m_cancelled || m_module->rust() == nullptr) {
+    if (m_cancelled) {
         // Back to Rust for its own drop: opaque boxes have no C++ destructor.
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
         rust::Box<::QrMusigPrepare>::from_raw(reinterpret_cast<::QrMusigPrepare *>(material));
@@ -247,11 +212,11 @@ void BwkQrEngine::onMusigPrepareReady(quintptr material) {
     auto preparation = rust::Box<::QrMusigPrepare>::from_raw(
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
         reinterpret_cast<::QrMusigPrepare *>(material));
-    issue(m_module->rust()->qr_request_prepare_musig(std::move(preparation)));
+    issue(m_module->rust(m_network)->qr_request_prepare_musig(std::move(preparation)));
 }
 
 void BwkQrEngine::onMusigSignReady(quintptr material) {
-    if (m_cancelled || m_module->rust() == nullptr) {
+    if (m_cancelled) {
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
         rust::Box<::QrMusigSign>::from_raw(reinterpret_cast<::QrMusigSign *>(material));
         return;
@@ -259,7 +224,7 @@ void BwkQrEngine::onMusigSignReady(quintptr material) {
     auto signing = rust::Box<::QrMusigSign>::from_raw(
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
         reinterpret_cast<::QrMusigSign *>(material));
-    issue(m_module->rust()->qr_request_sign_musig(std::move(signing)));
+    issue(m_module->rust(m_network)->qr_request_sign_musig(std::move(signing)));
 }
 
 void BwkQrEngine::onMusigAccepted(bool is_ok, const QString &message, bool musig_session,

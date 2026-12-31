@@ -71,6 +71,15 @@ struct DeviceQueryRequest {
     QString device;
     QString fingerprint;
     QString path;
+    Network network = Network::Bitcoin;
+};
+
+// One QR unregistration in flight (ws-plaude/silent#130): the key and wallet, and the
+// network its record is on.
+struct Unregistration {
+    Network network = Network::Bitcoin;
+    QString fingerprint;
+    QString descriptor;
 };
 
 // An xpub and the path it was derived at, as a key caches it.
@@ -259,6 +268,9 @@ public:
     // The Rust handle, for the tab and the modals of this module only. Null until the
     // handle is built, so every caller checks.
     [[nodiscard]] RustKeys *rust() const;
+    // The handle of `network`, never null: for what a request does once its NetworkScope
+    // is gone.
+    [[nodiscard]] auto rust(Network network) const -> RustKeys *;
     // The hwi module, once one has been seen on the bus. Null before that.
     [[nodiscard]] HwiModule *hwi() const;
     [[nodiscard]] KeysBus *bus() const;
@@ -425,19 +437,18 @@ private slots:
     // A QR device registered the wallet: its answer, kept the wallet or a proof for
     // later requests, is recorded, then the caller is answered (ws-plaude/silent#114,
     // #117).
-    void onFlowDescriptorRegistered(ReqId req_id, const QString &fingerprint,
+    void onFlowDescriptorRegistered(ReqId req_id, Network network, const QString &fingerprint,
                                     const QString &descriptor, bool stored,
                                     const QString &proof_hex);
     // The QR device forgot the wallet: its registration record is cleared, then the
     // caller is answered (ws-plaude/silent#130).
-    void onFlowDescriptorUnregistered(ReqId req_id, const QString &fingerprint,
-                                      const QString &descriptor);
+    void onFlowDescriptorUnregistered(ReqId req_id, const QString &fingerprint);
     // An unregistration the device refused with 0x04 clears the record as well.
     void onFlowFailed(ReqId req_id, const QString &message, plugin::SignError kind,
                       quint8 device_code);
     void onFlowCancelled(ReqId req_id);
-    void onFlowXpubFetched(ReqId req_id, const QString &xpub, const QString &fingerprint,
-                           const QString &path);
+    void onFlowXpubFetched(ReqId req_id, Network network, const QString &xpub,
+                           const QString &fingerprint, const QString &path);
     // A flow fetched an sp() descriptor: handed to the caller.
     void onFlowDescriptorFetched(ReqId req_id, const QString &descriptor,
                                  const QString &fingerprint);
@@ -509,7 +520,7 @@ protected:
     // Whether the key `fingerprint` has the route `route`.
     [[nodiscard]] auto hasRoute(const QString &fingerprint, KeyRouteKind route) const -> bool;
     // The key's record of `descriptor` as held by its device is cleared (#130).
-    void forgetDeviceRegistration(const QString &fingerprint, const QString &descriptor);
+    void forgetDeviceRegistration(const Unregistration &wallet);
     // The ready device of `fingerprint`'s key when the key has a USB route.
     [[nodiscard]] auto registrationDevice(const QString &fingerprint) const
         -> std::optional<plugin::SignerEntry>;
@@ -562,9 +573,8 @@ private:
     QHash<QString, ISigner *> m_signers;
     // Device registrations in flight, by the device's request id.
     QHash<ReqId, DeviceRegistration> m_device_registrations;
-    // QR unregistrations in flight (ws-plaude/silent#130): the key and wallet, by bus
-    // request.
-    QHash<ReqId, QPair<QString, QString>> m_unregistrations;
+    // QR unregistrations in flight, by bus request.
+    QHash<ReqId, Unregistration> m_unregistrations;
     // signOnDevice() requests in flight, by the exchange signing them.
     QHash<const flow::DeviceSign *, DeviceSignRequest> m_device_signs;
     // verifyOnDevice() and xpubOnDevice() requests in flight, by the exchange asking.

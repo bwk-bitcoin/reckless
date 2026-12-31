@@ -146,12 +146,18 @@ auto HwiSigner::reportsAddressCheck(const QString &kind) -> bool {
     return !isColdcard(kind);
 }
 
+auto HwiSigner::walletNetwork(const QString &descriptor) const -> Network {
+    auto fingerprint = m_fingerprint.toStdString();
+    auto wallet = descriptor.toStdString();
+    return ::registration_network(m_module->network(), rust::Str(fingerprint), rust::Str(wallet));
+}
+
 auto HwiSigner::storedHmac(const QString &descriptor) const -> QString {
     auto *keys = Host::get()->keys(m_module);
     if (keys == nullptr) {
         return {};
     }
-    return keys->registrationHmac(account::toPublic<plugin::Network>(HwiModule::network()),
+    return keys->registrationHmac(account::toPublic<plugin::Network>(walletNetwork(descriptor)),
                                   m_fingerprint, descriptor);
 }
 
@@ -159,7 +165,7 @@ void HwiSigner::storeHmac(const QString &descriptor, const QString &hmac) const 
     auto *keys = Host::get()->keys(m_module);
     // The device did register: a proof not stored only costs a registration later.
     if (keys == nullptr ||
-        !keys->storeRegistrationHmac(account::toPublic<plugin::Network>(HwiModule::network()),
+        !keys->storeRegistrationHmac(account::toPublic<plugin::Network>(walletNetwork(descriptor)),
                                      m_fingerprint, descriptor, hmac)) {
         qWarning() << "hwi: registration proof of" << m_fingerprint << "not stored";
         return;

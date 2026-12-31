@@ -70,7 +70,7 @@ use crate::{
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
     signing_wallets::{self, external_wallets},
     spend_paths::{blocks_left, paths_of_tx},
-    spending::{account_type, spenders, with_spender},
+    spending::{account_type, name_paths, spenders, with_spender},
     tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
 };
 
@@ -664,10 +664,23 @@ impl MusigAccount {
         let Some(inner) = &self.inner else {
             return Err(NOT_INITIALIZED.to_string()).into();
         };
-        match self.chain_view() {
-            Ok(Some(chain)) => return chain_spending_coins(&chain, inner.config.network).into(),
-            Ok(None) => {}
-            Err(error) => return Err(error).into(),
+        self.export_spending_coins(inner)
+            .map(|mut export| {
+                // A path without its name still spends.
+                if let Err(e) = name_paths(&mut export.coins, &inner.config.path_names) {
+                    log::warn!("spending_coins: spend paths not named: {e}");
+                }
+                export
+            })
+            .into()
+    }
+
+    fn export_spending_coins(
+        &self,
+        inner: &MusigAccountInner,
+    ) -> Result<crate::spending::SpendCoins, String> {
+        if let Some(chain) = self.chain_view()? {
+            return chain_spending_coins(&chain, inner.config.network);
         }
         let scanner = inner.account.scanner();
         let entries = scanner.coins();
@@ -695,7 +708,6 @@ impl MusigAccount {
                 coins,
                 tip: snapshot.as_ref().map(RustChainTip::from),
             })
-            .into()
     }
 
     pub fn spendable_coins(&self) -> CoinState {

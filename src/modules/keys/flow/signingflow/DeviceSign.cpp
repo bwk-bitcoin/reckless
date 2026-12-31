@@ -31,10 +31,11 @@ auto usbErrorFor(const QString &message) -> UsbError {
     return UsbError::Failed;
 }
 
-DeviceSign::DeviceSign(KeysModule *module, ISigner *device, QString instance_id,
+DeviceSign::DeviceSign(KeysModule *module, Network network, ISigner *device, QString instance_id,
                        QString psbt_v2_hex, QString fingerprint, QObject *parent)
     : QObject(parent),
       m_module(module),
+      m_network(network),
       m_device(device),
       m_instance_id(std::move(instance_id)),
       m_psbt_v2_hex(std::move(psbt_v2_hex)),
@@ -61,7 +62,7 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
         return;
     }
     if (!m_device.isNull()) {
-        if (m_module.isNull() || m_module->rust() == nullptr ||
+        if (m_module.isNull() ||
             host::ask(m_device.data(), &ISigner::state) != plugin::SignerState::Ready) {
             fail(UsbError::Failed, TR("keys-module-not-ready"));
             return;
@@ -70,7 +71,7 @@ void DeviceSign::start(const QString &descriptor, const QHash<QString, KeyRouteK
             fail(UsbError::Failed, outdated);
             return;
         }
-        auto checked = m_module->rust()->check_device_signing(
+        auto checked = m_module->rust(m_network)->check_device_signing(
             m_psbt_v2_hex.toStdString(), m_fingerprint.toStdString(),
             KeysModule::deviceCapabilities({.instanceId = m_instance_id, .signer = m_device}));
         if (!checked.is_ok) {

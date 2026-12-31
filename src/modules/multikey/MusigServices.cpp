@@ -1,14 +1,11 @@
 #include "modules/multikey/MusigServices.h"
 
-#include "account/InterfaceEnums.h"
 #include "account/RequestId.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/blockchain.h"
 #include "interfaces/backend/settings.h"
-#include "interfaces/host.h"
 #include "interfaces/keys.h"
-#include "modules/multikey/MusigModule.h"
 
 #include <QDebug>
 #include <QJsonArray>
@@ -137,15 +134,7 @@ auto MusigServices::coinLocks() const -> QJsonObject {
     if (m_locks.leaves.empty()) {
         return {};
     }
-    QHash<QString, KeyEntry> entries;
-    if (auto *keys = Host::get()->keys(MusigModule::get()); keys != nullptr) {
-        auto listed = keys->keys(account::toPublic<plugin::Network>(owner()->network()));
-        for (const auto &entry : listed.entries) {
-            entries.insert(entry.fingerprint.toLower(), entry);
-        }
-    }
-    owner()->nameAbsentKeys(entries);
-    return toJson(m_locks, owner()->pathNames(m_locks.leaves), entries);
+    return toJson(m_locks, owner()->pathNames(m_locks.leaves), owner()->keyEntries());
 }
 
 void MusigServices::attachSettings(backend::IBackendSettings *settings) {

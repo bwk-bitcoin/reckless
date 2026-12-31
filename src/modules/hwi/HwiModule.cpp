@@ -66,7 +66,8 @@ void HwiModule::startInstance(const QString &id) {
 }
 
 void HwiModule::createService() {
-    m_service = std::make_optional(::new_hwi_service(::hwi_config_network()));
+    m_network = ::hwi_config_network();
+    m_service = std::make_optional(::new_hwi_service(m_network));
 
     auto receiver = m_service.value()->take_receiver();
     m_notif_thread = QThread::create([this, recv = std::move(receiver)]() {
@@ -140,15 +141,15 @@ HwiSigner *HwiModule::deviceSigner(const QString &device_id) const {
     return it == m_devices.end() ? nullptr : it->second->hwiSigner();
 }
 
-Network HwiModule::network() {
-    return ::hwi_config_network();
+auto HwiModule::network() const -> Network {
+    return m_network;
 }
 
 void HwiModule::setNetwork(Network network) {
-    if (::hwi_config_network() == network) {
+    if (m_network == network) {
         return;
     }
-    ::hwi_set_config_network(network);
+    m_network = network;
     if (!m_service.has_value()) {
         return;
     }

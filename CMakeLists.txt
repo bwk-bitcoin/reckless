@@ -337,6 +337,8 @@ set(RECKLESS_APP_SOURCES
     src/account/Money.cpp
     src/account/CoinLocks.h
     src/account/CoinLocks.cpp
+    src/account/SpendPaths.h
+    src/account/SpendPaths.cpp
     src/account/Labels.h
     src/account/Labels.cpp
     src/account/Same.h

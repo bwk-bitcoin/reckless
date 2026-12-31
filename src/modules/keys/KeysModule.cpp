@@ -540,14 +540,13 @@ void KeysModule::setNetwork(Network network) {
     if (s_network == network) {
         return;
     }
-    // Does not touch hwi_set_config_network: the tab calls HwiModule::setNetwork for
-    // that, which owns the persistence.
     auto *opened = handle(network);
     if (!opened->is_ok()) {
         qWarning() << "keys:" << toQt(opened->get_error());
         return;
     }
     s_network = network;
+    ::hwi_set_config_network(network);
     markAccountXpubsUsed();
     emit keysChanged();
 }
@@ -892,6 +891,7 @@ void KeysModule::sign(ReqId req_id, const QString &requested_psbt_v2_hex,
                                             : descriptors.first();
     runFlow(new flow::SigningFlow(this, {.context = flow::Context::Sign,
                                          .req_id = req_id,
+                                         .network = activeNetwork(),
                                          .psbt_v2_hex = psbt_v2_hex,
                                          .descriptor = descriptor,
                                          .wallet_name = wallet_name,
@@ -941,9 +941,9 @@ void KeysModule::signOnDevice(ReqId req_id, const QString &requested_psbt_v2_hex
         }
     }
     // Deleted once it answers, or with this module.
-    auto *sign = new flow::DeviceSign(this, device.has_value() ? device->signer : nullptr,
-                                      device.has_value() ? device->instanceId : QString(),
-                                      psbt_v2_hex, fingerprint, this);
+    auto *sign = new flow::DeviceSign(
+        this, activeNetwork(), device.has_value() ? device->signer : nullptr,
+        device.has_value() ? device->instanceId : QString(), psbt_v2_hex, fingerprint, this);
     m_device_signs.insert(
         sign, {.bus_req = req_id,
                .device = device.has_value() ? deviceName(*device->signer) : fingerprint});
@@ -986,6 +986,7 @@ void KeysModule::prepareNonces(ReqId req_id, const QString &psbt_v2_hex, const Q
         }
         runFlow(new flow::SigningFlow(this, {.context = flow::Context::Nonces,
                                              .req_id = req_id,
+                                             .network = activeNetwork(),
                                              .psbt_v2_hex = psbt_v2_hex,
                                              .descriptor = descriptor,
                                              .fingerprint = fingerprint}));
@@ -1002,6 +1003,7 @@ void KeysModule::verifyAddress(ReqId req_id, const QString &descriptor, const QS
     }
     runFlow(new flow::SigningFlow(this, {.context = flow::Context::Verify,
                                          .req_id = req_id,
+                                         .network = activeNetwork(),
                                          .descriptor = descriptor,
                                          .path = path,
                                          .address = address,
@@ -1034,8 +1036,10 @@ void KeysModule::spDescriptor(ReqId req_id, const QString &fingerprint) {
         m_bus->deliverError(req_id, TR("keys-sp-descriptor-unavailable"));
         return;
     }
-    runFlow(new flow::SigningFlow(
-        this, {.context = flow::Context::Fetch, .req_id = req_id, .fingerprint = fingerprint}));
+    runFlow(new flow::SigningFlow(this, {.context = flow::Context::Fetch,
+                                         .req_id = req_id,
+                                         .network = activeNetwork(),
+                                         .fingerprint = fingerprint}));
 }
 
 void KeysModule::fetchXpub(ReqId req_id, const QString &fingerprint, const QString &path) {
@@ -1057,6 +1061,7 @@ void KeysModule::fetchXpub(ReqId req_id, const QString &fingerprint, const QStri
     }
     runFlow(new flow::SigningFlow(this, {.context = flow::Context::FetchXpub,
                                          .req_id = req_id,
+                                         .network = activeNetwork(),
                                          .path = path,
                                          .fingerprint = fingerprint}));
 }
@@ -1080,7 +1085,8 @@ void KeysModule::fetchXpubOnDevice(ReqId req_id, const QString &fingerprint, con
     m_device_queries.insert(query, {.bus_req = req_id,
                                     .device = deviceName(*device->signer),
                                     .fingerprint = fingerprint,
-                                    .path = path});
+                                    .path = path,
+                                    .network = activeNetwork()});
     connect(query, &flow::DeviceQuery::xpubFetched, this, &KeysModule::onDeviceQueryXpub,
             qontrol::UNIQUE);
     connect(query, &flow::DeviceQuery::failed, this, &KeysModule::onDeviceQueryFailed,
@@ -1166,6 +1172,7 @@ void KeysModule::registerDescriptor(ReqId req_id, const QString &fingerprint,
         if (hasRoute(fingerprint, KeyRouteKind::Qr)) {
             runFlow(new flow::SigningFlow(this, {.context = flow::Context::Register,
                                                  .req_id = req_id,
+                                                 .network = activeNetwork(),
                                                  .descriptor = descriptor,
                                                  .fingerprint = fingerprint}));
             return;
@@ -1207,9 +1214,11 @@ void KeysModule::unregisterDescriptor(ReqId req_id, const QString &fingerprint,
                             plugin::SignError::InvalidRequest);
         return;
     }
-    m_unregistrations.insert(req_id, {fingerprint, descriptor});
+    m_unregistrations.insert(
+        req_id, {.network = activeNetwork(), .fingerprint = fingerprint, .descriptor = descriptor});
     runFlow(new flow::SigningFlow(this, {.context = flow::Context::Unregister,
                                          .req_id = req_id,
+                                         .network = activeNetwork(),
                                          .descriptor = descriptor,
                                          .fingerprint = fingerprint}));
     // A busy keys window refused it at once: nothing is in flight.
@@ -1218,10 +1227,8 @@ void KeysModule::unregisterDescriptor(ReqId req_id, const QString &fingerprint,
     }
 }
 
-void KeysModule::onFlowDescriptorUnregistered(ReqId req_id, const QString &fingerprint,
-                                              const QString &descriptor) {
-    m_unregistrations.remove(req_id);
-    forgetDeviceRegistration(fingerprint, descriptor);
+void KeysModule::onFlowDescriptorUnregistered(ReqId req_id, const QString &fingerprint) {
+    forgetDeviceRegistration(m_unregistrations.take(req_id));
     m_bus->deliverDescriptorUnregistered(req_id, fingerprint);
 }
 
@@ -1230,9 +1237,9 @@ void KeysModule::onFlowFailed(ReqId req_id, [[maybe_unused]] const QString &mess
     if (!m_unregistrations.contains(req_id)) {
         return;
     }
-    auto [fingerprint, descriptor] = m_unregistrations.take(req_id);
+    auto wallet = m_unregistrations.take(req_id);
     if (kind == plugin::SignError::DeviceRefused && device_code == plugin::DEVICE_ALIAS_UNKNOWN) {
-        forgetDeviceRegistration(fingerprint, descriptor);
+        forgetDeviceRegistration(wallet);
     }
 }
 
@@ -1240,12 +1247,13 @@ void KeysModule::onFlowCancelled(ReqId req_id) {
     m_unregistrations.remove(req_id);
 }
 
-void KeysModule::forgetDeviceRegistration(const QString &fingerprint, const QString &descriptor) {
+void KeysModule::forgetDeviceRegistration(const Unregistration &wallet) {
     // Kept on the key, no longer recorded as held by the device: later requests carry
     // the descriptor body again (ws-plaude/silent#130).
-    auto result = rust()->set_descriptor_registration(rust::Str(fingerprint.toStdString()),
-                                                      rust::Str(descriptor.toStdString()), false,
-                                                      rust::Str());
+    auto result = rust(wallet.network)
+                      ->set_descriptor_registration(rust::Str(wallet.fingerprint.toStdString()),
+                                                    rust::Str(wallet.descriptor.toStdString()),
+                                                    false, rust::Str());
     if (!result.is_ok) {
         qWarning() << "keys: unregistration not recorded:" << toQt(result.error);
         return;
@@ -1261,6 +1269,7 @@ void KeysModule::checkDescriptorRegistered(ReqId req_id, const QString &fingerpr
         if (hasRoute(fingerprint, KeyRouteKind::Qr)) {
             runFlow(new flow::SigningFlow(this, {.context = flow::Context::CheckRegistration,
                                                  .req_id = req_id,
+                                                 .network = activeNetwork(),
                                                  .descriptor = descriptor,
                                                  .fingerprint = fingerprint}));
             return;
@@ -1290,16 +1299,12 @@ auto KeysModule::hasRoute(const QString &fingerprint, KeyRouteKind route) const 
     });
 }
 
-void KeysModule::onFlowDescriptorRegistered(ReqId req_id, const QString &fingerprint,
-                                            const QString &descriptor, bool stored,
-                                            const QString &proof_hex) {
+void KeysModule::onFlowDescriptorRegistered(ReqId req_id, Network network,
+                                            const QString &fingerprint, const QString &descriptor,
+                                            bool stored, const QString &proof_hex) {
     // The answer decides what later requests to this key carry (ws-plaude/silent#117).
     if (stored || !proof_hex.isEmpty()) {
-        if (rust() == nullptr) {
-            m_bus->deliverError(req_id, TR("keys-register-proof-not-stored"));
-            return;
-        }
-        auto result = rust()->set_descriptor_registration(
+        auto result = rust(network)->set_descriptor_registration(
             rust::Str(fingerprint.toStdString()), rust::Str(descriptor.toStdString()), stored,
             rust::Str(proof_hex.toStdString()));
         if (!result.is_ok) {
@@ -1655,7 +1660,7 @@ void KeysModule::onDeviceSignFailed(flow::UsbError error, const QString &message
 void KeysModule::onDeviceQueryXpub(const QString &xpub) {
     auto request = m_device_queries.take(qobject_cast<flow::DeviceQuery *>(sender()));
     // As a flow's: cached even when the caller is gone.
-    onFlowXpubFetched(request.bus_req, xpub, request.fingerprint, request.path);
+    onFlowXpubFetched(request.bus_req, request.network, xpub, request.fingerprint, request.path);
 }
 
 void KeysModule::onDeviceQueryAddress(bool matched) {
@@ -1684,20 +1689,21 @@ void KeysModule::onDeviceQueryFailed(flow::UsbError error, const QString &messag
     m_bus->deliverError(request.bus_req, text);
 }
 
-void KeysModule::onFlowXpubFetched(ReqId req_id, const QString &xpub, const QString &fingerprint,
-                                   const QString &path) {
+void KeysModule::onFlowXpubFetched(ReqId req_id, Network network, const QString &xpub,
+                                   const QString &fingerprint, const QString &path) {
     // Cached even when the caller is gone: the next ask needs no device.
     auto stored = storedXpubPath(path);
-    auto cached = cacheXpub(fingerprint, stored, xpub);
+    KeyOpResult cached;
+    QString role;
+    {
+        NetworkScope scope(this, network);
+        cached = cacheXpub(fingerprint, stored, xpub);
+        // A role key's comes from the account xpub just cached.
+        role = stored == path ? xpub : cachedXpub(fingerprint, path);
+    }
     if (!cached.is_ok) {
         qWarning() << "keys:" << toQt(cached.error);
     }
-    if (stored == path) {
-        m_bus->deliverXpub(req_id, xpub, fingerprint, path);
-        return;
-    }
-    // A role key's comes from the account xpub just cached.
-    auto role = cachedXpub(fingerprint, path);
     if (role.isEmpty()) {
         m_bus->deliverError(req_id, toQt(cached.error));
         return;
@@ -2035,6 +2041,10 @@ auto KeysModule::toBridgeRoutes(const QHash<QString, KeyRouteKind> &routes)
 
 RustKeys *KeysModule::rust() const {
     return handle(activeNetwork());
+}
+
+auto KeysModule::rust(Network network) const -> RustKeys * {
+    return handle(network);
 }
 
 auto KeysModule::activeNetwork() const -> Network {

@@ -78,6 +78,9 @@ public:
     struct Request {
         Context context = Context::Sign;
         ReqId req_id = 0;
+        // The one the request asks for: the window outlives the call that opened it, and
+        // the Keys tab may show another.
+        Network network = Network::Bitcoin;
         // Sign.
         QString psbt_v2_hex;
         // Sign and verify: the wallet the keys sign for. Register: the wallet registered.
@@ -117,16 +120,17 @@ signals:
     void noncesPrepared(ReqId req_id, QString fingerprint);
     void addressVerified(ReqId req_id, bool matched);
     void descriptorFetched(ReqId req_id, QString descriptor, QString fingerprint);
-    void xpubFetched(ReqId req_id, QString xpub, QString fingerprint, QString path);
+    void xpubFetched(ReqId req_id, Network network, QString xpub, QString fingerprint,
+                     QString path);
     // The device registered the request's wallet (ws-plaude/silent#114): `stored`
     // when it kept the wallet itself, else `proof_hex` is the proof of registration to
     // keep, empty when it gave none (ws-plaude/silent#117).
-    void descriptorRegistered(ReqId req_id, QString fingerprint, QString descriptor, bool stored,
-                              QString proof_hex);
+    void descriptorRegistered(ReqId req_id, Network network, QString fingerprint,
+                              QString descriptor, bool stored, QString proof_hex);
     // Whether the device holds the request's wallet (ws-plaude/silent#115).
     void registrationChecked(ReqId req_id, bool registered);
     // The QR device forgot the wallet (ws-plaude/silent#130).
-    void descriptorUnregistered(ReqId req_id, QString fingerprint, QString descriptor);
+    void descriptorUnregistered(ReqId req_id, QString fingerprint);
     // A failure the flow cannot recover from; the window closes.
     // `device_code` is the device's bipqr error code when `kind` is DeviceRefused.
     void failed(ReqId req_id, QString message, plugin::SignError kind = plugin::SignError::Other,

@@ -17,6 +17,8 @@ struct SpendVariant {
     QString pathId;
     quint32 keychain{};
     quint32 derivationIndex{};
+    // The name the user gave the path, else what it needs, in the app's language: "Alice +
+    // Bob, after 144 blocks". For display only: pathId identifies the path.
     QString display;
     // PSBTv2, one input and no outputs. Merge maps with conflict detection, not combine().
     QString psbtV2Hex;

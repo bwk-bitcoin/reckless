@@ -14,7 +14,7 @@ class BwkQrEngine final : public qr::QrEngine {
     Q_OBJECT
 
 public:
-    explicit BwkQrEngine(KeysModule *module, QObject *parent = nullptr);
+    BwkQrEngine(KeysModule *module, Network network, QObject *parent = nullptr);
     void getXpubs(const QStringList &paths) override;
     void getSpDescriptor() override;
     void sign(const QString &fingerprint, const QString &psbt_v2_hex,
@@ -56,6 +56,8 @@ protected:
 private:
     // Non-owning: the keys module outlives every flow it opens.
     KeysModule *m_module = nullptr;
+    // Whose QR session it uses.
+    Network m_network;
     bool m_waiting = false;
     // A stopped engine drops the results its workers still deliver.
     bool m_cancelled = false;

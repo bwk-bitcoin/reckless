@@ -343,6 +343,18 @@ void MusigAccountController::nameAbsentKeys(QHash<QString, KeyEntry> &entries) {
     }
 }
 
+auto MusigAccountController::keyEntries() -> QHash<QString, KeyEntry> {
+    QHash<QString, KeyEntry> entries;
+    if (auto *keys = Host::get()->keys(MusigModule::get()); keys != nullptr) {
+        auto listed = keys->keys(account::toPublic<plugin::Network>(network()));
+        for (const auto &entry : listed.entries) {
+            entries.insert(entry.fingerprint.toLower(), entry);
+        }
+    }
+    nameAbsentKeys(entries);
+    return entries;
+}
+
 auto MusigAccountController::endpoints() -> QList<Endpoint> {
     return {Endpoint::Electrum};
 }

@@ -789,6 +789,18 @@ fn a_recorded_registration_answer_shapes_the_requests_to_that_key() {
     );
     assert!(saved.is_ok, "record the proof: {}", saved.error);
     assert!(recorded(), "a proof is a registration");
+    for shown in [FfiNetwork::Bitcoin, FfiNetwork::Regtest] {
+        assert_eq!(
+            reckless::registration_network(shown, TEST_FINGERPRINT_HEX, POLICY),
+            FfiNetwork::Regtest,
+            "the wallet is found on its own network, not on the one shown"
+        );
+    }
+    assert_eq!(
+        reckless::registration_network(FfiNetwork::Signet, TEST_FINGERPRINT_HEX, "tr(unknown)"),
+        FfiNetwork::Signet,
+        "a wallet no key holds keeps the network asked"
+    );
     let body = verification(&mut module);
     assert!(
         body.descriptor.is_some(),

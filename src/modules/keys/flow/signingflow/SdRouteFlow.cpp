@@ -98,7 +98,7 @@ void SdRouteFlow::initSd() {
 }
 
 auto SdRouteFlow::roundText() const -> QString {
-    auto plan = module()->rust()->signing_plan(rust::String(psbt().toStdString()));
+    auto plan = module()->rust(request().network)->signing_plan(rust::String(psbt().toStdString()));
     if (!plan.is_ok || !plan.musig_inputs) {
         return {};
     }
@@ -221,8 +221,9 @@ void SdRouteFlow::onSdLoaded(ReqId req_id, bool is_ok, const QString &psbt_hex,
     m_sd_req = 0;
     // The unsigned file read back, or a file this wallet cannot plan, is not the
     // answer the device wrote.
-    bool readable = is_ok && psbt_hex != psbt() &&
-                    module()->rust()->signing_plan(rust::String(psbt_hex.toStdString())).is_ok;
+    bool readable =
+        is_ok && psbt_hex != psbt() &&
+        module()->rust(request().network)->signing_plan(rust::String(psbt_hex.toStdString())).is_ok;
     if (!readable) {
         qWarning() << "keys: sd load:" << error;
         m_sd_failure = SdFailure::Read;

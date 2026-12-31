@@ -58,8 +58,8 @@ void UsbRouteFlow::start() {
     switch (request().context) {
     case Context::Sign: {
         // Deleted once it answers, or with this flow.
-        auto *sign =
-            new DeviceSign(module(), m_device, m_device_instance, psbt(), row().fingerprint, this);
+        auto *sign = new DeviceSign(module(), request().network, m_device, m_device_instance,
+                                    psbt(), row().fingerprint, this);
         connect(sign, &DeviceSign::signedPsbt, this, &UsbRouteFlow::onDeviceSignedPsbt,
                 qontrol::UNIQUE);
         connect(sign, &DeviceSign::failed, this, &UsbRouteFlow::onDeviceSignFailed,

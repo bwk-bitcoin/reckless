@@ -1,6 +1,7 @@
 #include "modules/multikey/MusigAccountAdapter.h"
 
 #include "account/RequestId.h"
+#include "account/SpendPaths.h"
 #include "account/Spending.h"
 #include "account/services/Conversions.h"
 #include "account/services/ServiceContext.h"
@@ -302,6 +303,7 @@ void MusigAccountAdapter::emitCoins(ReqId req_id, const SpendCoinsResult &result
     for (const auto &coin : result.coins) {
         out.append(account::spendingCoin(coin));
     }
+    account::namePaths(out, m_controller->keyEntries());
     emit IAccount::coins(req_id, out, account::chainTip(result));
 }
 

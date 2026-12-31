@@ -24,7 +24,7 @@ use crossbeam::channel;
 use crate::{
     ffi::{HwiDevice, HwiDeviceState, HwiErrorKind, HwiEvent, HwiEventFlag, Network},
     hwi_config::PersistedBitboxNoiseConfig,
-    keys::{hwi_device_capabilities, stored_wallet_name},
+    keys::{hwi_device_capabilities, stored_wallet_name, wallet_network},
 };
 
 /// The service is generic over its message type; this is ours. `Shutdown` is ours
@@ -234,7 +234,9 @@ impl HwiService {
 
     /// The name `device` knows the wallet `descriptor` by.
     fn name_on(&self, device: &SupportedDevice<HwiMessage, u64>, descriptor: &str) -> String {
-        stored_wallet_name(self.network, *device.fingerprint(), descriptor)
+        let fingerprint = *device.fingerprint();
+        let network = wallet_network(self.network, fingerprint, descriptor);
+        stored_wallet_name(network, fingerprint, descriptor)
     }
 
     fn supported(&self, device_id: &str) -> Option<SupportedDevice<HwiMessage, u64>> {

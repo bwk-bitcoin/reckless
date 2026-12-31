@@ -155,6 +155,7 @@ void SigningFlow::begin() {
         return;
     }
     if (m_request.context == Context::Sign && !m_nonce_loaded) {
+        NetworkScope scope(m_module, m_request.network);
         QStringList fingerprints;
         for (const auto &key : m_module->keys()) {
             fingerprints.append(KeysModule::toQt(key.fingerprint));
@@ -317,7 +318,7 @@ void SigningFlow::hidePicker() {
 }
 
 auto SigningFlow::signRows() const -> std::optional<QList<FlowRow>> {
-    auto plan = m_module->rust()->signing_plan(rust::String(m_psbt.toStdString()));
+    auto plan = m_module->rust(m_request.network)->signing_plan(rust::String(m_psbt.toStdString()));
     if (!plan.is_ok) {
         qWarning() << "keys: signing plan:" << KeysModule::toQt(plan.error);
         return std::nullopt;
@@ -357,8 +358,8 @@ auto SigningFlow::signRow(const SigningCandidate &candidate) const -> FlowRow {
 
 auto SigningFlow::verifyRows() const -> QList<FlowRow> {
     QList<FlowRow> rows;
-    auto keys =
-        m_module->rust()->keys_for_descriptor(rust::String(m_request.descriptor.toStdString()));
+    auto keys = m_module->rust(m_request.network)
+                    ->keys_for_descriptor(rust::String(m_request.descriptor.toStdString()));
     // A silent payment address is only checked over QR codes: no USB device protocol
     // supports it.
     bool silentPayment = ::validate_sp_descriptor(rust::String(m_request.descriptor.toStdString()));
@@ -407,6 +408,7 @@ auto SigningFlow::fetchRow() const -> FlowRow {
     FlowRow row;
     row.fingerprint = m_request.fingerprint;
     row.status = SignerStatus::Ready;
+    NetworkScope scope(m_module, m_request.network);
     for (const auto &info : m_module->keys()) {
         if (!sameFingerprint(KeysModule::toQt(info.fingerprint), m_request.fingerprint)) {
             continue;
@@ -449,7 +451,8 @@ auto SigningFlow::otherDevices() const -> QList<OtherDevice> {
 }
 
 auto SigningFlow::rememberedDevice(const QString &fingerprint) const -> QString {
-    auto devices = m_module->rust()->key_devices(rust::String(fingerprint.toStdString()));
+    auto devices =
+        m_module->rust(m_request.network)->key_devices(rust::String(fingerprint.toStdString()));
     if (devices.empty()) {
         return QString();
     }
@@ -672,7 +675,8 @@ void SigningFlow::onDescriptorFetched(const QString &descriptor) {
 
 void SigningFlow::onXpubFetched(const QString &xpub) {
     m_answered = true;
-    emit xpubFetched(m_request.req_id, xpub, m_request.fingerprint, m_request.path);
+    emit xpubFetched(m_request.req_id, m_request.network, xpub, m_request.fingerprint,
+                     m_request.path);
     accept();
 }
 
@@ -681,8 +685,8 @@ void SigningFlow::onDescriptorRegistered(bool stored, const QString &proof_hex) 
         return;
     }
     m_answered = true;
-    emit descriptorRegistered(m_request.req_id, m_request.fingerprint, m_request.descriptor, stored,
-                              proof_hex);
+    emit descriptorRegistered(m_request.req_id, m_request.network, m_request.fingerprint,
+                              m_request.descriptor, stored, proof_hex);
     accept();
 }
 
@@ -700,7 +704,7 @@ void SigningFlow::onDescriptorUnregistered() {
         return;
     }
     m_answered = true;
-    emit descriptorUnregistered(m_request.req_id, m_request.fingerprint, m_request.descriptor);
+    emit descriptorUnregistered(m_request.req_id, m_request.fingerprint);
     accept();
 }
 

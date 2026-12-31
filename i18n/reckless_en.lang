@@ -2189,6 +2189,12 @@ coin-lock-from-height => "Unlocks from block %1"
 
 coin-lock-unknown => "Timelock unknown"
 
+path-after => "after %1"
+
+path-from-date => "from %1"
+
+path-preimage => "a hash preimage"
+
 account-load-failed-title
 => "Account Not Opened";;
 
