@@ -457,9 +457,55 @@ mod tests {
         v0.extract_tx_unchecked_fee_rate()
     }
 
+    fn hot_answer(holder: &Holder, request: &ffi::SpSignRequest) -> Vec<u8> {
+        sign_hot(
+            &holder.record,
+            Network::Regtest,
+            password(),
+            &hex::decode(&request.psbt_v2_hex).expect("request"),
+            &BTreeMap::new(),
+        )
+        .expect("hot signature")
+    }
+
+    #[test]
+    fn taproot_coins_of_two_wallets_are_signed_by_their_own_hot_key() {
+        let mut own = Holder::new(FIRST);
+        let mut other = Holder::new(SECOND);
+        let own_text = format!("tr({}/<0;1>/*)", own.account_key);
+        let other_text = format!("tr({}/<0;1>/*)", other.account_key);
+        own.knows(&own_text);
+        other.knows(&other_text);
+        let (template, unsigned) = joint(
+            &wallet_coin(&own_text, 0),
+            &wallet_coin(&other_text, 1),
+            plain_output(),
+        );
+        let (signed, asked) = sign_all(&template, unsigned, &own, |key, request| {
+            let holder = if key == own.fingerprint() {
+                &own
+            } else {
+                &other
+            };
+            hot_answer(holder, request)
+        });
+        assert_eq!(
+            asked,
+            [own.fingerprint(), other.fingerprint()],
+            "each key signs once"
+        );
+        let tx = finalized(&template, &signed);
+        assert!(
+            tx.input.iter().all(|input| input.witness.len() == 1),
+            "both coins are spent by their key path"
+        );
+    }
+
     #[test]
     fn each_wallet_gives_its_shares_then_signs() {
-        let own = Holder::new(FIRST);
+        let mut own = Holder::new(FIRST);
+        // A key of the account's that signs none of these inputs.
+        own.knows(&format!("tr({}/<0;1>/*)", own.account_key));
         let (first, second) = (own.fingerprint(), Holder::new(SECOND).fingerprint());
         for (wallet, asked_for_sp, asked_for_plain) in [
             ("wpkh", vec![second, first, second], vec![first, second]),
@@ -500,15 +546,7 @@ mod tests {
                     );
                 }
                 let (signed, asked) = sign_all(&template, unsigned, &own, |key, request| {
-                    let holder = if key == first { &own } else { &other };
-                    sign_hot(
-                        &holder.record,
-                        Network::Regtest,
-                        password(),
-                        &hex::decode(&request.psbt_v2_hex).expect("request"),
-                        &BTreeMap::new(),
-                    )
-                    .expect("hot signature")
+                    hot_answer(if key == first { &own } else { &other }, request)
                 });
                 assert_eq!(
                     asked, *expected,

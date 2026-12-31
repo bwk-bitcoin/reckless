@@ -17,10 +17,11 @@ use bwk_sp::{
             PSBT_IN_MUSIG2_PARTICIPANT_PUBKEYS, PSBT_IN_MUSIG2_PUB_NONCE,
         },
         sp::{
-            sp_global_ecdh_share_v2, sp_input_dleq, sp_input_ecdh_share, sp_input_ecdh_shares,
-            sp_input_tweak, sp_v0_output, PSBT_GLOBAL_SP_DLEQ, PSBT_GLOBAL_SP_ECDH_SHARE,
-            PSBT_IN_SP_DLEQ, PSBT_IN_SP_ECDH_SHARE, PSBT_IN_SP_SPEND_BIP32_DERIVATION,
-            PSBT_IN_SP_TWEAK, PSBT_OUT_SP_V0_INFO, PSBT_OUT_SP_V0_LABEL,
+            set_sp_input_spend_bip32_derivation, sp_global_ecdh_share_v2, sp_input_dleq,
+            sp_input_ecdh_share, sp_input_ecdh_shares, sp_input_tweak, sp_v0_output,
+            PSBT_GLOBAL_SP_DLEQ, PSBT_GLOBAL_SP_ECDH_SHARE, PSBT_IN_SP_DLEQ, PSBT_IN_SP_ECDH_SHARE,
+            PSBT_IN_SP_SPEND_BIP32_DERIVATION, PSBT_IN_SP_TWEAK, PSBT_OUT_SP_V0_INFO,
+            PSBT_OUT_SP_V0_LABEL,
         },
         taproot::is_partial_tap_tree,
         Error as PsbtV2Error, PsbtV2, TxModifiable,
@@ -115,12 +116,7 @@ fn scan(psbt: &PsbtV2) -> Result<Scan, Error> {
             required.insert(Fingerprint::from(fingerprint_bytes));
         }
 
-        let input_has_sp_tweak = input
-            .psbt
-            .unknown
-            .keys()
-            .any(|key| key.type_value == PSBT_IN_SP_TWEAK);
-        if input_has_sp_tweak || input_has_sp_spend_derivation {
+        if has_sp_tweak(&input.psbt) || input_has_sp_spend_derivation {
             sp_inputs = true;
         }
     }
@@ -281,6 +277,13 @@ fn p2tr_output_key(script_pubkey: &ScriptBuf) -> Option<[u8; 32]> {
         .ok()
 }
 
+fn has_sp_tweak(input: &bitcoin::psbt::Input) -> bool {
+    input
+        .unknown
+        .keys()
+        .any(|key| key.type_value == PSBT_IN_SP_TWEAK)
+}
+
 /// Whether `input`'s SP tweak, if it has one, resolves `spend_pubkey` to its P2TR
 /// prevout's output key: `spend_pubkey + t*G` must equal the prevout's x-only key.
 /// `None` when the input carries no tweak at all.
@@ -307,61 +310,60 @@ fn tweak_matches(
     Ok(Some(matches))
 }
 
-/// Resolution for a PSBT whose inputs carry SP tweaks but no spend derivation at
-/// all: every registered descriptor is checked against every tweaked input, and
-/// exactly one must match all of them.
-fn resolve_by_tweak_only(
+/// `psbt` with the spend derivation of each tweaked input that names no key, taken from the
+/// registered descriptor whose spend key the tweak resolves to its prevout. An input of an
+/// unregistered key is left as it is.
+fn name_sp_keys(
     psbt: &PsbtV2,
     sp_descriptors: &[SpDescriptor],
     secp: &Secp256k1<All>,
-) -> Result<Option<Fingerprint>, Error> {
-    let mut matched = BTreeSet::new();
+) -> Result<PsbtV2, Error> {
+    let mut keys = Vec::new();
     for descriptor in sp_descriptors {
-        let spend_pubkey = descriptor
-            .spend_public_key(secp)
-            .map_err(|e| Error::DescriptorParse(e.to_string()))?;
-
-        let mut saw_tweak = false;
-        let mut all_match = true;
-        for input in &psbt.inputs {
-            match tweak_matches(&input.psbt, spend_pubkey, secp)? {
-                None => {}
-                Some(true) => saw_tweak = true,
-                Some(false) => {
-                    all_match = false;
-                    break;
-                }
-            }
-        }
-        if saw_tweak && all_match {
-            if let Some(fingerprint) = descriptor.fingerprint() {
-                matched.insert(fingerprint);
-            }
+        if let Some(fingerprint) = descriptor.fingerprint() {
+            let spend_pubkey = descriptor
+                .spend_public_key(secp)
+                .map_err(|e| Error::DescriptorParse(e.to_string()))?;
+            keys.push((fingerprint, spend_pubkey));
         }
     }
-
-    let mut matched = matched.into_iter();
-    match (matched.next(), matched.next()) {
-        // No spend derivation names a fingerprint to report here, so there is
-        // no single key to point at.
-        (None, _) => Err(Error::SpKeyUnknown(None)),
-        (Some(fingerprint), None) => Ok(Some(fingerprint)),
-        (Some(_), Some(_)) => Err(Error::SpInputsDisagree),
+    let mut psbt = psbt.clone();
+    for input in &mut psbt.inputs {
+        if !spend_derivations(&input.psbt)?.is_empty() {
+            continue;
+        }
+        let mut owner = None;
+        for (fingerprint, spend_pubkey) in &keys {
+            if tweak_matches(&input.psbt, *spend_pubkey, secp)? != Some(true) {
+                continue;
+            }
+            if owner.is_some_and(|(known, _)| known != *fingerprint) {
+                return Err(Error::SpInputsDisagree);
+            }
+            owner = Some((*fingerprint, *spend_pubkey));
+        }
+        if let Some((fingerprint, spend_pubkey)) = owner {
+            set_sp_input_spend_bip32_derivation(
+                &mut input.psbt,
+                spend_pubkey,
+                (fingerprint, DerivationPath::master()),
+            );
+        }
     }
+    Ok(psbt)
 }
 
 /// Resolves the fingerprint of the sp() key that must sign `psbt` first, from the
-/// PSBT's own SP fields cross-checked against `sp_descriptors`:
-/// 1. SP inputs whose spend derivations name several fingerprints resolve to none: each
-///    key signs its own, once `check_spend_keys` passes;
+/// PSBT's own SP fields, as `name_sp_keys` completes them, cross-checked against
+/// `sp_descriptors`:
+/// 1. SP inputs whose spend derivations name several fingerprints, or of which some name
+///    none, resolve to none: each key signs its own, once `check_spend_keys` passes;
 /// 2. a single fingerprint must match a registered descriptor whose spend public key is
 ///    the one named in the derivation, else `Error::SpKeyUnknown`;
 /// 3. every input carrying an SP tweak must resolve that descriptor's spend key to
 ///    its own P2TR prevout, else `Error::SpKeyUnknown`;
-/// 4. with no spend derivation at all but at least one SP tweak, every registered
-///    descriptor is tried against every tweaked input instead, and exactly one must
-///    match, else `Error::SpKeyUnknown` (none matched) or `Error::SpInputsDisagree`
-///    (more than one did);
+/// 4. SP tweaks without any spend derivation are those of unregistered keys:
+///    `Error::SpKeyUnknown`;
 /// 5. a pending SP output with no SP input data anywhere is refused as
 ///    `Error::SpOutputsUnresolvable` rather than guessed;
 /// 6. a PSBT with none of the above resolves to no SP fingerprint.
@@ -379,7 +381,11 @@ fn resolve_sp_fingerprint(
     if !derivations.is_empty() {
         let fingerprints: BTreeSet<Fingerprint> =
             derivations.iter().map(|d| d.fingerprint).collect();
-        if fingerprints.len() > 1 {
+        let mut unnamed = false;
+        for input in &psbt.inputs {
+            unnamed |= has_sp_tweak(&input.psbt) && spend_derivations(&input.psbt)?.is_empty();
+        }
+        if fingerprints.len() > 1 || unnamed {
             check_spend_keys(psbt, sp_descriptors, secp)?;
             return Ok(None);
         }
@@ -400,15 +406,8 @@ fn resolve_sp_fingerprint(
         return Ok(Some(fingerprint));
     }
 
-    let has_tweak = psbt.inputs.iter().any(|input| {
-        input
-            .psbt
-            .unknown
-            .keys()
-            .any(|key| key.type_value == PSBT_IN_SP_TWEAK)
-    });
-    if has_tweak {
-        return resolve_by_tweak_only(psbt, sp_descriptors, secp);
+    if psbt.inputs.iter().any(|input| has_sp_tweak(&input.psbt)) {
+        return Err(Error::SpKeyUnknown(None));
     }
 
     if sp_outputs_pending {
@@ -601,6 +600,7 @@ pub fn inspect(
     sp_descriptors: &[SpDescriptor],
     secp: &Secp256k1<All>,
 ) -> Result<PsbtArtifacts, Error> {
+    let psbt = &name_sp_keys(psbt, sp_descriptors, secp)?;
     let Scan {
         mut required,
         sp_inputs,
@@ -804,6 +804,9 @@ pub(crate) fn forget_signers(input: &mut bitcoin::psbt::Input) {
         *origin = (Fingerprint::default(), DerivationPath::master());
     }
     input.tap_key_origins.clear();
+    // The hot signer refuses an internal key without origin. BIP-352 still reads from the
+    // merkle root that an output has no key path.
+    input.tap_internal_key = None;
     input.unknown.retain(|key, _| {
         !matches!(
             key.type_value,
@@ -1596,6 +1599,63 @@ mod tests {
         assert!(
             matches!(result, Err(Error::SpKeyUnknown(Some(_)))),
             "expected SpKeyUnknown when no spend key is registered, got {result:?}"
+        );
+    }
+
+    fn tweaked_input(
+        secp: &Secp256k1<All>,
+        spend_pubkey: PublicKey,
+        tweak: [u8; 32],
+        vout: u32,
+    ) -> PsbtInput {
+        let mut input = blank_input();
+        input.previous_output.vout = vout;
+        input.psbt.witness_utxo = Some(tweaked_witness_utxo(secp, spend_pubkey, tweak));
+        set_sp_input_tweak(&mut input.psbt, tweak);
+        input
+    }
+
+    #[test]
+    fn tweaked_inputs_that_name_no_key_are_matched_to_their_own() {
+        let secp = secp();
+        let (first, first_fp) = sp_descriptor_with_origin();
+        let (second, second_fp) = other_sp_descriptor_with_origin();
+        let key = |descriptor: &SpDescriptor| descriptor.spend_public_key(&secp).expect("key");
+        let mut psbt = empty_psbt();
+        psbt.inputs
+            .push(tweaked_input(&secp, key(&first), [0x07; 32], 0));
+        psbt.inputs
+            .push(tweaked_input(&secp, key(&second), [0x08; 32], 1));
+        let mut output = blank_output(None);
+        set_sp_v0_output(
+            &mut output.psbt,
+            public_key(&secp, 0xd1),
+            public_key(&secp, 0xd2),
+            None,
+        );
+        psbt.outputs.push(output);
+
+        let both = BTreeSet::from([first_fp, second_fp]);
+        let artifacts = inspect(&psbt, &[first.clone(), second], &secp).expect("two known keys");
+        assert_eq!(artifacts.sp_fingerprint, None, "no single key signs");
+        assert_eq!(artifacts.required, both, "each key signs its own input");
+        assert_eq!(artifacts.sp_share_owners, both, "each key owes its share");
+
+        let artifacts = inspect(&psbt, &[first], &secp).expect("one of the two keys is known");
+        assert_eq!(
+            artifacts.required,
+            BTreeSet::from([first_fp]),
+            "the input of the unknown key is signed elsewhere"
+        );
+        assert_eq!(
+            artifacts.sp_fingerprint, None,
+            "the known key does not sign the other input"
+        );
+
+        let result = inspect(&psbt, &[], &secp);
+        assert!(
+            matches!(result, Err(Error::SpKeyUnknown(None))),
+            "expected SpKeyUnknown(None) with no known key, got {result:?}"
         );
     }
 

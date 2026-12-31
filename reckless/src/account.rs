@@ -4,11 +4,16 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    str::FromStr,
     sync::{mpsc, Arc},
     time::Duration,
 };
 
-use bitcoin::{hashes::Hash, Txid};
+use bitcoin::{
+    bip32::{ChildNumber, KeySource},
+    hashes::Hash,
+    Txid,
+};
 use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
 use bwk_sp::{
     account::{
@@ -26,9 +31,13 @@ use bwk_sp::{
         tx_store::TxEntry,
     },
     bwk_sign::{
-        bwk_descriptor::wallet::WalletDescriptor, miniscript::Descriptor as MiniscriptDescriptor,
+        bwk_descriptor::{sp_descriptor::SpDescriptor, wallet::WalletDescriptor},
+        miniscript::Descriptor as MiniscriptDescriptor,
     },
-    bwk_tx::{bwk_psbt::sp::sp_v0_output, recipient::RecipientProvider},
+    bwk_tx::{
+        bwk_psbt::sp::{set_sp_input_spend_bip32_derivation, sp_v0_output},
+        recipient::RecipientProvider,
+    },
     core::SpVersion,
     receiver::{OutputSpendStatus, RecipientAddress},
 };
@@ -92,6 +101,17 @@ impl AccountInner {
             txids.extend(scanner.tx_history().iter().map(TxEntry::txid));
         }
         txids
+    }
+
+    /// Where the spend key comes from, told by the sp() descriptor: Keys holds the seed, not
+    /// the account.
+    fn spend_key_source(&self) -> Option<KeySource> {
+        let descriptor = SpDescriptor::from_str(&self.descriptor).ok()?;
+        let index = ChildNumber::from_hardened_idx(0).ok()?;
+        Some((
+            descriptor.fingerprint()?,
+            bwk_sp::receiver::spend_path(self.network, index),
+        ))
     }
 
     fn apply_labels(&self, details: &mut RustTxDetails) -> Result<(), String> {
@@ -675,14 +695,7 @@ impl Account {
     fn export_spending_coins(&self) -> Result<crate::spending::SpendCoins, String> {
         let inner = self.inner.as_ref().ok_or("Account not initialized")?;
         let network = inner.network.into();
-        let account_index =
-            bitcoin::bip32::ChildNumber::from_hardened_idx(0).map_err(|e| e.to_string())?;
-        let source = inner.account.mnemonic_fingerprint().map(|fingerprint| {
-            (
-                fingerprint,
-                bwk_sp::receiver::spend_path(inner.network, account_index),
-            )
-        });
+        let source = inner.spend_key_source();
         let spend_pk = inner.account.sp_receiver().spend_pubkey();
         let header_scanner = inner.account.get_config().header_scanner;
         let mut coins = Vec::new();
@@ -1097,6 +1110,15 @@ impl Account {
             .any(|output| output.script_pubkey.is_none())
         {
             externals.allow_sp_outputs()?;
+        }
+        if let Some(source) = inner.spend_key_source() {
+            let spend_key = inner.account.sp_receiver().spend_pubkey();
+            let coins = inner.account.coins();
+            for input in &mut psbt.inputs {
+                if coins.contains_key(&input.previous_output) {
+                    set_sp_input_spend_bip32_derivation(&mut input.psbt, spend_key, source.clone());
+                }
+            }
         }
         externals.place(&mut psbt)?;
         Ok(psbt)
