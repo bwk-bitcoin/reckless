@@ -51,8 +51,9 @@ public:
         emit accountDeleted(req_id, id, QStringLiteral("Account deletion is not supported"));
     }
 
-    // Whether the instances list() answers are accounts, which the launcher offers to
-    // delete through deleteAccount(). Default: they are.
+    // Whether the instances list() answers are accounts: the launcher lists them, and
+    // offers to delete them through deleteAccount(). Any other is listed in the Plugins
+    // tab. Constant. Default: they are.
     [[nodiscard]] virtual auto keepsAccounts() const -> bool {
         return true;
     }

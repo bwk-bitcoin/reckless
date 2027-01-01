@@ -6,17 +6,16 @@
 #include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
 #include "host/Host.h"
-#include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "interfaces/module.h"
 #include "theme/Icon.h"
 #include "theme/Palette.h"
 #include "theme/Theme.h"
+#include "views/LauncherEntries.h"
 #include "views/modals/AccountType.h"
 #include "views/modals/ConfirmDelete.h"
 #include <QEvent>
-#include <QGraphicsOpacityEffect>
 #include <Qontrol>
 #include <common.h>
 
@@ -68,32 +67,7 @@ void MenuTab::onCreateClicked() {
 }
 
 void MenuTab::onItemClicked() {
-    auto *widget = qobject_cast<QWidget *>(sender());
-    if (widget == nullptr) {
-        return;
-    }
-    auto id = widget->property("instanceId").toString();
-    auto modulePtr = widget->property("modulePtr").toULongLong();
-    // NOLINTNEXTLINE(performance-no-int-to-ptr)
-    auto *module = reinterpret_cast<IModule *>(modulePtr);
-    if (module == nullptr || id.isEmpty()) {
-        return;
-    }
-    if (host::ask(module, &IModule::instanceClosing, id)) {
-        AppController::execModal(new catalog::MessageModal(
-            TR("launcher-account-closing-title"), TR("launcher-account-closing-message").arg(id)));
-        return;
-    }
-    // Route through the registry so the started instance is attributed to its
-    // owning plugin; a direct module->startInstance() leaves it unowned and
-    // blocks the plugin from being disabled later.
-    auto *controller = AppController::get();
-    auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
-    if (registry != nullptr) {
-        registry->startLauncherInstance(module, id);
-    } else {
-        host::ask(module, &IModule::startInstance, id);
-    }
+    views::openLauncherEntry(sender(), TR("launcher-account-closing-title"));
 }
 
 void MenuTab::onTrashClicked() {
@@ -219,67 +193,25 @@ auto MenuTab::entryName(const IModule *module, const QString &id) const -> QStri
 
 void MenuTab::rebuildRows() {
     clearRows();
-    m_entries.clear();
-
-    auto *controller = AppController::get();
-    auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
-
-    const auto modules =
-        registry != nullptr ? registry->enabledModulesForLauncher() : QList<IModule *>{};
-    for (auto *module : modules) {
-        for (const auto &item : registry->launcherInstancesForModule(module)) {
-            QString id = item.first.trimmed();
-            // The account types are listed by the Account Type modal.
-            if (PluginRegistry::isCreatorInstanceId(id)) {
-                continue;
-            }
-
-            LauncherEntry entry;
-            entry.module = module;
-            entry.id = id;
-            entry.name = item.second.trimmed();
-            if (entry.name.isEmpty()) {
-                entry.name = entry.id;
-            }
-            m_entries.append(entry);
-        }
-    }
+    m_entries = views::launcherEntries(views::EntryKind::Account);
 
     for (const auto &entry : m_entries) {
-        auto *btn = catalog::btnOpenWallet(entry.name);
+        auto *btn = views::launcherButton(entry);
         connect(btn, &QPushButton::clicked, this, &MenuTab::onItemClicked, qontrol::UNIQUE);
-        QWidget *launcher = btn;
-        launcher->setProperty("instanceId", entry.id);
-        launcher->setProperty("modulePtr",
-                              QVariant::fromValue(reinterpret_cast<qulonglong>(entry.module)));
 
         auto *trashBtn = catalog::btnDeleteWallet();
         trashBtn->setProperty("accountName", entry.id);
         trashBtn->setProperty("modulePtr",
                               QVariant::fromValue(reinterpret_cast<qulonglong>(entry.module)));
         connect(trashBtn, &QPushButton::clicked, this, &MenuTab::onTrashClicked, qontrol::UNIQUE);
-        // The entry of a module that keeps no account: its row stays aligned with the others.
-        if (!host::ask(entry.module, &IModule::keepsAccounts)) {
-            auto policy = trashBtn->sizePolicy();
-            policy.setRetainSizeWhenHidden(true);
-            trashBtn->setSizePolicy(policy);
-            trashBtn->hide();
-        }
         auto *row = (new qontrol::Row)
                         ->pushSpacer()
-                        ->push(launcher)
+                        ->push(btn)
                         ->pushSpacer(resolve(Spacing::XS))
                         ->push(trashBtn)
                         ->pushSpacer();
 
-        // A closing wallet stays clickable, to tell why it does not open yet.
-        auto open = AppController::get()->isAccountOpen(entry.id);
-        row->setEnabled(!open);
-        if (open || host::ask(entry.module, &IModule::instanceClosing, entry.id)) {
-            auto *dim = new QGraphicsOpacityEffect(row);
-            dim->setOpacity(0.5); // design dims already-open wallets
-            row->setGraphicsEffect(dim);
-        }
+        views::dimUnavailable(row, entry);
 
         if (!m_rows.isEmpty()) {
             m_accounts_column->pushSpacer(resolve(Spacing::S));
@@ -289,6 +221,8 @@ void MenuTab::rebuildRows() {
         m_rows.append(row);
     }
 
+    auto *controller = AppController::get();
+    auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
     m_creators = registry != nullptr ? registry->creatorLaunchers()
                                      : QList<PluginRegistry::CreatorLauncher>{};
     m_create_btn->setVisible(!m_creators.isEmpty());

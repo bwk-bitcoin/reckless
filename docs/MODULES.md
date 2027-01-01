@@ -326,8 +326,10 @@ keeps no instance state. The module exposes:
   module answers `accountDeleted(req_id, id, error)` exactly once, including refusal;
   an empty error means success. The result may arrive inside the call. Default is
   an explicit unsupported error, not successful no-op deletion.
-- `keepsAccounts()`: whether the instances the module lists are accounts, which the
-  launcher offers to delete. Default true.
+- `keepsAccounts()`: whether the instances the module lists are accounts. The launcher
+  lists accounts and offers to delete them; the instances of any other module are listed
+  in the Plugins tab, beside the Keys tab. Constant, default true: a plugin with no
+  account returns false.
 
 A module is **not limited to the host-driven path**: it may call
 `host->registerInstance(id, instance, this)` and `host->removeInstance(id, this)` at any
@@ -425,8 +427,8 @@ An instance is brought up by one of:
   "<type>.restore" one, named after the create entry (`PluginRegistry::creatorLaunchers()`).
   Picking a type that has both offers Create or Restore, each starting its entry; a type
   with one entry starts it at once.
-  Every other entry has a button to delete it, unless its module's `keepsAccounts()` is
-  false.
+  Every other entry has a button to delete it. The entries of a module whose
+  `keepsAccounts()` is false are not there: the Plugins tab has a button for each.
 - **Another instance**: an instance may ask a module to start further instances.
 
 Because instances appear and disappear at runtime, **discovery is dynamic**:
@@ -827,7 +829,7 @@ public:
     virtual void  startInstance(const QString &id) = 0;  // construct + register it
     virtual void  deleteInstance(const QString &id) {}   // runtime release only
     virtual void  deleteAccount(ReqId req_id, const QString &id); // explicit deletion
-    virtual bool  keepsAccounts() const { return true; }  // its instances can be deleted
+    virtual bool  keepsAccounts() const { return true; }  // else in the Plugins tab
     // the host's side of the polling switch; default no-op for modules that poll nothing
     virtual void  setSignerPolling(bool enabled) {}
     virtual bool  instanceClosing(const QString &id) const { return false; } // winding down
@@ -1003,7 +1005,7 @@ dispatch. Hot routes use their own signing implementation; cached offline MuSig2
 nonce publication does not require a live device.
 
 `Host::openTab()` defaults to `PagePlacement::Normal`, the closable account strip.
-`Module` publishes a non-closable page in the right strip before the Settings gear,
+`Module` publishes a non-closable page in the right strip before Plugins and the gear,
 in publication order, without changing the current page. Wire values are unsigned
 bytes 0 and 1; other values are refused with TabId 0, leaving ownership with the
 caller. `showInstanceTab(id)` activates a live instance's page and ignores removed

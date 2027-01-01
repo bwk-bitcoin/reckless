@@ -299,8 +299,12 @@ set(RECKLESS_APP_SOURCES
     src/modules/multikey/creator/PathEditor.cpp
     src/modules/multikey/creator/SpendPath.h
     src/modules/multikey/creator/SpendPath.cpp
+    src/views/LauncherEntries.h
+    src/views/LauncherEntries.cpp
     src/views/MenuTab.h
     src/views/MenuTab.cpp
+    src/views/PluginsTab.h
+    src/views/PluginsTab.cpp
     src/views/modals/AppSettings.h
     src/views/modals/AppSettings.cpp
     src/views/modals/AccessSettings.h

@@ -8,6 +8,7 @@
 #include "theme/Palette.h"
 #include "views/DashboardLayout.h"
 #include "views/MenuTab.h"
+#include "views/PluginsTab.h"
 #include "views/modals/AppSettings.h"
 #include <QToolButton>
 #include <QVariant>
@@ -34,6 +35,7 @@ auto MainWindow::initWindow() -> void {
 
     m_tab = new catalog::Tabs(this);
     m_menu_tab = new MenuTab(this);
+    m_plugins_tab = new PluginsTab;
     m_settings_tab = new modal::AppSettings;
 
     m_tab->setTabsClosable(true);
@@ -111,7 +113,7 @@ auto MainWindow::modulePages() const -> QList<QPair<QWidget *, QString>> {
     for (const auto &tab : m_module_tabs) {
         pages.append({tab.second, tab.first});
     }
-    // Global Settings follows the published module pages.
+    pages.append({m_plugins_tab, TR("main-plugins-tab")});
     pages.append({m_settings_tab, TR("main-settings-tab")});
     return pages;
 }

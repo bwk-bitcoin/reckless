@@ -17,6 +17,7 @@
 #include "theme/Palette.h"
 #include "theme/Theme.h"
 #include "views/MenuTab.h"
+#include "views/PluginsTab.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -259,7 +260,7 @@ auto fixtureModule(PluginRegistry &registry, const QString &id) -> IModule * {
     return nullptr;
 }
 
-auto launcherButton(MenuTab &launcher, const QString &id) -> QPushButton * {
+auto launcherButton(QWidget &launcher, const QString &id) -> QPushButton * {
     for (auto *button : launcher.findChildren<QPushButton *>()) {
         if (button->property("instanceId").toString() == id && button->isVisibleTo(&launcher)) {
             return button;
@@ -319,6 +320,8 @@ void customWidget(MainWindow &window) {
     rescanPluginsAndWait(registry);
     QPointer<MenuTab> launcher = window.findChild<MenuTab *>();
     require(launcher != nullptr, "real launcher remains alive throughout fixture unload");
+    QPointer<PluginsTab> plugins = window.findChild<PluginsTab *>();
+    require(plugins != nullptr, "the Plugins tab is there with no plugin enabled");
     for (int visit = 0; visit < 2; ++visit) {
         require(enablePluginAndWait(registry, QStringLiteral("custom.widget.fixture")),
                 "load or re-enable external widget fixture");
@@ -327,11 +330,17 @@ void customWidget(MainWindow &window) {
         window.showTab(launcher);
         launcher->onRefreshLauncherItems();
         QApplication::processEvents();
-        auto *button = launcherButton(*launcher, QStringLiteral("custom-widget-instance"));
-        require(button != nullptr && button->isEnabled(), "launcher lists reloaded fixture");
-        require(!deleteButtonShown(*launcher, QStringLiteral("custom-widget-instance")) &&
+        require(launcherButton(*launcher, QStringLiteral("custom-widget-instance")) == nullptr &&
+                    !deleteButtonShown(*launcher, QStringLiteral("custom-widget-instance")) &&
                     deleteButtonShown(*launcher, QStringLiteral("boundary-sp")),
-                "only the entry of a module that keeps no account has no delete button");
+                "the launcher lists the accounts only");
+        window.showTab(plugins);
+        QApplication::processEvents();
+        require(launcherButton(*plugins, QStringLiteral("boundary-sp")) == nullptr,
+                "the Plugins tab lists no account");
+        auto *button = launcherButton(*plugins, QStringLiteral("custom-widget-instance"));
+        require(button != nullptr && button->isEnabled(),
+                "the Plugins tab lists the reloaded fixture");
         click(button);
         auto widgets = window.findChildren<QPushButton *>(QStringLiteral("custom-plugin-widget"));
         require(widgets.size() == 1, "exactly one recreated custom page with no dangling page");
@@ -350,12 +359,10 @@ void customWidget(MainWindow &window) {
                 "live disable destroys page and module");
         require(window.isVisible() && launcher != nullptr,
                 "main window and original launcher survive plugin unload");
-        window.showTab(launcher);
-        launcher->onRefreshLauncherItems();
-        require(launcherButton(*launcher, QStringLiteral("custom-widget-instance")) == nullptr &&
+        require(launcherButton(*plugins, QStringLiteral("custom-widget-instance")) == nullptr &&
                     window.findChild<QPushButton *>(QStringLiteral("custom-plugin-widget")) ==
                         nullptr,
-                "unloaded fixture has no stale launcher entry or page");
+                "unloaded fixture has no stale entry or page");
         openRemainingAccount(window, *launcher, *registry);
     }
 }

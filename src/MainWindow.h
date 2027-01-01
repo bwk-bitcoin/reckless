@@ -44,16 +44,17 @@ protected:
     auto initWindow() -> void;
     auto retranslateUi() -> void;
     void updateModuleTabs();
-    // Published module pages in insertion order, followed by Settings.
+    // Published module pages in insertion order, followed by Plugins and Settings.
     [[nodiscard]] auto modulePages() const -> QList<QPair<QWidget *, QString>>;
 
 private:
     bool m_init = false;
     catalog::Tabs *m_tab = nullptr;
-    // Published module tabs and Settings, right aligned, apart from the accounts.
+    // Published module tabs, Plugins and Settings, right aligned, apart from the accounts.
     QTabBar *m_module_bar = nullptr;
     QList<QPair<QString, QWidget *>> m_tabs;
     QList<QPair<QString, QWidget *>> m_module_tabs;
     QWidget *m_menu_tab = nullptr;
+    QWidget *m_plugins_tab = nullptr;
     QWidget *m_settings_tab = nullptr;
 };

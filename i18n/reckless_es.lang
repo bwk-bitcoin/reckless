@@ -1125,6 +1125,7 @@ launcher-account-closing-message
 launcher-account-closing-title => "Account Closing" => "Cerrando la cuenta"
 main-keys-tab => "Keys" => "Claves"
 main-menu-tab => "+" => "+"
+main-plugins-tab => "Plugins" => "Plugins"
 main-settings-tab => "Settings" => "Ajustes"
 main-window-title => "Reckless" => "Reckless"
 musig-account-restore => "Restore Multikey Wallet" => "Restaurar cartera multiclave"
@@ -1650,6 +1651,11 @@ plugin-access-state-sub
 => "Its own data, kept encrypted with Reckless's. A new version of the plugin asks again."
 => "Sus propios datos, guardados cifrados con los de Reckless. Una nueva versión del plugin vuelve a preguntar.";;
 plugin-access-unasked => "Not asked yet: %1." => "Aún no preguntado: %1."
+plugins-tab-closing-title => "Plugin Closing" => "Cerrando el plugin"
+plugins-tab-empty-sub
+=> "Enabled plugins that hold no account show here. Add and enable plugins in Settings."
+=> "Aquí aparecen los plugins activados que no gestionan cuentas. Añada y active plugins en los ajustes.";;
+plugins-tab-empty-title => "No Plugin to Open" => "Ningún plugin que abrir"
 psbt-attempt-active => "Attempt %1, active" => "Intento %1, activo"
 psbt-attempt-archived => "Attempt %1, archived" => "Intento %1, archivado"
 psbt-broadcast => "Broadcast, unconfirmed" => "Transmitida, sin confirmar"
