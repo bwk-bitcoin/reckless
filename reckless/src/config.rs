@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    account_storage::{AccountStorage, Factory},
+    account_storage::{AccountStorage, Factory, Listing},
     ffi::{
-        AccountCreationResult, AccountLoadFailure, BackendServer, MusigCreationRequest, Network,
-        SpCreationRequest,
+        AccountCreationResult, AccountLoadFailure, BackendServer, ModuleAccounts,
+        MusigCreationRequest, Network, SpCreationRequest,
     },
     keys::{KeyManager, KeyManagerImpl, KeyStore, KEYS_DIR_NAME},
 };
@@ -1186,15 +1186,19 @@ pub fn config_from_file(account_name: String) -> Box<Config> {
 
 /// List all config directories.
 pub fn list_configs() -> Vec<String> {
-    discover_configs(None)
+    names(discovered(None).configs)
 }
 
-pub fn list_module_configs(plugin_id: &str) -> Vec<String> {
-    discover_configs(Some(plugin_id))
+pub fn list_module_configs(plugin_id: &str) -> ModuleAccounts {
+    let listing = discovered(Some(plugin_id));
+    ModuleAccounts {
+        names: names(listing.configs),
+        complete: listing.complete,
+    }
 }
 
-fn discover_configs(plugin_id: Option<&str>) -> Vec<String> {
-    discovered(plugin_id)
+fn names(configs: Vec<Config>) -> Vec<String> {
+    configs
         .into_iter()
         .map(|config| config.account_name)
         .collect()
@@ -1204,6 +1208,7 @@ fn discover_configs(plugin_id: Option<&str>) -> Vec<String> {
 /// sub-accounts' included, read in one discovery pass.
 pub(crate) fn account_summaries() -> Vec<(String, String, String)> {
     discovered(None)
+        .configs
         .into_iter()
         .flat_map(|config| {
             [
@@ -1224,15 +1229,24 @@ pub(crate) fn account_summaries() -> Vec<(String, String, String)> {
         .collect()
 }
 
-fn discovered(plugin_id: Option<&str>) -> Vec<Config> {
-    let mut out = vec![];
+fn discovered(plugin_id: Option<&str>) -> Listing {
+    let mut out = Listing {
+        configs: vec![],
+        complete: true,
+    };
     for plugin in ["sp", "musig"]
         .into_iter()
         .filter(|plugin| plugin_id.is_none_or(|id| id == *plugin))
     {
         match AccountStorage::configs(datadir(), plugin) {
-            Ok(configs) => out.extend(configs),
-            Err(error) => log::error!("account discovery {plugin}: {error}"),
+            Ok(listing) => {
+                out.configs.extend(listing.configs);
+                out.complete &= listing.complete;
+            }
+            Err(error) => {
+                log::error!("account discovery {plugin}: {error}");
+                out.complete = false;
+            }
         }
     }
     out

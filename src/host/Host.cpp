@@ -210,6 +210,15 @@ void HostImpl::refreshLauncher() {
     emit refreshLauncherRequested();
 }
 
+auto HostImpl::accountIds(IModule *caller) -> std::optional<QStringList> {
+    assertGuiThread();
+    auto *registry = AppController::get()->pluginRegistry();
+    if (registry == nullptr || m_closing_callers.contains(caller)) {
+        return std::nullopt;
+    }
+    return registry->accountIds(caller);
+}
+
 void HostImpl::onRefreshLauncherRequested() {
     assertGuiThread();
     emit m_events.launcherRefreshRequested();

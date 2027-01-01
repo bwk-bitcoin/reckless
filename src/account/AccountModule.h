@@ -73,6 +73,12 @@ private:
         QString error;
     };
 
+    struct Listing {
+        QStringList ids;
+        // False when an account could not be read.
+        bool complete = false;
+    };
+
     QHash<QString, Runtime> m_runtimes;
 
     struct Deletion {
@@ -90,7 +96,7 @@ private:
     // One read at a time: requests made during a read wait for the next one, so every
     // reply comes from a read started after its request and replies keep request order.
     QPointer<QThread> m_list_worker;
-    std::shared_ptr<QStringList> m_list_result;
+    std::shared_ptr<Listing> m_list_result;
     QList<ReqId> m_listing_req_ids;
     QList<ReqId> m_waiting_req_ids;
 };

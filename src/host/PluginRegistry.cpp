@@ -112,8 +112,14 @@ PluginRegistry::PluginRegistry(QObject *parent) : QObject(parent) {
     connect(&m_stop_timer, &QTimer::timeout, this, &PluginRegistry::advancePluginStops,
             qontrol::UNIQUE);
     m_stop_timer.setInterval(PLUGIN_STOP_POLL_INTERVAL_MS);
+    connect(this, &PluginRegistry::enabledPluginsChanged, this, &PluginRegistry::onAccountsChanged,
+            qontrol::UNIQUE);
+    connect(this, &PluginRegistry::pluginStateChanged, this, &PluginRegistry::onAccountsChanged,
+            qontrol::UNIQUE);
     auto *host = Host::get();
     if (host != nullptr && host->events() != nullptr) {
+        connect(this, &PluginRegistry::accountIdsChanged, host->events(),
+                &HostEvents::accountIdsChanged, qontrol::UNIQUE);
         connect(host->events(), &HostEvents::instanceRegistered, this,
                 &PluginRegistry::onHostInstanceRegistered, qontrol::UNIQUE);
         connect(host->events(), &HostEvents::instanceRemoved, this,
@@ -284,9 +290,15 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
         m_enabled_snapshot.insert(QString::fromStdString(std::string(id)));
     }
     m_access_snapshot.clear();
+    auto accountGrants = std::exchange(m_account_grants, {});
     for (const auto &entry : removals.access) {
-        m_access_snapshot.insert(QString::fromStdString(std::string(entry.plugin_id)));
+        auto pluginId = QString::fromStdString(std::string(entry.plugin_id));
+        m_access_snapshot.insert(pluginId);
+        if (entry.account == PluginGrant::Allowed) {
+            m_account_grants.insert({pluginId, QString::fromStdString(std::string(entry.hash))});
+        }
     }
+    auto grantsChanged = accountGrants != m_account_grants;
     for (auto it = m_records.begin(); it != m_records.end(); ++it) {
         if (!it->external) {
             continue;
@@ -363,6 +375,9 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
         return;
     }
     emit enabledPluginsChanged();
+    if (alive != nullptr && grantsChanged) {
+        emit accountIdsChanged();
+    }
 }
 
 void PluginRegistry::reloadEnabledPlugins() {
@@ -599,6 +614,7 @@ void PluginRegistry::onAccountDeleted(ReqId req_id, const QString &id, const QSt
         m_pending_deletions.remove(module);
     }
     if (error.isEmpty()) {
+        m_opened_accounts[module].removeAll(id);
         auto instances = m_launcher_instances.find(module);
         if (instances != m_launcher_instances.end()) {
             instances->removeIf([&id](const auto &entry) { return entry.first == id; });
@@ -609,6 +625,7 @@ void PluginRegistry::onAccountDeleted(ReqId req_id, const QString &id, const QSt
             host != nullptr && host->instanceOwner(id) == module) {
             host->removeInstance(id);
         }
+        onAccountsChanged();
         if (caller(module).has_value()) {
             requestModuleInstances(module);
         }
@@ -851,21 +868,30 @@ void PluginRegistry::onModuleInstances(ReqId req_id, QList<QPair<QString, QStrin
 
 void PluginRegistry::applyModuleInstances(IModule *module, ReqId req_id,
                                           QList<QPair<QString, QString>> instances) {
-    auto pendingIt = m_pending_list_requests.find(module);
-    if (pendingIt == m_pending_list_requests.end() || !pendingIt->remove(req_id)) {
-        if (req_id != 0 && m_module_owner.contains(module)) {
-            m_sync_list_responses.insert(module, {req_id, std::move(instances)});
+    // What could be read, after the error() telling some could not.
+    bool partial = req_id != 0 && m_unread_lists.value(module) == req_id;
+    if (!partial) {
+        auto pendingIt = m_pending_list_requests.find(module);
+        if (pendingIt == m_pending_list_requests.end() || !pendingIt->remove(req_id)) {
+            if (req_id != 0 && m_module_owner.contains(module)) {
+                m_sync_list_responses.insert(module, {req_id, std::move(instances)});
+            }
+            return;
         }
-        return;
-    }
-    if (pendingIt->isEmpty()) {
-        m_pending_list_requests.erase(pendingIt);
+        if (pendingIt->isEmpty()) {
+            m_pending_list_requests.erase(pendingIt);
+        }
+        m_unread_lists.remove(module);
     }
 
     if (!m_module_owner.contains(module)) {
         return;
     }
     m_launcher_instances.insert(module, instances);
+    if (auto *host = dynamic_cast<HostImpl *>(Host::get()); host != nullptr) {
+        m_opened_accounts[module].removeIf(
+            [host, module](const QString &id) { return host->instanceOwner(id) != module; });
+    }
 
     // Consumers (account discovery, launcher list) read launcherInstancesForModule();
     // these results often arrive asynchronously, so notify them to refresh.
@@ -912,13 +938,11 @@ void PluginRegistry::onModuleError(std::optional<ReqId> req_id, const QString &m
         return;
     }
 
-    if (auto listIt = m_pending_list_requests.find(module);
-        listIt != m_pending_list_requests.end()) {
-        listIt->remove(req_id.value());
-        if (listIt->isEmpty()) {
-            m_pending_list_requests.erase(listIt);
-        }
+    if (m_pending_list_requests.value(module).contains(req_id.value())) {
+        failListing(module, req_id.value());
+        return;
     }
+    m_sync_errors.insert(module, req_id.value());
 
     if (auto autoIt = m_pending_auto_start_requests.find(module);
         autoIt != m_pending_auto_start_requests.end()) {
@@ -1068,6 +1092,7 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
     }
     if (opened.library_name.empty()) {
         // It only translates the app: there is no code to run.
+        record.keeps_accounts = false;
         record.plugin_hash.clear();
         record.load_error.clear();
         syncPluginTranslations(plugin_id, true);
@@ -1548,6 +1573,7 @@ void PluginRegistry::onPluginDataRemoved(const QString &plugin_id, const QString
     if (error.isEmpty()) {
         m_stops.remove(plugin_id);
         m_records.remove(plugin_id);
+        m_enabled_snapshot.remove(plugin_id);
     } else {
         m_stops[plugin_id].phase = StopPhase::Failed;
         m_stops[plugin_id].error = error;
@@ -1583,12 +1609,19 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
     auto watchesDescriptors = provider != nullptr && host::guarded(module, [provider] {
                                   return provider->watchesDescriptors();
                               });
+    // One that throws may keep some.
+    bool keepsAccounts = true;
+    (void)host::attempt(module, [&] { keepsAccounts = module->keepsAccounts(); });
+    auto &keeps = m_records[plugin_id].keeps_accounts;
+    keeps = keeps.value_or(false) || keepsAccounts;
+    record = m_records.constFind(plugin_id);
     m_module_owner.insert(
         module, {.plugin_id = plugin_id,
                  .module_id = QString::fromUtf8(meta.value(QStringLiteral("id")).toUtf8()),
                  .plugin_hash = record->external ? record->plugin_hash : QString(),
                  .external = record->external,
-                 .watches_descriptors = watchesDescriptors});
+                 .watches_descriptors = watchesDescriptors,
+                 .keeps_accounts = keepsAccounts});
     // Asked once for the whole plugin, through its first module, before any of them starts.
     if (record->external && host != nullptr && record->plugin != nullptr &&
         module == record->modules.value(0)) {
@@ -1641,19 +1674,100 @@ void PluginRegistry::requestModuleInstances(IModule *module) {
             host->leaveFrame(module);
         }
     });
+    m_sync_errors.remove(module);
     ReqId listReqId = host::ask(module, &IModule::list);
     if (alive == nullptr) {
         return;
     }
     if (listReqId == 0) {
+        failListing(module, 0);
         return;
     }
     m_pending_list_requests[module].insert(listReqId);
+    if (m_sync_errors.value(module) == listReqId) {
+        failListing(module, listReqId);
+        if (alive == nullptr) {
+            return;
+        }
+    }
     if (m_sync_list_responses.contains(module) &&
         m_sync_list_responses.value(module).first == listReqId) {
         auto response = m_sync_list_responses.take(module);
         applyModuleInstances(module, response.first, response.second);
     }
+}
+
+void PluginRegistry::failListing(IModule *module, ReqId req_id) {
+    if (auto pending = m_pending_list_requests.find(module);
+        pending != m_pending_list_requests.end()) {
+        pending->remove(req_id);
+        if (pending->isEmpty()) {
+            m_pending_list_requests.erase(pending);
+        }
+    }
+    m_unread_lists.insert(module, req_id);
+    onAccountsChanged();
+}
+
+auto PluginRegistry::readAccountIds() const -> std::optional<QStringList> {
+    if (!m_state_loaded || !m_removal_read_error.isEmpty() ||
+        std::ranges::any_of(m_enabled_snapshot,
+                            [this](const QString &id) { return !m_records.contains(id); })) {
+        return std::nullopt;
+    }
+    QStringList ids;
+    for (const auto &record : m_records) {
+        if (record.plugin == nullptr || pluginStopping(record.id)) {
+            // Uninstalled, or known to keep none.
+            if ((!record.discovered && !pluginStopping(record.id)) ||
+                record.keeps_accounts == false) {
+                continue;
+            }
+            return std::nullopt;
+        }
+        for (auto *module : record.modules) {
+            auto owner = m_module_owner.constFind(module);
+            if (owner == m_module_owner.constEnd()) {
+                return std::nullopt;
+            }
+            if (!owner->keeps_accounts) {
+                continue;
+            }
+            if (!m_launcher_instances.contains(module) || m_unread_lists.contains(module)) {
+                return std::nullopt;
+            }
+            for (const auto &entry : m_launcher_instances.value(module)) {
+                auto id = entry.first.trimmed();
+                if (!id.isEmpty() && !isCreatorInstanceId(id)) {
+                    ids.append(id);
+                }
+            }
+            ids.append(m_opened_accounts.value(module));
+            // Until its deletion succeeds, whatever a listing says meanwhile.
+            ids.append(m_pending_deletions.value(module).values());
+        }
+    }
+    ids.sort();
+    ids.removeDuplicates();
+    return ids;
+}
+
+auto PluginRegistry::accountIds(IModule *module) const -> std::optional<QStringList> {
+    auto known = caller(module);
+    if (!known.has_value() ||
+        (known->external && !m_account_grants.contains({known->pluginId, known->pluginHash}))) {
+        return std::nullopt;
+    }
+    return m_account_ids;
+}
+
+void PluginRegistry::onAccountsChanged() {
+    auto ids = readAccountIds();
+    if (ids == m_account_ids) {
+        return;
+    }
+    m_account_ids = ids;
+    emit accountIdsChanged();
 }
 
 void PluginRegistry::deactivateModule(IModule *module) {
@@ -1672,6 +1786,9 @@ void PluginRegistry::deactivateModule(IModule *module) {
     m_sync_list_responses.remove(module);
     m_sync_auto_start_responses.remove(module);
     m_launcher_instances.remove(module);
+    m_unread_lists.remove(module);
+    m_sync_errors.remove(module);
+    m_opened_accounts.remove(module);
     m_module_owner.remove(module);
 
     // A module that goes away must not leave a request pinning polling on, or off, forever.
@@ -1773,6 +1890,23 @@ void PluginRegistry::onHostInstanceRegistered(const QString &id) {
     }
     m_instance_owner_by_id.insert(instanceId, ownerIt->plugin_id);
     hostImpl->registerPriceSource(instanceId, ownerIt->plugin_id);
+    if (!ownerIt->keeps_accounts) {
+        return;
+    }
+    // Its module may list it only later.
+    auto *module = ownerIt.key();
+    for (auto *instance : hostImpl->liveInstances()) {
+        if (instance == nullptr || instance->id().trimmed() != instanceId) {
+            continue;
+        }
+        auto *account = host::guarded(module, [instance] { return instance->account(); });
+        if (account != nullptr && host::ask(account, &IAccount::implemented) &&
+            !m_opened_accounts.value(module).contains(instanceId)) {
+            m_opened_accounts[module].append(instanceId);
+            onAccountsChanged();
+        }
+        return;
+    }
 }
 
 void PluginRegistry::relistModules() {

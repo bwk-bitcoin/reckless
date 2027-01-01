@@ -431,8 +431,9 @@ mod tests {
             BTreeMap::from([("birthday_height".to_string(), b"42".to_vec())]),
             "the start block is kept, the scan progress is not"
         );
-        let configs =
-            AccountStorage::configs(dir.path().into(), "sp").expect("the accounts are listed");
+        let configs = AccountStorage::configs(dir.path().into(), "sp")
+            .expect("the accounts are listed")
+            .configs;
         assert_eq!(configs.len(), 1, "the old state is not listed");
         assert_eq!(configs[0].electrum_url, "127.0.0.1:2", "Electrum server");
         assert_eq!(configs[0].blindbit_url, BLINDBIT, "BlindBit server");
@@ -527,8 +528,9 @@ mod tests {
             .expect("damaged config");
         let recreated = recreate(dir.path().into(), NAME).expect("recreated account");
         assert!(recreated.is_ok, "recreated: {}", recreated.error);
-        let configs =
-            AccountStorage::configs(dir.path().into(), "sp").expect("the accounts are listed");
+        let configs = AccountStorage::configs(dir.path().into(), "sp")
+            .expect("the accounts are listed")
+            .configs;
         assert_eq!(configs[0].dust_limit, None, "the bad setting is dropped");
         assert_eq!(configs[0].scan_start, Some(77), "the start block is kept");
         assert_eq!(configs[0].blindbit_url, BLINDBIT, "the server is kept");

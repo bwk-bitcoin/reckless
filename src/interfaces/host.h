@@ -100,6 +100,10 @@ signals:
     void selectedPriceChanged();
     void feeSourcesChanged();
     void selectedFeesChanged();
+    // Host::accountIds() may answer something else: an account was created, restored or
+    // deleted, the list became known or unknown, or a plugin's Accounts grant changed. After a
+    // deletion, sent once the data is removed, after instanceRemoved() if the account was open.
+    void accountIdsChanged();
 };
 
 class Host {
@@ -203,12 +207,10 @@ public:
     // Reckless's own widgets for a plugin's views (interfaces/widgets.h,
     // ws-plaude/silent#121), drawn in the live theme. GUI thread only. Each is a child of
     // `parent` when one is given; the caller owns it like any widget it creates.
-    [[nodiscard]] virtual auto createQrDisplay(QWidget *parent = nullptr)
-        -> IQrDisplayWidget * = 0;
+    [[nodiscard]] virtual auto createQrDisplay(QWidget *parent = nullptr) -> IQrDisplayWidget * = 0;
     [[nodiscard]] virtual auto createScanProgress(QWidget *parent = nullptr)
         -> IScanProgressWidget * = 0;
-    [[nodiscard]] virtual auto createStepTrail(QWidget *parent = nullptr)
-        -> IStepTrailWidget * = 0;
+    [[nodiscard]] virtual auto createStepTrail(QWidget *parent = nullptr) -> IStepTrailWidget * = 0;
     // Reckless's confirmation modal (ws-plaude/silent#127): `request`'s title, message and
     // confirm button, with Cancel, window-modal over the window holding `over` (the
     // plugin's tab). Open it with open() and connect QDialog::accepted (confirmed) and
@@ -225,4 +227,12 @@ public:
     // been told through IModule::setSignerPolling() once a call on the GUI thread returns;
     // an exchange started before may still take a few seconds to end.
     virtual void pauseSignerPolling(IModule *requester, bool paused) = 0;
+
+    // The accounts that exist, open or not, by the IInstance::id() each has once open: those
+    // of every module whose keepsAccounts() is true, one that cannot be opened or whose
+    // deletion failed included. Never a partial list: nullopt while an account may be missing,
+    // as a module has not answered list() or failed to, or a plugin that may keep accounts is
+    // disabled, failed to load or is being removed. nullopt as well without the Accounts
+    // grant, which this never asks for. GUI thread only, a cached read.
+    [[nodiscard]] virtual auto accountIds(IModule *caller) -> std::optional<QStringList> = 0;
 };

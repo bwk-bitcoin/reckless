@@ -468,4 +468,95 @@ void registryAccountDeletionRefreshSmoke() {
             "the post-deletion snapshot publishes the retained account and retires its request");
     }
 }
+
+// The accounts are told only when none is missing: known once every module keeping some
+// answered, unknown again when a listing fails, misses one, or a plugin is not running.
+void registryAccountIdsSmoke() {
+    RegistryListingModule module;
+    RegistryErrorFixture fixture;
+    MockPlugin plugin;
+    auto &registry = fixture.m_registry;
+    auto id = fixture.m_id;
+    auto closed = QStringLiteral("closed-account");
+    auto deleted = QStringLiteral("deleted-account");
+    QList<QPair<QString, QString>> listed{
+        {deleted, deleted}, {closed, closed}, {QStringLiteral("create"), {}}};
+    auto hash = QStringLiteral("fixture-hash");
+    auto &record = registry.m_records[id];
+    record.enabled = true;
+    record.plugin = &plugin;
+    record.modules = {&module};
+    registry.m_module_owner.insert(&module, {.plugin_id = id,
+                                             .module_id = QStringLiteral("registry.listing.module"),
+                                             .plugin_hash = hash,
+                                             .external = true});
+    QObject::connect(&module, &IModule::instances, &registry, &PluginRegistry::onModuleInstances,
+                     qontrol::UNIQUE);
+    QObject::connect(&module, &IModule::error, &registry, &PluginRegistry::onModuleError,
+                     qontrol::UNIQUE);
+    QObject::connect(&module, &IModule::accountDeleted, &registry,
+                     &PluginRegistry::onAccountDeleted,
+                     static_cast<Qt::ConnectionType>(qontrol::UNIQUE | Qt::QueuedConnection));
+    AccountIdsCount changes;
+    QObject::connect(&registry, &PluginRegistry::accountIdsChanged, &changes,
+                     &AccountIdsCount::onChanged, qontrol::UNIQUE);
+
+    registry.requestModuleInstances(&module);
+    registry.onAccountsChanged();
+    require(!registry.m_account_ids.has_value() && changes.count == 0,
+            "the accounts are unknown until the module answers");
+    emit module.instances(1, listed);
+    require(registry.m_account_ids == QStringList({closed, deleted}) && changes.count == 1,
+            "the accounts are known once it answered, its creator entry left out");
+    require(!registry.accountIds(&module).has_value(), "a plugin without the grant is not told");
+    registry.m_account_grants.insert({id, hash});
+    require(registry.accountIds(&module) == registry.m_account_ids, "one with the grant is");
+
+    registry.requestModuleInstances(&module);
+    require(registry.m_account_ids.has_value(), "a new listing keeps what is known meanwhile");
+    emit module.error(2, QStringLiteral("fixture listing failure"));
+    require(!registry.m_account_ids.has_value() && changes.count == 2,
+            "a failed listing makes the accounts unknown");
+    registry.requestModuleInstances(&module);
+    emit module.error(3, QStringLiteral("fixture unreadable account"));
+    emit module.instances(3, {{closed, closed}});
+    require(registry.launcherInstancesForModule(&module).size() == 1 &&
+                !registry.m_account_ids.has_value() && changes.count == 2,
+            "the launcher shows what could be read, a plugin is told nothing");
+    registry.requestModuleInstances(&module);
+    emit module.instances(4, listed);
+    require(registry.m_account_ids == QStringList({closed, deleted}) && changes.count == 3,
+            "a complete listing makes them known again");
+
+    registry.m_pending_deletions[&module].insert(91, deleted);
+    registry.requestModuleInstances(&module);
+    emit module.instances(5, {{closed, closed}});
+    emit module.accountDeleted(91, deleted, QStringLiteral("delete failed"));
+    require(registry.m_account_ids == QStringList({closed, deleted}) && changes.count == 3,
+            "an account stays until its deletion is answered");
+    registry.requestModuleInstances(&module);
+    emit module.instances(6, listed);
+    deliverShutdownReplies();
+    require(registry.m_account_ids == QStringList({closed, deleted}) && changes.count == 3,
+            "an account whose deletion failed is still there");
+    registry.m_pending_deletions[&module].insert(92, deleted);
+    emit module.accountDeleted(92, deleted, {});
+    deliverShutdownReplies();
+    emit module.instances(7, {{closed, closed}});
+    require(registry.m_account_ids == QStringList{closed} && changes.count == 4,
+            "a deleted account is gone, told once");
+
+    auto other = QStringLiteral("registry.accounts.disabled");
+    registry.m_records[other].id = other;
+    registry.m_records[other].external = true;
+    registry.m_records[other].discovered = true;
+    registry.onAccountsChanged();
+    require(!registry.m_account_ids.has_value(),
+            "a disabled plugin that may keep accounts makes them unknown");
+    registry.m_records[other].keeps_accounts = false;
+    registry.onAccountsChanged();
+    require(registry.m_account_ids == QStringList{closed},
+            "one known to keep none does not matter");
+    registry.m_records[id].plugin = nullptr;
+}
 } // namespace smoke

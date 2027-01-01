@@ -399,6 +399,7 @@ auto main(int argc, char *argv[]) -> int {
         smoke::registryEnableRollbackReadErrorSmoke();
         smoke::registryStaleScanErrorsSmoke();
         smoke::registryAccountDeletionRefreshSmoke();
+        smoke::registryAccountIdsSmoke();
         std::fprintf(stdout, "Registry async errors smoke: OK\n");
         return gOk ? 0 : 1;
     }

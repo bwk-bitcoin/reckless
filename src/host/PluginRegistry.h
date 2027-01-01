@@ -100,6 +100,8 @@ public:
     // Calls list() on every active module and applies each answer through
     // applyModuleInstances, the path activateModule uses.
     void relistModules();
+    // What Host::accountIds() answers `module`.
+    [[nodiscard]] auto accountIds(IModule *module) const -> std::optional<QStringList>;
     // Installed and not being removed, enabled or not.
     [[nodiscard]] auto isPluginInstalled(const QString &plugin_id) const -> bool;
     [[nodiscard]] bool isPluginEnabled(const QString &plugin_id) const;
@@ -116,6 +118,7 @@ public:
 
 signals:
     void enabledPluginsChanged();
+    void accountIdsChanged();
     void accountDeletionFinished(IModule *module, QString id, QString error);
     void pluginStopFinished(QString plugin_id, bool removed, QString error);
     void pluginStopPrepared(QString plugin_id, QString error);
@@ -127,6 +130,8 @@ public slots:
     void onPluginAccessSaved(uint64_t revision, const QString &error);
 
 private slots:
+    // What the account ids are read from changed.
+    void onAccountsChanged();
     void onPluginStopPrepared(const QString &plugin_id, const QString &error);
     void onPluginDataRemoved(const QString &plugin_id, const QString &error);
     void onPluginStateJobFinished();
@@ -170,6 +175,11 @@ protected:
     void applyModuleAutoStart(IModule *module, ReqId req_id, QStringList ids);
     // Sends list() to one active module, replaying an answer it gave from inside list().
     void requestModuleInstances(IModule *module);
+    // The list() request `req_id` of `module` failed, or misses instances. 0 for one the
+    // module did not take.
+    void failListing(IModule *module, ReqId req_id);
+    // Every account of every module keeping some, nullopt when one may be missing.
+    [[nodiscard]] auto readAccountIds() const -> std::optional<QStringList>;
 
     [[nodiscard]] auto instanceName(const QList<IModule *> &modules,
                                     const QString &instance_id) const -> QString;
@@ -199,6 +209,8 @@ private:
         bool builtin = false;
         bool external = false;
         bool discovered = false;
+        // Whether one of its modules keeps accounts, nullopt until it ran once.
+        std::optional<bool> keeps_accounts;
         std::optional<PluginRemovalPhase> removal_phase;
     };
 
@@ -212,6 +224,7 @@ private:
         bool external = false;
         // Its blockchain service watches an AccountWatch.
         bool watches_descriptors = false;
+        bool keeps_accounts = true;
     };
 
     QString pluginId(IPlugin *plugin) const;
@@ -238,6 +251,16 @@ private:
     QHash<QString, QString> m_instance_owner_by_id;
     QHash<IModule *, QPair<ReqId, QList<QPair<QString, QString>>>> m_sync_list_responses;
     QHash<IModule *, QPair<ReqId, QStringList>> m_sync_auto_start_responses;
+    // The modules whose last list() failed or misses instances, with its request.
+    QHash<IModule *, ReqId> m_unread_lists;
+    // The request each module answered error() to without one recorded.
+    QHash<IModule *, ReqId> m_sync_errors;
+    // The accounts opened since their module's last listing, or still open.
+    QHash<IModule *, QStringList> m_opened_accounts;
+    // What accountIds() answers, sorted.
+    std::optional<QStringList> m_account_ids;
+    // The (plugin id, library hash) allowed to use accounts, from the last state read.
+    QSet<QPair<QString, QString>> m_account_grants;
     bool m_signer_polling = false;
     QHash<IModule *, QHash<ReqId, QString>> m_pending_deletions;
     ReqId m_delete_req_id = 0;

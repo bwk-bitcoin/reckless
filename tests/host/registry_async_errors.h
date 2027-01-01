@@ -29,9 +29,23 @@ private:
     bool m_observed = false;
 };
 
+class AccountIdsCount final : public QObject {
+    Q_OBJECT
+
+public:
+    int count = 0;
+
+public slots:
+
+    void onChanged() {
+        ++count;
+    }
+};
+
 void registryCheckpointFailureSmoke();
 void registryEnableRollbackFailureSmoke();
 void registryEnableRollbackReadErrorSmoke();
 void registryStaleScanErrorsSmoke();
 void registryAccountDeletionRefreshSmoke();
+void registryAccountIdsSmoke();
 } // namespace smoke

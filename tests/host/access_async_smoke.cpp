@@ -395,6 +395,7 @@ void accessAsyncSmoke() {
     registryEnableRollbackReadErrorSmoke();
     registryStaleScanErrorsSmoke();
     registryAccountDeletionRefreshSmoke();
+    registryAccountIdsSmoke();
     std::fprintf(stdout,
                  "Registry checkpoint failure, Disable rollback and stale scan intent: OK\n");
     grantFreshnessSmoke(host, module);

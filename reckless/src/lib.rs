@@ -318,6 +318,14 @@ mod ffi {
         pub descriptions: Vec<PluginDescription>,
     }
 
+    /// The accounts of one module, by name.
+    #[derive(Debug, Clone)]
+    pub struct ModuleAccounts {
+        pub names: Vec<String>,
+        /// False when an account, or all of them, could not be read: some are missing.
+        pub complete: bool,
+    }
+
     #[derive(Debug, Clone)]
     pub struct PluginRemovalEntry {
         pub plugin_id: String,
@@ -2813,7 +2821,8 @@ mod ffi {
 
         /// List all existing configs.
         fn list_configs() -> Vec<String>;
-        fn list_module_configs(plugin_id: &str) -> Vec<String>;
+        /// The accounts of one module.
+        fn list_module_configs(plugin_id: &str) -> ModuleAccounts;
 
         /// Delete an account's data from disk.
         fn sp_account_delete_check(name: String) -> String;

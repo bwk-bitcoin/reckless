@@ -110,17 +110,19 @@ fn creation_validation_exclusive_write_and_preference_failure() {
         "explicit certificate policy"
     );
     assert_eq!(
-        reckless::list_module_configs("sp"),
+        reckless::list_module_configs("sp").names,
         vec![name.clone()],
         "SP discovery filters without reopening configs"
     );
     assert_eq!(
-        reckless::list_module_configs("musig"),
+        reckless::list_module_configs("musig").names,
         vec!["multikey".to_string()],
         "Multikey discovery"
     );
     assert!(
-        reckless::list_module_configs("missing-plugin").is_empty(),
+        reckless::list_module_configs("missing-plugin")
+            .names
+            .is_empty(),
         "unknown module has no accounts"
     );
     assert_failed(create_musig_account(multikey.clone()));

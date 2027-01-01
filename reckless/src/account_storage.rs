@@ -44,6 +44,14 @@ pub(crate) struct AccountStorage {
     root: String,
 }
 
+/// The accounts of one module found on disk.
+#[derive(Debug)]
+pub(crate) struct Listing {
+    pub(crate) configs: Vec<Config>,
+    /// False when the config of one of them could not be read.
+    pub(crate) complete: bool,
+}
+
 impl AccountStorage {
     pub(crate) fn open(config: &Config) -> Result<Self, String> {
         Self::named(
@@ -133,11 +141,12 @@ impl AccountStorage {
         self.client.lease(&self.root)
     }
 
-    /// The config of every `plugin` account. One that cannot be read is skipped, one that
-    /// no longer parses is listed with what is left of it.
-    pub(crate) fn configs(data_dir: PathBuf, plugin: &str) -> Result<Vec<Config>, String> {
+    /// The config of every `plugin` account. One that cannot be read is skipped, the listing
+    /// then not complete; one that no longer parses is listed with what is left of it.
+    pub(crate) fn configs(data_dir: PathBuf, plugin: &str) -> Result<Listing, String> {
         let storage = Self::named(data_dir.clone(), plugin, "discovery")?;
         let mut configs = Vec::new();
+        let mut complete = true;
         for path in storage.client.list("accounts")? {
             let config = storage
                 .client
@@ -153,10 +162,13 @@ impl AccountStorage {
                     configs.push(config);
                 }
                 Ok(None) => (),
-                Err(error) => log::error!("account discovery {plugin}: {path}: {error}"),
+                Err(error) => {
+                    log::error!("account discovery {plugin}: {path}: {error}");
+                    complete = false;
+                }
             }
         }
-        Ok(configs)
+        Ok(Listing { configs, complete })
     }
 
     fn listed_config(bytes: &[u8], plugin: &str, path: &str) -> Result<Config, String> {
@@ -691,8 +703,10 @@ mod tests {
                 "blindbit_url":7,"electrum_url":"kept:50001","dust_limit":"many"}"#,
         );
         write("nameless", b"{}");
-        let mut configs =
+        let listing =
             AccountStorage::configs(dir.path().into(), "sp").expect("the accounts are listed");
+        assert!(!listing.complete, "the nameless account is missing");
+        let mut configs = listing.configs;
         configs.sort_by(|a, b| a.account_name.cmp(&b.account_name));
         let names: Vec<_> = configs.iter().map(|c| c.account_name.as_str()).collect();
         assert_eq!(

@@ -68,6 +68,7 @@ public:
     void requestSignerPolling(IModule *requester, bool enabled) override;
     void pauseSignerPolling(IModule *requester, bool paused) override;
     void refreshLauncher() override;
+    [[nodiscard]] auto accountIds(IModule *caller) -> std::optional<QStringList> override;
 
     TabId openTab(QWidget *content, IInstance *owner,
                   PagePlacement placement = PagePlacement::Normal) override;

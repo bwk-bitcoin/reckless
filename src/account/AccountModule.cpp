@@ -35,11 +35,13 @@ auto AccountModule::list() -> ReqId {
 
 void AccountModule::startListing() {
     m_listing_req_ids = std::exchange(m_waiting_req_ids, {});
-    auto result = std::make_shared<QStringList>();
+    auto result = std::make_shared<Listing>();
     m_list_result = result;
     m_list_worker = QThread::create([result, pluginId = m_plugin_id] {
-        for (auto &name : ::list_module_configs(pluginId)) {
-            result->append(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+        auto accounts = ::list_module_configs(pluginId);
+        result->complete = accounts.complete;
+        for (const auto &name : accounts.names) {
+            result->ids.append(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
         }
     });
     connect(m_list_worker, &QThread::finished, this, &AccountModule::onListWorkerFinished,
@@ -55,9 +57,16 @@ void AccountModule::onListWorkerFinished() {
     }
     m_list_worker = nullptr;
     auto result = std::move(m_list_result);
-    auto entries = instanceEntries(*result);
+    auto entries = instanceEntries(result->ids);
     QPointer<AccountModule> alive(this);
     for (auto reqId : std::exchange(m_listing_req_ids, {})) {
+        if (!result->complete) {
+            emit error(reqId, QStringLiteral("%1: an account cannot be read")
+                                  .arg(QString::fromStdString(m_plugin_id)));
+            if (alive == nullptr) {
+                return;
+            }
+        }
         emit instances(reqId, entries);
         if (alive == nullptr) {
             return;

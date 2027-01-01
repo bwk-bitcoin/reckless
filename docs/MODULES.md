@@ -307,7 +307,10 @@ keeps no instance state. The module exposes:
 
 - `list()`: asks for the instances this module **can start**, delivered as
   `(id, name)` pairs on the `instances(ReqId, ...)` signal. These are not live
-  instances; the launcher renders one button per entry, labelled by name.
+  instances; the launcher renders one button per entry, labelled by name. A module that
+  cannot read them answers `error(ReqId, ...)` with that id. One that can read only some
+  answers `error` first, then `instances` with those: the launcher shows them, and
+  `Host::accountIds()` stays unknown until a listing succeeds.
 - `autoStart()`: asks for the ids the host must start **immediately after the module
   loads**, delivered on the `autoStart(ReqId, ...)` signal (e.g. feeds, signing-device
   modules).
@@ -499,6 +502,10 @@ public:
     // discovery see an instance a module just persisted. Starts nothing.
     void refreshLauncher();
 
+    // the accounts that exist, open or not; nullopt while one may be missing (see
+    // "Which accounts exist"). Needs the Accounts grant. GUI thread only, a cached read.
+    std::optional<QStringList> accountIds(IModule *caller);
+
     // UI is PUSHED by the instance: it supplies a widget + itself, gets back an id,
     // and later updates or removes the widget by that id. The host owns the
     // id -> widget map. All of an instance's UI is removed on its teardown.
@@ -540,10 +547,34 @@ signals:
     void settingSectionsChanged();   // a section was added or removed
     void signerPollingChanged(bool enabled);  // the global flag, only when it flips
     void launcherRefreshRequested();  // refreshLauncher() was called
+    void accountIdsChanged();        // accountIds() may answer something else
     void priceSourcesChanged();      // available sources or offered currencies changed
     void selectedPriceChanged();     // selection, rate or availability changed
 };
 ```
+
+### Which accounts exist
+
+`instances()` gives the open accounts only, and `instanceRemoved` fires when an account is
+closed as when it is deleted. A module that keeps data about accounts reads
+`Host::get()->accountIds(this)` to forget the deleted ones, and again on
+`accountIdsChanged`: the `IInstance::id()` of every account of every module whose
+`keepsAccounts()` is true. An account that is closed, that cannot be opened or whose deletion
+failed is in it. Closing an account changes nothing; deleting one sends one
+`accountIdsChanged`, once its data is removed, after its `instanceRemoved` if it was open.
+
+The list is never partial, so an account missing from it is gone. `nullopt` means not known:
+keep everything. That is the answer:
+
+- until every enabled module keeping accounts has answered `list()`, and after one failed to
+  or could not read one of its accounts;
+- while an installed plugin is disabled, failed to load or is being removed, unless it ran
+  since Reckless started and none of its modules keeps accounts. A plugin with no account
+  returns false from `keepsAccounts()`, and does not count then;
+- while the state is locked or the plugins are not loaded yet;
+- without the Accounts grant, which `accountIds()` never asks the user for: use
+  `requestAccess()` or `IPlugin::wantedAccess()`. `accountIdsChanged` also follows a change
+  of that grant.
 
 ### Callers and access
 

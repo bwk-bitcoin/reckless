@@ -36,6 +36,9 @@ public:
     ~IModule() override = default;
 
     [[nodiscard]] virtual QMap<QString, QString> meta() const = 0;
+    // Answers instances(), or error() with the same id when they cannot be read. When only
+    // some can, error() comes first, then instances() with those: the launcher shows them, and
+    // Host::accountIds() is unknown until a listing succeeds.
     virtual ReqId list() = 0;
     virtual ReqId autoStart() = 0;
     virtual void startInstance(const QString &id) = 0;
