@@ -9,6 +9,8 @@
 #include "account/services/ServiceContext.h"
 #include "interfaces/host.h"
 #include "interfaces/keys.h"
+#include "modules/shared/AccountAddresses.h"
+#include "modules/shared/AccountCoins.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountPsbts.h"
 #include "modules/shared/AccountTransactions.h"
@@ -30,6 +32,11 @@ auto toQString(rust::String value) -> QString {
 
 SpAccount::SpAccount(AccountController *controller) : m_controller(controller) {
     if (m_controller != nullptr) {
+        m_coins = new AccountCoins(m_controller, this);
+        connect(m_coins, &AccountCoins::coinsReady, this, &SpAccount::emitCoins, qontrol::UNIQUE);
+        connect(m_coins, &AccountCoins::balanceReady, this, &SpAccount::emitBalance,
+                qontrol::UNIQUE);
+        m_addresses = new AccountAddresses(m_controller->services(), this);
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
         m_psbts = new AccountPsbts(m_controller, this);
@@ -75,7 +82,7 @@ ReqId SpAccount::info() {
 ReqId SpAccount::coins() {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        emitCoins(reqId, m_controller->getAccount().value()->spending_coins());
+        m_coins->askCoins(reqId);
     }
     return reqId;
 }
@@ -83,30 +90,24 @@ ReqId SpAccount::coins() {
 ReqId SpAccount::balance() {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        emitBalance(reqId, m_controller->getAccount().value()->spendable_coins());
+        m_coins->askBalance(reqId);
     }
     return reqId;
 }
 
 ReqId SpAccount::newReceiveAddress() {
     ReqId reqId = nextReqId();
-    if (!accountReady(reqId)) {
-        return reqId;
+    if (accountReady(reqId)) {
+        m_addresses->askReceive(reqId, QStringLiteral("segwit"));
     }
-
-    auto addr = m_controller->getAccount().value()->new_segwit_addr();
-    emit receiveAddress(reqId, toQString(std::move(addr)));
     return reqId;
 }
 
 ReqId SpAccount::newChangeAddress() {
     ReqId reqId = nextReqId();
-    if (!accountReady(reqId)) {
-        return reqId;
+    if (accountReady(reqId)) {
+        m_addresses->askChange(reqId, QStringLiteral("taproot"));
     }
-
-    auto addr = m_controller->getAccount().value()->new_taproot_addr();
-    emit changeAddress(reqId, toQString(std::move(addr)));
     return reqId;
 }
 
@@ -187,6 +188,8 @@ ReqId SpAccount::setPsbtTemplate(const QString &txid,
 
 void SpAccount::cancelRequest(ReqId req_id) {
     if (m_transactions != nullptr) {
+        m_coins->cancel(req_id);
+        m_addresses->cancel(req_id);
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
         m_psbts->cancel(req_id);

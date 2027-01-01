@@ -94,8 +94,13 @@ signals:
     // The account's coins and balance, polled after they may have changed.
     void updateCoins(SpendCoinsResult coins);
     void updateBalance(CoinState balance);
-    // The read of pollCoins() answered, from its worker.
+    // The read of pollCoins() or readCoins() answered, from its worker.
     void coinsPolled(SpendCoinsResult coins, CoinState balance);
+    // A read of the coins starts: it serves the readCoins() asked before.
+    void coinsReadStarted();
+    void coinsRead(const SpendCoinsResult &coins, const CoinState &balance);
+    // The account can't be read any more.
+    void coinsReadRefused();
     void newAddress(rust::String addr);
     void waitingForBlocks(uint32_t tip_height);
     void scannerStateChanged(bool running);
@@ -106,7 +111,10 @@ signals:
 public slots:
     auto loadPanel(const QString &name) -> void;
     auto insertPanel(qontrol::Panel *panel) -> void;
+    // Reads the coins and the balance, pushed once read.
     auto pollCoins() -> void;
+    // Reads them for a request alone: coinsRead() answers, or coinsReadRefused().
+    void readCoins();
     void onCoinsPolled(const SpendCoinsResult &coins, const CoinState &balance);
     auto handleNotification(Notification notif) -> void;
     void onNotificationReceived(uint64_t generation, Notification notif);
@@ -171,9 +179,12 @@ private:
     bool m_panels_requested = false;
     std::shared_ptr<std::optional<rust::Box<Account>>> m_loading_account;
     bool m_stopping = false;
-    // A coin read runs; the coins changed meanwhile, they are read again once it answers.
+    // A coin read runs; another was asked meanwhile, they are read again once it answers.
     bool m_polling = false;
     bool m_poll_again = false;
+    // The next read is pushed by updateCoins() and updateBalance(); the one running is.
+    bool m_push_wanted = false;
+    bool m_pushing = false;
     bool m_scanner_running = false;
     bool m_electrum_running = false;
     account::ElectrumReconnect *m_reconnect = new account::ElectrumReconnect(this);

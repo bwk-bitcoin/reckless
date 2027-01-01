@@ -6,6 +6,8 @@
 #include <reckless.h>
 
 class AccountController;
+class AccountAddresses;
+class AccountCoins;
 class AccountLabels;
 class AccountPsbts;
 class AccountTransactions;
@@ -49,6 +51,8 @@ private:
     void emitBalance(ReqId req_id, const CoinState &state);
 
     AccountController *m_controller = nullptr;
+    AccountCoins *m_coins = nullptr;
+    AccountAddresses *m_addresses = nullptr;
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
     AccountPsbts *m_psbts = nullptr;

@@ -2205,6 +2205,20 @@ void deletionCycle(MainWindow &window, IModule *module, const QString &source, c
         require(publicAccount != nullptr, "the real account exposes its public capability");
         QObject::connect(publicAccount, &IAccount::error, &results, &DeletionSpy::onAccountError,
                          qontrol::UNIQUE);
+        SignalSpy coins;
+        QObject::connect(publicAccount,
+                         qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(
+                             &IAccount::coins),
+                         &coins, &SignalSpy::onSignal, qontrol::UNIQUE);
+        SignalSpy balances;
+        QObject::connect(publicAccount, qOverload<ReqId, plugin::Balance>(&IAccount::balance),
+                         &balances, &SignalSpy::onSignal, qontrol::UNIQUE);
+        publicAccount->coins();
+        publicAccount->balance();
+        require(coins.count() == 0 && balances.count() == 0,
+                "the account is not read during the calls");
+        waitFor([&coins, &balances] { return coins.count() > 0 && balances.count() > 0; },
+                "its coins and balance are answered after them");
     }
     registry->deleteInstance(module, name);
     if (publicAccount != nullptr) {

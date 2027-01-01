@@ -12,6 +12,8 @@
 #include "interfaces/keys.h"
 #include "modules/multikey/MusigAccountController.h"
 #include "modules/multikey/MusigModule.h"
+#include "modules/shared/AccountAddresses.h"
+#include "modules/shared/AccountCoins.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountPsbts.h"
 #include "modules/shared/AccountTransactions.h"
@@ -42,6 +44,12 @@ auto requestOf(ReqId req_id) -> std::optional<ReqId> {
 MusigAccountAdapter::MusigAccountAdapter(MusigAccountController *controller)
     : m_controller(controller) {
     if (m_controller != nullptr) {
+        m_coins = new AccountCoins(m_controller, this);
+        connect(m_coins, &AccountCoins::coinsReady, this, &MusigAccountAdapter::emitCoins,
+                qontrol::UNIQUE);
+        connect(m_coins, &AccountCoins::balanceReady, this, &MusigAccountAdapter::emitBalance,
+                qontrol::UNIQUE);
+        m_addresses = new AccountAddresses(m_controller->services(), this);
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
         m_psbts = new AccountPsbts(m_controller, this);
@@ -86,7 +94,7 @@ auto MusigAccountAdapter::info() -> ReqId {
 auto MusigAccountAdapter::coins() -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        emitCoins(reqId, m_controller->getAccount().value()->spending_coins());
+        m_coins->askCoins(reqId);
     }
     return reqId;
 }
@@ -94,17 +102,16 @@ auto MusigAccountAdapter::coins() -> ReqId {
 auto MusigAccountAdapter::balance() -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        emitBalance(reqId, m_controller->getAccount().value()->spendable_coins());
+        m_coins->askBalance(reqId);
     }
     return reqId;
 }
 
 auto MusigAccountAdapter::newReceiveAddress() -> ReqId {
     ReqId reqId = nextReqId();
-    if (!accountReady(reqId)) {
-        return reqId;
+    if (accountReady(reqId)) {
+        m_addresses->askReceive(reqId, QStringLiteral("taproot"));
     }
-    emit receiveAddress(reqId, m_controller->newAddress());
     return reqId;
 }
 
@@ -228,6 +235,8 @@ auto MusigAccountAdapter::updatePsbt(const QString &psbt_v2_hex) -> ReqId {
 
 void MusigAccountAdapter::cancelRequest(ReqId req_id) {
     if (m_transactions != nullptr) {
+        m_coins->cancel(req_id);
+        m_addresses->cancel(req_id);
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
         m_psbts->cancel(req_id);

@@ -58,8 +58,6 @@ public:
     [[nodiscard]] auto screen(const QString &screen) const -> std::optional<qontrol::Screen *>;
     auto getAccount() -> std::optional<rust::Box<MusigAccount>> &;
     auto network() -> Network override;
-    // A new taproot address, the only kind it receives on. Empty on failure.
-    auto newAddress() -> QString;
     auto getDescriptor() -> rust::String;
     // What a Multikey account's backup holds and what opens it.
     [[nodiscard]] static auto backupDescription() -> backend::BackupDescription;
@@ -171,8 +169,13 @@ signals:
     // The account's coins and balance, polled after they may have changed.
     void updateCoins(SpendCoinsResult coins);
     void updateBalance(CoinState balance);
-    // The read of pollCoins() answered, from its worker.
+    // The read of pollCoins() or readCoins() answered, from its worker.
     void coinsPolled(SpendCoinsResult coins, CoinState balance);
+    // A read of the coins starts: it serves the readCoins() asked before.
+    void coinsReadStarted();
+    void coinsRead(const SpendCoinsResult &coins, const CoinState &balance);
+    // The account can't be read any more.
+    void coinsReadRefused();
     // The account's own plan, then those of externalWallets(), in their order.
     void signingPlanReady(uint64_t req_id, SigningPlan plan, QList<SigningPlan> external);
     void spendLeavesListed(uint64_t req_id, MusigSpendLeaves leaves);
@@ -211,7 +214,10 @@ signals:
 
 public slots:
     void loadPanel(const QString &name);
+    // Reads the coins and the balance, pushed once read.
     void pollCoins();
+    // Reads them for a request alone: coinsRead() answers, or coinsReadRefused().
+    void readCoins();
     void onCoinsPolled(const SpendCoinsResult &coins, const CoinState &balance);
     void handleNotification(Notification notif);
     void onNotificationReceived(uint64_t generation, Notification notif);
@@ -364,9 +370,12 @@ private:
     QThread *m_notif_thread = nullptr;
     uint64_t m_notif_generation = 0;
     QList<QThread *> m_workers;
-    // A coin read runs; the coins changed meanwhile, they are read again once it answers.
+    // A coin read runs; another was asked meanwhile, they are read again once it answers.
     bool m_polling = false;
     bool m_poll_again = false;
+    // The next read is pushed by updateCoins() and updateBalance(); the one running is.
+    bool m_push_wanted = false;
+    bool m_pushing = false;
     ElectrumState m_electrum_state = ElectrumState::Disconnected;
     account::ElectrumReconnect *m_reconnect = new account::ElectrumReconnect(this);
     QString m_psbt_v2_hex;

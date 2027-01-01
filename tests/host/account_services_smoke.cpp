@@ -1374,6 +1374,10 @@ public:
                 qOverload<ReqId, QList<plugin::Coin>, std::optional<plugin::ChainTip>>(
                     &IAccount::coins),
                 this, &PublicReplies::onCoins, qontrol::UNIQUE);
+        connect(account, qOverload<ReqId, plugin::Balance>(&IAccount::balance), this,
+                &PublicReplies::onBalance, qontrol::UNIQUE);
+        connect(account, &IAccount::receiveAddress, this, &PublicReplies::onReceiveAddress,
+                qontrol::UNIQUE);
         connect(account, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
                 &PublicReplies::onSavedPsbts, qontrol::UNIQUE);
         connect(account, &IAccount::psbtSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
@@ -1391,6 +1395,10 @@ public:
     QList<ReqId> labelled;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
+    // The requests answered, in order.
+    QList<ReqId> coinAnswers;
+    QList<ReqId> balanceAnswers;
+    QHash<ReqId, QString> addresses;
     QStringList changed;
 
 public slots:
@@ -1427,7 +1435,19 @@ public slots:
                  [[maybe_unused]] const std::optional<plugin::ChainTip> &tip) {
         if (req_id == 0) {
             pushed = coins;
+        } else {
+            coinAnswers.append(req_id);
         }
+    }
+
+    void onBalance(ReqId req_id, [[maybe_unused]] plugin::Balance balance) {
+        if (req_id != 0) {
+            balanceAnswers.append(req_id);
+        }
+    }
+
+    void onReceiveAddress(ReqId req_id, const QString &address) {
+        addresses.insert(req_id, address);
     }
 };
 
@@ -1696,6 +1716,56 @@ void queuedTransactions() {
     require(replies.txids.contains(listing), "the account lists its transactions");
     require(replies.errors == asked && replies.transactions.isEmpty(),
             "each is refused once, in order, the cancelled one never answered");
+}
+
+// The reads of the coins started.
+class ReadCount final : public QObject {
+    Q_OBJECT
+
+public:
+    int count = 0;
+
+public slots:
+
+    void onStarted() {
+        ++count;
+    }
+};
+
+// The account is read on a worker: its coins, balance and addresses are answered after the
+// call, each request once, the cancelled one never, and those asked during a read share one.
+template <typename Controller> void queuedReads(IAccount *account, Controller *controller) {
+    PublicReplies replies(account);
+    waitFor([controller] { return !controller->m_polling; }, "no read is under way");
+    ReadCount reads;
+    QObject::connect(controller, &Controller::coinsReadStarted, &reads, &ReadCount::onStarted,
+                     qontrol::UNIQUE);
+    QList<ReqId> coins;
+    QList<ReqId> balances;
+    for (int i = 0; i < 5; ++i) {
+        coins.append(account->coins());
+        balances.append(account->balance());
+    }
+    auto address = account->newReceiveAddress();
+    account->cancelRequest(coins.takeLast());
+    require(replies.coinAnswers.isEmpty() && replies.balanceAnswers.isEmpty() &&
+                replies.addresses.isEmpty() && replies.errors.isEmpty(),
+            "nothing is answered during the calls");
+    waitFor(
+        [&] {
+            return replies.coinAnswers.size() >= coins.size() &&
+                   replies.balanceAnswers.size() >= balances.size() &&
+                   replies.addresses.contains(address);
+        },
+        "the coins, the balance and the address are answered");
+    spin(PROBE_MS);
+    require(replies.coinAnswers == coins && replies.balanceAnswers == balances,
+            "each request is answered once, in order, the cancelled one never");
+    require(!replies.addresses.value(address).isEmpty() && replies.errors.isEmpty(),
+            "a new address is handed out");
+    // The new address may have the coins read once more.
+    require(reads.count >= 2 && reads.count <= 3,
+            "the requests made during a read share the next one");
 }
 
 auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
@@ -1972,7 +2042,10 @@ void chainSpendSmoke() {
             "Electrum chosen again, the backend's coin is no longer the account's");
     waitFor([account] { return !account->endpointOperationsBusy(); }, "Electrum is left alone");
     queuedTransactions();
+    queuedReads(publicAccount(), account);
 
+    PublicReplies closing(publicAccount());
+    auto unanswered = publicAccount()->coins();
     Host::get()->removeInstance(MULTIKEY, multikeyModule);
     waitFor(
         [multikeyModule] {
@@ -1980,6 +2053,8 @@ void chainSpendSmoke() {
             return !multikeyModule->accountUnavailable(MULTIKEY);
         },
         "the Multikey account closes");
+    require(closing.coinAnswers.count(unanswered) + closing.errors.count(unanswered) <= 1,
+            "a read under way when the account closes is answered once at most");
     require(::delete_musig_account(rust::String(MULTIKEY.toStdString())).empty(),
             "the Multikey account is deleted");
 }

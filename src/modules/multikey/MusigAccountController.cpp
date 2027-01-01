@@ -300,13 +300,6 @@ auto MusigAccountController::getAccount() -> std::optional<rust::Box<MusigAccoun
     return m_account;
 }
 
-auto MusigAccountController::newAddress() -> QString {
-    if (m_account.has_value() && !accountDeletionPending() && !endpointsStopping()) {
-        return toQString(m_account.value()->new_addr());
-    }
-    return {};
-}
-
 auto MusigAccountController::network() -> Network {
     return accountConfig().get_network();
 }
@@ -769,18 +762,31 @@ void MusigAccountController::loadPanel(const QString &name) {
     }
 }
 
-// On a worker: a sync holds the coins' lock while it derives addresses and saves. One read
-// at a time, so a burst of notifications costs one more read, not one each.
 void MusigAccountController::pollCoins() {
+    m_push_wanted = true;
+    readCoins();
+}
+
+// On a worker: a sync holds the coins' lock while it derives addresses and saves. One read
+// at a time, so a burst of notifications or requests costs one more read, not one each, and
+// no answer is older than the last push.
+void MusigAccountController::readCoins() {
     if (m_polling) {
         m_poll_again = true;
         return;
     }
-    if (!m_account.has_value() || !m_account.value()->is_ok() || m_stopping ||
-        endpointsStopping() || accountDeletionPending()) {
+    if (m_stopping || endpointsStopping() || accountDeletionPending() ||
+        (m_account.has_value() && !m_account.value()->is_ok())) {
+        emit coinsReadRefused();
+        return;
+    }
+    // Handed to an endpoint change: onEndpointFinished() reads them.
+    if (!m_account.has_value()) {
         return;
     }
     m_polling = true;
+    m_pushing = std::exchange(m_push_wanted, false);
+    emit coinsReadStarted();
     startWorker(QThread::create([this, account = &*m_account.value()] {
         emit coinsPolled(account->spending_coins(), account->spendable_coins());
     }));
@@ -789,15 +795,23 @@ void MusigAccountController::pollCoins() {
 void MusigAccountController::onCoinsPolled(const SpendCoinsResult &coins,
                                            const CoinState &balance) {
     m_polling = false;
+    bool push = std::exchange(m_pushing, false);
+    if (m_stopping || accountDeletionPending()) {
+        emit coinsReadRefused();
+    } else if (m_account.has_value()) {
+        emit coinsRead(coins, balance);
+    }
     // Handed to an endpoint change: onEndpointFinished() reads them again.
     if (m_stopping || !m_account.has_value()) {
         return;
     }
-    emit updateCoins(coins);
-    emit updateBalance(balance);
-    emit savedPsbtsChanged();
+    if (push) {
+        emit updateCoins(coins);
+        emit updateBalance(balance);
+        emit savedPsbtsChanged();
+    }
     if (std::exchange(m_poll_again, false)) {
-        pollCoins();
+        readCoins();
     }
 }
 

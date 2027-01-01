@@ -7,6 +7,8 @@
 #include <QHash>
 #include <reckless.h>
 
+class AccountAddresses;
+class AccountCoins;
 class AccountLabels;
 class AccountPsbts;
 class AccountTransactions;
@@ -56,6 +58,8 @@ protected:
 
 private:
     MusigAccountController *m_controller = nullptr;
+    AccountCoins *m_coins = nullptr;
+    AccountAddresses *m_addresses = nullptr;
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
     AccountPsbts *m_psbts = nullptr;

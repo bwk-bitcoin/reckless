@@ -21,8 +21,12 @@ public:
     [[nodiscard]] virtual bool implemented() const = 0;
     virtual ReqId name() = 0;
     virtual ReqId info() = 0;
+    // The coins, their spend paths included, and the balance. Read off the GUI thread: a
+    // built-in account answers after the call, later while it syncs, or error() when it closes
+    // meanwhile.
     virtual ReqId coins() = 0;
     virtual ReqId balance() = 0;
+    // Answered after the call too. error() when the account hands out no such address.
     virtual ReqId newReceiveAddress() = 0;
     virtual ReqId newChangeAddress() = 0;
     // Every descriptor of the account, answered on descriptors(ReqId, QStringList): the one

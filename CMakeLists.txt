@@ -157,6 +157,10 @@ set(RECKLESS_APP_SOURCES
     src/modules/shared/SavedPsbtAccount.cpp
     src/modules/shared/SavedPsbts.h
     src/modules/shared/SavedPsbts.cpp
+    src/modules/shared/AccountAddresses.h
+    src/modules/shared/AccountAddresses.cpp
+    src/modules/shared/AccountCoins.h
+    src/modules/shared/AccountCoins.cpp
     src/modules/shared/AccountLabels.h
     src/modules/shared/AccountLabels.cpp
     src/modules/shared/AccountPsbts.h
