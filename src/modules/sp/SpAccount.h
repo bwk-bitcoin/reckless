@@ -10,6 +10,7 @@ class AccountAddresses;
 class AccountCoins;
 class AccountLabels;
 class AccountPsbts;
+class AccountSpends;
 class AccountTransactions;
 
 class SpAccount final : public IAccount {
@@ -37,6 +38,8 @@ public:
                           const backend::TransactionTemplate &transaction) override;
     void cancelRequest(ReqId req_id) override;
     ReqId raw(const QByteArray &request) override;
+    ReqId openSpend(const backend::TransactionTemplate &transaction) override;
+    ReqId openSpendPsbt(const QString &psbt_v2_hex) override;
 
 private slots:
     void onControllerCoinsUpdate(const SpendCoinsResult &coins);
@@ -56,5 +59,6 @@ private:
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
     AccountPsbts *m_psbts = nullptr;
+    AccountSpends *m_spends = nullptr;
     ReqId m_next_req_id = 0;
 };

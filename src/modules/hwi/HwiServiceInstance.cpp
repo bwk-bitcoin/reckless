@@ -47,6 +47,14 @@ public:
         Q_UNUSED(transaction);
         return 0;
     }
+    ReqId openSpend(const backend::TransactionTemplate &transaction) override {
+        Q_UNUSED(transaction);
+        return 0;
+    }
+    ReqId openSpendPsbt(const QString &psbt_v2_hex) override {
+        Q_UNUSED(psbt_v2_hex);
+        return 0;
+    }
     ReqId raw(const QByteArray &request) override {
         Q_UNUSED(request);
         return 0;

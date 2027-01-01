@@ -63,6 +63,10 @@ auto AccountLifecycle::accountDeletionPending() const -> bool {
     return m_deletion_pending;
 }
 
+auto AccountLifecycle::accountName() const -> QString {
+    return m_account_name;
+}
+
 auto AccountLifecycle::accountLoading() const -> bool {
     return m_account_loading;
 }

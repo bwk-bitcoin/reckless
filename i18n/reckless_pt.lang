@@ -1882,12 +1882,20 @@ send-no-account-loaded => "No account loaded." => "Nenhuma conta carregada."
 send-no-new-signature
 => "This PSBT brings no new signature."
 => "Esta PSBT não traz nenhuma assinatura nova.";;
+send-opened-by
+=> "Opened by the plugin %1. Check the payments before signing."
+=> "Aberto pelo plugin %1. Verifique os pagamentos antes de assinar.";;
 send-placeholder-address => "Address" => "Endereço"
 send-placeholder-amount => "0.002" => "0.002"
 send-placeholder-label => "Label" => "Rótulo"
 send-prepare-failed => "Prepare Failed" => "Falha na preparação"
 send-proceed-anyway => "Proceed anyway?" => "Prosseguir assim mesmo?"
 send-recipients => "Payments" => "Pagamentos"
+send-replace-confirm => "Replace" => "Substituir"
+send-replace-message
+=> "The plugin %1 opens another transaction. The payment you are entering would be lost."
+=> "O plugin %1 abre outra transação. O pagamento que está a introduzir seria perdido.";;
+send-replace-title => "Replace the payment?" => "Substituir o pagamento?"
 send-scan-address-hint
 => "Show the address QR code to the camera."
 => "Mostre o código QR do endereço à câmera.";;

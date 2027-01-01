@@ -602,7 +602,8 @@ The host hashes an external plugin's library before `PluginLibrary::load()`, so 
 update has a new hash. Built-in modules may use everything. An external plugin needs
 separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (`IAccount`,
 on every account), **Labels** (`IAccount::setLabel()`) and **PSBTs**
-(`IAccount::savedPsbts()`, `addPsbt()`, `updatePsbt()` and `setPsbtTemplate()`), which both
+(`IAccount::savedPsbts()`, `addPsbt()`, `updatePsbt()`, `setPsbtTemplate()`,
+`openSpendPsbt()` and the `spendSaved()` of `openSpend()`), which both
 need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The plugin names those it needs in
 `IPlugin::wantedAccess()`: the host asks the user for them in one prompt (Allow / Deny) when
 the plugin is enabled, before its modules start, and keeps the answer. A grant without an
@@ -905,6 +906,8 @@ public:
     // builds and saves a transaction, in place of the saved one of `txid` if any
     virtual ReqId setPsbtTemplate(const QString &txid, const backend::TransactionTemplate &) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;   // custom, on demand
+    virtual ReqId openSpend(const backend::TransactionTemplate &) = 0;  // to change and sign
+    virtual ReqId openSpendPsbt(const QString &psbt_v2_hex) = 0;        // to sign
 signals:
     void name(ReqId, QString);
     void info(ReqId, QMap<QString,QString>);
@@ -919,6 +922,8 @@ signals:
     void labelSaved(ReqId);
     void savedPsbts(ReqId, QList<plugin::SavedPsbt>);
     void psbtSaved(ReqId, QString txid);
+    void spendOpened(ReqId);
+    void spendSaved(ReqId, QString txid);
     void raw(ReqId, QByteArray response);
     void error(std::optional<ReqId>, QString message);
 };
@@ -2179,6 +2184,33 @@ finalized, broadcast or deleted, whether by the user or by a plugin, to the plug
 the PSBTs grant. It carries no PSBT: `savedPsbts()` tells what it is now, or that it is gone.
 When `setPsbtTemplate()` changes a transaction, both its former txid and its new one are
 told.
+
+### Opening the spend panel
+
+Both bring the account's tab and its Send panel forward, which names the plugin. Only an open
+account has an `IAccount`, and its panel takes one request at a time.
+
+- `openSpend(transaction)` fills the panel with a template the user can change, sign and send:
+  nothing is saved or signed by the call, so the Accounts grant is enough. What the template
+  leaves out is left to the user or to the account: no `inputs` has the coins picked, neither
+  `fee` nor `feeRate` takes the user's own fee, an empty address or amount is entered by them.
+  `spendOpened` tells it is shown, then `spendSaved` the txid once the user starts to sign,
+  with the PSBTs grant only. The request ends there, and `psbtChanged` tells the rest.
+- `openSpendPsbt(psbt)` saves a PSBT as `addPsbt()` does, then opens it at the signing step.
+  The signatures it holds are kept, so its payments cannot be changed. `spendOpened` and
+  `spendSaved` come together.
+
+`error` answers while the account is signing another transaction, or when an input is not an
+unspent coin of the account. The PSBT of `openSpendPsbt()` is saved even then. When the user
+is entering a payment, they are asked before it is replaced. `cancelled` answers when they
+refuse, or when the panel starts over before the transaction is saved.
+
+To have a transaction signed by several accounts:
+
+1. call `openSpend()` on the first one, the coins of the others in `externalInputs`;
+2. once `psbtChanged` tells its signatures are in, read the PSBT with `savedPsbts()` and hand it
+   to `openSpendPsbt()` of the next account;
+3. hand what the last one saved to `updatePsbt()` of the first, or broadcast it from the last.
 
 ### Signing and contribution stages
 

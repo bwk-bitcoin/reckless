@@ -5,10 +5,10 @@
 #include "interfaces/backend/types.h"
 #include "interfaces/host.h"
 #include "theme/Palette.h"
+#include <QMap>
 #include <Qontrol>
 #include <cstdint>
 #include <optional>
-#include <qhash.h>
 #include <qscrollarea.h>
 
 namespace catalog {
@@ -54,6 +54,7 @@ class ValidatedInput;
 
 namespace catalog {
 class Card;
+class Notice;
 class TxFlowCard;
 } // namespace catalog
 
@@ -78,6 +79,8 @@ public:
     void setDeletable(bool deletable);
     void enableMax(bool max);
     auto isMax() -> bool;
+    // The user, or a plugin, gave any part of it.
+    [[nodiscard]] auto isEntered() const -> bool;
     auto address() -> QString;
     void setAddress(const QString &address);
     auto amount() -> std::optional<uint64_t>;
@@ -91,7 +94,8 @@ public:
     [[nodiscard]] auto addressRefused() const -> bool;
     void updateAmountValidation();
     void setMaxMode(bool max);
-    void setMaxAmount(uint64_t sats);
+    void setMax();
+    void setAmount(uint64_t sats);
     void setLabel(const QString &label);
     void setFrozenAmount(std::optional<uint64_t> amount);
 
@@ -129,6 +133,23 @@ public:
     // lets go of it, its coins of other accounts can be changed as when they were picked.
     void restoreTransaction(const backend::TransactionTemplate &transaction,
                             const QList<backend::Coin> &inputs, const QString &warning);
+    // The signing step holds a transaction.
+    [[nodiscard]] auto isLocked() const -> bool;
+    // A payment is being entered, or coins picked for it.
+    [[nodiscard]] auto hasDraft() const -> bool;
+    // Why `transaction` cannot be shown to be changed, empty when it can.
+    [[nodiscard]] auto refusal(const backend::TransactionTemplate &transaction) const -> QString;
+    // Shows `transaction`, which refusal() accepts, for the user to change, in place of what is
+    // entered. What it leaves out is left to them, or to the defaults. Not while locked.
+    void fill(const backend::TransactionTemplate &transaction);
+    // Tells that the plugin named `origin` opened the transaction shown.
+    void setOrigin(const QString &origin);
+
+signals:
+    // SendSigning::saved().
+    void saved(QString txid);
+    // The transaction shown is dropped for another or for an empty one.
+    void startedOver();
 
 public slots:
     void onOutputSetMax(int id);
@@ -195,6 +216,8 @@ protected:
     void applyInputsMode();
     void updateInputsTitle();
     void initializeFees();
+    void removeOutputs();
+    void startOver();
 
 private:
     // A complete crafted transaction and what it spends.
@@ -213,7 +236,8 @@ private:
     bool m_restored = false;
     bool m_stacked = true;
     int m_output_id = 0;
-    QHash<int, OutputW *> m_outputs;
+    // In the order of the transaction's outputs.
+    QMap<int, OutputW *> m_outputs;
     qontrol::Column *m_outputs_column = nullptr;
     qontrol::Column *m_inputs_column = nullptr;
 
@@ -248,6 +272,8 @@ private:
     QWidget *m_fee_rate_group = nullptr;
 
     catalog::Label *m_warning_label = nullptr;
+    // Which plugin opened the transaction, hidden for none.
+    catalog::Notice *m_origin_notice = nullptr;
     catalog::Label *m_inputs_title_label = nullptr;
 
     catalog::Button *m_add_output_btn = nullptr;

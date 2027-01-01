@@ -38,6 +38,9 @@ public:
     // The module the account belongs to: the caller its panels name to the host.
     virtual auto module() -> IModule * = 0;
 
+    // The name it was opened by, its instance's id.
+    [[nodiscard]] auto accountName() const -> QString;
+
     // The servers the account syncs from, in the order Settings lists them.
     virtual auto endpoints() -> QList<Endpoint> = 0;
     // The url saved for `endpoint`, empty when none is.

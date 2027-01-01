@@ -214,6 +214,8 @@ public:
     ReqId setPsbtTemplate(const QString &txid,
                           const backend::TransactionTemplate &transaction) override;
     ReqId raw(const QByteArray &request) override;
+    ReqId openSpend(const backend::TransactionTemplate &transaction) override;
+    ReqId openSpendPsbt(const QString &psbt_v2_hex) override;
 
 private slots:
     void onName(ReqId req_id, const QString &name);
@@ -234,6 +236,8 @@ private slots:
     void onPsbtSaved(ReqId req_id, const QString &txid);
     void onPsbtChanged(const QString &txid);
     void onRaw(ReqId req_id, const QByteArray &response);
+    void onSpendOpened(ReqId req_id);
+    void onSpendSaved(ReqId req_id, const QString &txid);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
 protected:
@@ -243,11 +247,18 @@ protected:
     auto forward(const std::function<ReqId(IAccount *)> &request, Grant grant = Grant::Account)
         -> ReqId;
     // Passes an answer on now, or once the call underway has returned its id. An update the
-    // account pushes, with no request, goes to a caller holding `pushed`.
+    // account pushes, with no request, goes to a caller holding `pushed`. The request waits
+    // for another answer unless this is the `last` one.
     void relay(std::optional<ReqId> req_id, std::function<void()> emit_answer,
-               Grant pushed = Grant::Account);
+               Grant pushed = Grant::Account, bool last = true);
 
 private:
+    struct Held {
+        std::optional<ReqId> reqId;
+        std::function<void()> emitAnswer;
+        bool last = true;
+    };
+
     HostImpl *m_host = nullptr;
     IModule *m_module = nullptr;
     IModule *m_owner = nullptr;
@@ -255,7 +266,7 @@ private:
     // Each with the grant its answer needs.
     QHash<ReqId, Grant> m_requests;
     int m_in_call = 0;
-    QList<std::pair<std::optional<ReqId>, std::function<void()>>> m_held;
+    QList<Held> m_held;
 };
 
 // One live instance as a module sees it through Host::instances(): its account() is

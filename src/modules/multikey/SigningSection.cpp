@@ -698,14 +698,16 @@ void SigningSection::onTransactionReady() {
     updateSignState();
 }
 
-void SigningSection::onPrepared([[maybe_unused]] const QString &psbt_v2_hex,
-                                [[maybe_unused]] const QString &txid) {
+void SigningSection::onPrepared([[maybe_unused]] const QString &psbt_v2_hex, const QString &txid) {
     m_loading = false;
     m_session = true;
     m_leaf_combo->setEnabled(false);
     m_coin_column->setEnabled(false);
     updateSignState();
     emit lockedChanged(true);
+    if (m_controller->saveWarning().isEmpty()) {
+        emit saved(txid);
+    }
     openSignModal();
 }
 

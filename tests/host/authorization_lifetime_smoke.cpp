@@ -132,6 +132,16 @@ public:
         return PSBT_REQUEST;
     }
 
+    auto openSpend([[maybe_unused]] const backend::TransactionTemplate &transaction)
+        -> ReqId override {
+        return SPEND_REQUEST;
+    }
+
+    auto openSpendPsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
     auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
         return 0;
     }
@@ -139,6 +149,7 @@ public:
     static constexpr ReqId TRANSACTION_REQUEST = 7;
     static constexpr ReqId LABEL_REQUEST = 8;
     static constexpr ReqId PSBT_REQUEST = 9;
+    static constexpr ReqId SPEND_REQUEST = 10;
     int transactions = 0;
     int labels = 0;
     int psbts = 0;
@@ -283,6 +294,31 @@ void setExtraGrants(IModule *module, PluginGrant labels, PluginGrant psbts) {
             "the external fixture's Labels and PSBTs grants are persisted");
 }
 
+// openSpend() is answered twice, the transaction saved only told with the PSBTs grant.
+void openedSpendIsAnsweredTwice(HostImpl *host, IModule *module) {
+    const auto request = ClosingAccount::SPEND_REQUEST;
+    const auto txid = QStringLiteral("ab");
+    for (bool allowed : {true, false}) {
+        ClosingAccount target;
+        host::AccountHandle handle(host, module, module, &target);
+        TransactionSpy spy;
+        QObject::connect(&handle, &IAccount::spendOpened, &spy, &TransactionSpy::onAnswered,
+                         qontrol::UNIQUE);
+        QObject::connect(&handle, &IAccount::spendSaved, &spy, &TransactionSpy::onSpendSaved,
+                         qontrol::UNIQUE);
+        setExtraGrants(module, PluginGrant::Denied,
+                       allowed ? PluginGrant::Allowed : PluginGrant::Denied);
+        require(handle.openSpend({}) == request, "the Accounts grant alone opens a spend");
+        emit target.spendSaved(request + 1, txid);
+        emit target.spendOpened(request);
+        require(spy.answers() == 1 && spy.txids().isEmpty(), "the spend is told open");
+        emit target.spendSaved(request, txid);
+        emit target.spendSaved(request, txid);
+        require(spy.txids() == (allowed ? QStringList{txid} : QStringList{}),
+                "its transaction is told saved once, with the PSBTs grant only");
+    }
+}
+
 // Accounts allowed, the labels and the PSBTs each still take their own grant.
 void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
     ClosingAccount target;
@@ -301,9 +337,10 @@ void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
     require(handle.setLabel(kind, QStringLiteral("ab"), QStringLiteral("rent")) == 0 &&
                 handle.savedPsbts() == 0 && handle.updatePsbt(QStringLiteral("00")) == 0 &&
                 handle.addPsbt(QStringLiteral("00")) == 0 &&
-                handle.setPsbtTemplate(QString(), {}) == 0,
+                handle.setPsbtTemplate(QString(), {}) == 0 &&
+                handle.openSpendPsbt(QStringLiteral("00")) == 0,
             "the Accounts grant alone gives neither the labels nor the PSBTs");
-    require(target.labels == 0 && target.psbts == 0 && spy.refusals() == 5,
+    require(target.labels == 0 && target.psbts == 0 && spy.refusals() == 6,
             "the account is not asked, each refusal is told");
 
     setExtraGrants(module, PluginGrant::Allowed, PluginGrant::Denied);
@@ -473,6 +510,10 @@ void TransactionSpy::onAnswered([[maybe_unused]] ReqId request) {
     ++m_answers;
 }
 
+void TransactionSpy::onSpendSaved([[maybe_unused]] ReqId request, const QString &txid) {
+    m_txids.append(txid);
+}
+
 void TransactionSpy::onPsbtChanged(const QString &txid) {
     m_txids.append(txid);
 }
@@ -517,6 +558,7 @@ void authorizationLifetimeSmoke(HostImpl *host, IModule *module) {
     forwardTransactions(host, module);
     std::fprintf(stdout, "Forwarded transactions through the caller handle: OK\n");
     labelsAndPsbtsTakeTheirGrant(host, module);
+    openedSpendIsAnsweredTwice(host, module);
     std::fprintf(stdout, "Labels and PSBTs behind their own grants: OK\n");
 }
 } // namespace smoke

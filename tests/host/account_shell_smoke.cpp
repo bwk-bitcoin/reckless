@@ -1126,6 +1126,15 @@ public:
         return ++m_next;
     }
 
+    auto openSpend([[maybe_unused]] const backend::TransactionTemplate &transaction)
+        -> ReqId override {
+        return ++m_next;
+    }
+
+    auto openSpendPsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+        return ++m_next;
+    }
+
     auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
         return ++m_next;
     }

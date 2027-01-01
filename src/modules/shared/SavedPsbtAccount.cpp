@@ -240,18 +240,22 @@ void SavedPsbtAccount::readPsbts(ReqId req_id) {
 
 void SavedPsbtAccount::savePsbt(ReqId req_id, std::function<SavedPsbtImport()> save) {
     auto result = std::make_shared<SavedPsbtImport>();
-    enqueueStorage([result, save = std::move(save)] { *result = save(); },
-                   [this, req_id, result] {
-                       if (result->is_ok) {
-                           takeImport(*result);
-                       }
-                       emit psbtSaved(req_id, *result);
-                   });
+    if (!enqueueStorage([result, save = std::move(save)] { *result = save(); },
+                        [this, req_id, result] {
+                            if (result->is_ok) {
+                                takeImport(*result);
+                            }
+                            emit psbtSaved(req_id, *result);
+                        })) {
+        emit psbtSaved(req_id, failedImport(TR("account-not-initialized")));
+    }
 }
 
 void SavedPsbtAccount::addPsbt(ReqId req_id, const QByteArray &psbt) {
     if (auto wallet = psbtWallet(); wallet.has_value()) {
         savePsbt(req_id, [import = std::move(wallet->import), psbt] { return import(psbt); });
+    } else {
+        emit psbtSaved(req_id, failedImport(TR("account-not-initialized")));
     }
 }
 

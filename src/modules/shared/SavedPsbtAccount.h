@@ -15,6 +15,10 @@
 #include <reckless.h>
 #include <string>
 
+namespace qontrol {
+class Screen;
+} // namespace qontrol
+
 // The part of an account's controller that keeps its PSBTs, for both kinds of account: each
 // request runs on a worker, one after the other, and is answered by a signal. A stop or an
 // endpoint change waits for those asked before it.
@@ -26,6 +30,9 @@ public:
 
     // Why the last progress is not on disk, empty when it is.
     [[nodiscard]] auto saveWarning() const -> QString;
+    // The panel `name` of the account, nullopt while it is not built.
+    [[nodiscard]] virtual auto screen(const QString &name) const
+        -> std::optional<qontrol::Screen *> = 0;
     // The id of the saved PSBT open in Send, empty for none.
     [[nodiscard]] virtual auto activeRecordId() const -> QString = 0;
     void listSavedPsbts(bool include_confirmed);
@@ -62,6 +69,8 @@ signals:
     void psbtChanged(QString txid);
 
 public slots:
+    // Shows the panel `name`.
+    virtual void loadPanel(const QString &name) = 0;
     void onStorageFinished();
     void onSavedPsbtDeleteConfirmed(const QString &id);
     void onSavedPsbtDeleteCancelled(const QString &id);

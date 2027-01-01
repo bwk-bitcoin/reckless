@@ -2224,3 +2224,12 @@ recreate-labels-lost
 
 recreate-psbts-lost
 => "Some saved PSBTs could not be read and are left out.";;
+
+send-opened-by => "Opened by the plugin %1. Check the payments before signing."
+
+send-replace-title => "Replace the payment?"
+
+send-replace-message
+=> "The plugin %1 opens another transaction. The payment you are entering would be lost.";;
+
+send-replace-confirm => "Replace"

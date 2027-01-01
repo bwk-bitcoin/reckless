@@ -11,6 +11,7 @@ class AccountAddresses;
 class AccountCoins;
 class AccountLabels;
 class AccountPsbts;
+class AccountSpends;
 class AccountTransactions;
 class MusigAccountController;
 
@@ -40,6 +41,8 @@ public:
         -> ReqId override;
     void cancelRequest(ReqId req_id) override;
     auto raw(const QByteArray &request) -> ReqId override;
+    auto openSpend(const backend::TransactionTemplate &transaction) -> ReqId override;
+    auto openSpendPsbt(const QString &psbt_v2_hex) -> ReqId override;
 
 public slots:
     void onControllerCoinsUpdate(const SpendCoinsResult &coins);
@@ -63,6 +66,7 @@ private:
     AccountTransactions *m_transactions = nullptr;
     AccountLabels *m_labels = nullptr;
     AccountPsbts *m_psbts = nullptr;
+    AccountSpends *m_spends = nullptr;
     // The transactions asked of the blockchain backend plugin, by its request id.
     QHash<backend::RequestId, ReqId> m_chain_requests;
     ReqId m_next_req_id = 0;

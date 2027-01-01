@@ -29,6 +29,7 @@ Notice::Notice(Tone tone, QWidget *parent) : QFrame(parent), m_tone(tone) {
     m_title->setWordWrap(true);
     m_title->setVisible(false);
     m_text = new Label(LabelRole::Body, this);
+    m_text->setTextFormat(Qt::PlainText);
     m_text->setWordWrap(true);
     m_text->setVisible(false);
 

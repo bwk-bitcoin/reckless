@@ -30,7 +30,8 @@ public:
     AccountController(const QString &account, AccountWidget *widget);
     ~AccountController() override;
     auto init(const QString &account) -> void;
-    [[nodiscard]] auto screen(const QString &screen) const -> std::optional<qontrol::Screen *>;
+    [[nodiscard]] auto screen(const QString &screen) const
+        -> std::optional<qontrol::Screen *> override;
     virtual auto loadPanels() -> void;
     // The page the account's panels show in, null for none: the panels are built in it.
     void setShell(account::AccountShell *shell);
@@ -109,7 +110,7 @@ signals:
     void notificationReceived(uint64_t generation, Notification notif);
 
 public slots:
-    auto loadPanel(const QString &name) -> void;
+    auto loadPanel(const QString &name) -> void override;
     auto insertPanel(qontrol::Panel *panel) -> void;
     // Reads the coins and the balance, pushed once read.
     auto pollCoins() -> void;

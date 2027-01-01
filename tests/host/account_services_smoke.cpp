@@ -24,6 +24,7 @@
 #include "catalog/form/EndpointRow.h"
 #include "catalog/form/LabelCell.h"
 #include "catalog/form/ValidatedInput.h"
+#include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/ComboBox.h"
 #include "catalog/inputs/Toggle.h"
 #include "host/Host.h"
@@ -74,6 +75,7 @@
 #define private public
 #define protected public
 #include "account/views/RestoreAccount.h"
+#include "account/views/Send.h"
 #include "catalog/StatusBarItem.h"
 #include "catalog/feedback/Notice.h"
 #include "modules/multikey/MusigAccountController.h"
@@ -1385,6 +1387,10 @@ public:
                 qontrol::UNIQUE);
         connect(account, &IAccount::psbtChanged, this, &PublicReplies::onPsbtChanged,
                 qontrol::UNIQUE);
+        connect(account, &IAccount::spendOpened, this, &PublicReplies::onSpendOpened,
+                qontrol::UNIQUE);
+        connect(account, &IAccount::spendSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
+        connect(account, &IAccount::cancelled, this, &PublicReplies::onCancelled, qontrol::UNIQUE);
     }
 
     QHash<ReqId, QStringList> txids;
@@ -1393,6 +1399,8 @@ public:
     // The txid each PSBT request answered.
     QHash<ReqId, QString> saved;
     QList<ReqId> labelled;
+    QList<ReqId> opened;
+    QList<ReqId> cancelled;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
     // The requests answered, in order.
@@ -1421,6 +1429,14 @@ public slots:
 
     void onLabelSaved(ReqId req_id) {
         labelled.append(req_id);
+    }
+
+    void onSpendOpened(ReqId req_id) {
+        opened.append(req_id);
+    }
+
+    void onCancelled(ReqId req_id) {
+        cancelled.append(req_id);
     }
 
     void onPsbtChanged(const QString &txid) {
@@ -1844,6 +1860,76 @@ void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
     chain->setProperty("revealed", QVariant());
 }
 
+// The question Reckless asks before a payment being entered is replaced.
+auto replaceQuestion() -> QDialog * {
+    for (auto *widget : QApplication::topLevelWidgets()) {
+        if (widget->isVisible() && widget->windowTitle() == TR("send-replace-title")) {
+            return qobject_cast<QDialog *>(widget);
+        }
+    }
+    return nullptr;
+}
+
+// Through the public account, a plugin opens a template to change, then a PSBT to sign.
+void openedSpends(MusigAccountWidget *widget) {
+    auto *account = publicAccount();
+    auto *controller = widget->controller();
+    controller->cancelSigning();
+    auto *send = qobject_cast<account::view::Send *>(
+        controller->screen(QStringLiteral("send")).value_or(nullptr));
+    require(send != nullptr && !send->isLocked(), "Send is free");
+    send->onClearOutputs();
+    send->onClearInputs();
+    PublicReplies replies(account);
+
+    auto first = account->openSpend(payment({CHAIN_COIN}));
+    require(replies.opened.isEmpty(), "nothing is answered during the call");
+    waitFor([&replies] { return !replies.opened.isEmpty(); }, "the template opens");
+    require(replies.opened == QList<ReqId>{first} && !send->isLocked() &&
+                send->m_outputs.size() == 1 && send->m_outputs.first()->address() == EXTERNAL &&
+                send->m_outputs.first()->amount() == 40000 && send->m_selected_coins.size() == 1 &&
+                replies.saved.isEmpty(),
+            "Send shows it, to change, and nothing is saved");
+
+    auto refused = account->openSpend(payment({QStringLiteral("%1:9").arg(CHAIN)}));
+    waitFor([&replies] { return !replies.errors.isEmpty(); }, "a coin not held is refused");
+    require(replies.errors == QList<ReqId>{refused} && replaceQuestion() == nullptr,
+            "before the user is asked anything");
+
+    auto kept = account->openSpend(payment({}));
+    waitFor([] { return replaceQuestion() != nullptr; }, "the user is asked first");
+    replaceQuestion()->reject();
+    require(replies.cancelled == QList<ReqId>{kept} && send->m_selected_coins.size() == 1,
+            "refused, what Send shows stays");
+    auto second = account->openSpend(payment({}));
+    waitFor([] { return replaceQuestion() != nullptr; }, "the user is asked again");
+    replaceQuestion()->accept();
+    require(replies.opened == QList<ReqId>({first, second}) &&
+                replies.cancelled == QList<ReqId>({kept, first}) &&
+                send->m_auto_coin_selection->isChecked(),
+            "accepted, the second template takes the place of the first");
+    send->onClearOutputs();
+    require(replies.cancelled == QList<ReqId>({kept, first, second}),
+            "a transaction cleared before it is saved is told dropped");
+
+    plugin::SavedPsbt draft;
+    for (const auto &psbt : publicPsbts(account, replies)) {
+        if (!psbt.finalized) {
+            draft = psbt;
+        }
+    }
+    auto opened = account->openSpendPsbt(draft.psbtV2Hex);
+    waitFor([&replies, opened] { return replies.saved.contains(opened); }, "the PSBT opens");
+    require(replies.opened.last() == opened && replies.saved.value(opened) == draft.txid &&
+                send->isLocked(),
+            "Send holds it, to sign and not to change");
+    replies.errors.clear();
+    auto busy = account->openSpend(payment({}));
+    waitFor([&replies] { return !replies.errors.isEmpty(); }, "a template is refused meanwhile");
+    require(replies.errors == QList<ReqId>{busy} && send->isLocked(), "the PSBT stays open");
+    controller->cancelSigning();
+}
+
 class LeavesReply final : public QObject {
     Q_OBJECT
 
@@ -2029,6 +2115,7 @@ void chainSpendSmoke() {
     spendThroughHotLeaf(account, services.blockchain, key, crafted.transaction, *outside,
                         CHAIN_USED_CHANGE + backend::AccountWatch{}.gapLimit + 1);
     labelsAndPsbtsOverChain(services.blockchain);
+    openedSpends(widget);
 
     QObject::connect(services.account, &backend::IAccountBackend::addressCreated, &replies,
                      &ChainReplies::onAddressCreated, qontrol::UNIQUE);

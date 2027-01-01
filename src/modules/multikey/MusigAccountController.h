@@ -55,7 +55,8 @@ public:
     // The page the account's panels show in, null for none: the panels are built in it.
     void setShell(account::AccountShell *shell);
     [[nodiscard]] auto shell() const -> account::AccountShell *;
-    [[nodiscard]] auto screen(const QString &screen) const -> std::optional<qontrol::Screen *>;
+    [[nodiscard]] auto screen(const QString &screen) const
+        -> std::optional<qontrol::Screen *> override;
     auto getAccount() -> std::optional<rust::Box<MusigAccount>> &;
     auto network() -> Network override;
     auto getDescriptor() -> rust::String;
@@ -213,7 +214,7 @@ signals:
     void blockchainBackendChanged();
 
 public slots:
-    void loadPanel(const QString &name);
+    void loadPanel(const QString &name) override;
     // Reads the coins and the balance, pushed once read.
     void pollCoins();
     // Reads them for a request alone: coinsRead() answers, or coinsReadRefused().

@@ -165,6 +165,8 @@ set(RECKLESS_APP_SOURCES
     src/modules/shared/AccountLabels.cpp
     src/modules/shared/AccountPsbts.h
     src/modules/shared/AccountPsbts.cpp
+    src/modules/shared/AccountSpends.h
+    src/modules/shared/AccountSpends.cpp
     src/modules/shared/AccountTransactions.h
     src/modules/shared/AccountTransactions.cpp
     src/modules/sp/AccountController.h

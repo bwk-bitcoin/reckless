@@ -13,6 +13,7 @@
 #include "catalog/containers/Separator.h"
 #include "catalog/display/Display.h"
 #include "catalog/display/Label.h"
+#include "catalog/feedback/Notice.h"
 #include "catalog/form/FieldGroup.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/form/ValidationMark.h"
@@ -35,9 +36,11 @@
 #include <QDebug>
 #include <QDoubleValidator>
 #include <QEvent>
+#include <QHash>
 #include <QIntValidator>
 #include <QLocale>
 #include <QResizeEvent>
+#include <QSet>
 #include <QSignalBlocker>
 #include <Qontrol>
 #include <QtGlobal>
@@ -294,8 +297,8 @@ void OutputW::setMaxMode(bool max) {
     }
 }
 
-void OutputW::setMaxAmount(uint64_t sats) {
-    // Resolved MAX text is presentation, not another payment edit.
+void OutputW::setAmount(uint64_t sats) {
+    // Presentation, a resolved MAX or a filled payment, not an edit by the user.
     QSignalBlocker blocker(m_amount_input);
     m_amount_input->setText(localizedMoneyText(*m_amount_input, toBitcoin(sats, false)));
     updateAmountValidation();
@@ -309,7 +312,7 @@ void OutputW::setLabel(const QString &label) {
 void OutputW::setFrozenAmount(std::optional<uint64_t> amount) {
     m_frozen_amount = amount;
     if (amount.has_value()) {
-        setMaxAmount(amount.value());
+        setAmount(amount.value());
     }
 }
 
@@ -322,11 +325,8 @@ void Send::restoreTransaction(const backend::TransactionTemplate &transaction,
     m_selection_request = 0;
     m_fee_mode = FeeMode::Manual;
     m_fee_mode_picker->setCurrentIndex(static_cast<int>(m_fee_mode));
-    for (auto *output : m_outputs) {
-        delete output->widget();
-        delete output;
-    }
-    m_outputs.clear();
+    startOver();
+    removeOutputs();
     for (const auto &payment : transaction.outputs) {
         auto *output = new OutputW(this, m_output_id++);
         output->setAddress(payment.address);
@@ -354,6 +354,122 @@ void Send::restoreTransaction(const backend::TransactionTemplate &transaction,
     m_warning_label->setText(warning);
     m_warning_label->setVisible(!warning.isEmpty());
     view();
+}
+
+auto Send::isLocked() const -> bool {
+    return m_locked;
+}
+
+auto Send::hasDraft() const -> bool {
+    return !m_external->inputs().isEmpty() ||
+           (!m_auto_coin_selection->isChecked() && !m_selected_coins.isEmpty()) ||
+           std::ranges::any_of(m_outputs, &OutputW::isEntered);
+}
+
+auto Send::refusal(const backend::TransactionTemplate &transaction) const -> QString {
+    QSet<QString> unspent;
+    for (const auto &coin : availableCoins()) {
+        unspent.insert(coin.outpoint);
+    }
+    // Taken out once found: a second time it is not there.
+    for (const auto &input : transaction.inputs) {
+        if (!unspent.remove(input)) {
+            return QStringLiteral("%1 is not an unspent coin of the account, or is given twice")
+                .arg(input);
+        }
+    }
+    if (std::ranges::count_if(transaction.outputs, &backend::Output::maximum) > 1) {
+        return QStringLiteral("Only one output can take the maximum");
+    }
+    if (transaction.fee == 0 && transaction.feeRate != 0 &&
+        !money::normalizeFeeRate(transaction.feeRate).has_value()) {
+        return QStringLiteral("The fee rate is not valid");
+    }
+    return {};
+}
+
+void Send::fill(const backend::TransactionTemplate &transaction) {
+    startOver();
+    // Nothing is crafted until every field is set.
+    m_locked = true;
+    m_external->setLocked(true);
+    m_preview.reset();
+    m_selection_request = 0;
+    m_estimated_fee = 0;
+    removeOutputs();
+    auto payments = transaction.outputs;
+    if (payments.isEmpty()) {
+        payments.append(backend::Output{});
+    }
+    OutputW *maximum = nullptr;
+    for (const auto &payment : payments) {
+        auto *output = new OutputW(this, m_output_id);
+        output->setAddress(payment.address);
+        output->setLabel(payment.label);
+        output->setDeletable(payments.size() > 1);
+        if (payment.maximum) {
+            maximum = output;
+        } else if (payment.amount > 0) {
+            output->setAmount(payment.amount);
+        }
+        m_outputs.insert(m_output_id++, output);
+    }
+    if (maximum != nullptr) {
+        maximum->setMax();
+    }
+    m_auto_selected_outpoints.clear();
+    m_auto_coin_selection->setChecked(transaction.inputs.isEmpty());
+    m_selected_coins = availableCoins();
+    m_selected_coins.removeIf([&transaction](const backend::Coin &coin) {
+        return !transaction.inputs.contains(coin.outpoint);
+    });
+    m_external->restore(transaction.externalInputs);
+    bool byRate = transaction.fee == 0;
+    bool feeGiven = !byRate || transaction.feeRate != 0;
+    if (feeGiven) {
+        m_fee_mode = FeeMode::Manual;
+        m_fee_mode_picker->setCurrentIndex(static_cast<int>(m_fee_mode));
+        m_fee_toggle->setChecked(byRate);
+        onFeeToggled();
+        auto rate = money::normalizeFeeRate(transaction.feeRate).value_or(1.0);
+        m_fee_value_input->setText(
+            byRate ? localizedMoneyText(*m_fee_value_input, QString::number(rate, 'f', 3))
+                   : QString::number(transaction.fee));
+    }
+    m_locked = false;
+    if (!feeGiven) {
+        initializeFees();
+    }
+    // Unlocks the coins of other accounts: they are read again from their accounts.
+    view();
+    onProcess();
+}
+
+void Send::setOrigin(const QString &origin) {
+    m_origin_notice->setText(TR("send-opened-by").arg(origin));
+    m_origin_notice->setVisible(!origin.isEmpty());
+}
+
+void Send::removeOutputs() {
+    for (auto *output : m_outputs) {
+        delete output->widget();
+        delete output;
+    }
+    m_outputs.clear();
+}
+
+void Send::startOver() {
+    setOrigin(QString());
+    emit startedOver();
+}
+
+auto OutputW::isEntered() const -> bool {
+    return m_max->isChecked() || !m_address_input->text().isEmpty() ||
+           !m_amount_input->text().isEmpty() || !m_label_input->text().isEmpty();
+}
+
+void OutputW::setMax() {
+    m_max->setChecked(true);
 }
 
 auto OutputW::isMax() -> bool {
@@ -438,6 +554,8 @@ void Send::init() {
 
     m_warning_label = new Label();
     m_warning_label->setVisible(false);
+    m_origin_notice = new catalog::Notice(catalog::Notice::Tone::Warning, this);
+    m_origin_notice->setVisible(false);
 
     // Calculate label width to align with coin value column
     // checkbox + spacer + type + spacer + outpoint + spacer + label = total label width
@@ -533,6 +651,7 @@ void Send::doConnect() {
     connect(m_signing, &SendSigning::lockedChanged, this, &Send::onSigningLocked, qontrol::UNIQUE);
     connect(m_signing, &SendSigning::estimateChanged, this, &Send::onProcess, qontrol::UNIQUE);
     connect(m_signing, &SendSigning::sent, this, &Send::onSigningSent, qontrol::UNIQUE);
+    connect(m_signing, &SendSigning::saved, this, &Send::saved, qontrol::UNIQUE);
     connect(m_fee_toggle, &QCheckBox::clicked, this, &Send::onFeeOverrideToggled, qontrol::UNIQUE);
     connect(m_fee_value_input, &QLineEdit::textChanged, this, &Send::onProcess, qontrol::UNIQUE);
 }
@@ -560,6 +679,7 @@ void Send::view() {
     // One trailing stretch top-packs the whole column; otherwise the extra height
     // in two-column mode is spread between items, padding the coin table.
     auto *primary = (new qontrol::Column)
+                        ->push(m_origin_notice)
                         ->push(m_inputs_frame)
                         ->pushSpacer(resolve(Spacing::M))
                         ->push(new catalog::Separator)
@@ -1044,6 +1164,7 @@ void Send::onOutputSetMax(int id) {
 
 void Send::onClearOutputs() {
     qDebug() << "Send::onClearOutputs()";
+    startOver();
     for (auto *outp : m_outputs) {
         delete outp;
     }
@@ -1493,7 +1614,7 @@ void Send::applyCraft(const backend::CraftResult &result) {
     qsizetype recipientIndex = 0;
     for (auto *out : m_outputs) {
         if (out->isMax()) {
-            out->setMaxAmount(crafted.outputs.at(recipientIndex).amount);
+            out->setAmount(crafted.outputs.at(recipientIndex).amount);
         }
         ++recipientIndex;
     }

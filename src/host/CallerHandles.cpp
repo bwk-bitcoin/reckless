@@ -729,6 +729,8 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
     connect(target, qOverload<ReqId, QByteArray>(&IAccount::raw), this, &AccountHandle::onRaw,
             qontrol::UNIQUE);
     connect(target, &IAccount::error, this, &AccountHandle::onError, qontrol::UNIQUE);
+    connect(target, &IAccount::spendOpened, this, &AccountHandle::onSpendOpened, qontrol::UNIQUE);
+    connect(target, &IAccount::spendSaved, this, &AccountHandle::onSpendSaved, qontrol::UNIQUE);
 }
 
 bool AccountHandle::implemented() const {
@@ -802,8 +804,8 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request, Gra
     }
     if (m_in_call == 0) {
         auto held = std::exchange(m_held, {});
-        for (const auto &[held_id, emit_answer] : held) {
-            relay(held_id, emit_answer);
+        for (const auto &[held_id, emit_answer, last] : held) {
+            relay(held_id, emit_answer, Grant::Account, last);
             if (guard == nullptr || m_target == nullptr) {
                 return 0;
             }
@@ -813,7 +815,7 @@ auto AccountHandle::forward(const std::function<ReqId(IAccount *)> &request, Gra
 }
 
 void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emit_answer,
-                          Grant pushed) {
+                          Grant pushed, bool last) {
     // Authorization runs an event loop: the account's emitting native stack stays mapped.
     m_host->enterFrame(m_owner);
     m_host->enterFrame(m_module);
@@ -833,14 +835,17 @@ void AccountHandle::relay(std::optional<ReqId> req_id, std::function<void()> emi
         return;
     }
     if (m_in_call > 0) {
-        m_held.append({req_id, std::move(emit_answer)});
+        m_held.append({req_id, std::move(emit_answer), last});
         return;
     }
     if (m_requests.contains(*req_id)) {
         auto grant = m_requests.value(*req_id);
         auto allowed = m_host->allowed(m_module, grant, false);
-        if (guard == nullptr || m_target == nullptr || !m_requests.remove(*req_id)) {
+        if (guard == nullptr || m_target == nullptr || !m_requests.contains(*req_id)) {
             return;
+        }
+        if (last || !allowed) {
+            m_requests.remove(*req_id);
         }
         if (allowed) {
             emit_answer();
@@ -921,6 +926,16 @@ ReqId AccountHandle::raw(const QByteArray &request) {
     return forward([&request](IAccount *account) { return account->raw(request); });
 }
 
+ReqId AccountHandle::openSpend(const backend::TransactionTemplate &transaction) {
+    return forward([&transaction](IAccount *account) { return account->openSpend(transaction); });
+}
+
+ReqId AccountHandle::openSpendPsbt(const QString &psbt_v2_hex) {
+    return forward(
+        [&psbt_v2_hex](IAccount *account) { return account->openSpendPsbt(psbt_v2_hex); },
+        Grant::Psbts);
+}
+
 void AccountHandle::onName(ReqId req_id, const QString &name) {
     relay(req_id, [this, req_id, name]() { emit IAccount::name(req_id, name); });
 }
@@ -988,6 +1003,21 @@ void AccountHandle::onRaw(ReqId req_id, const QByteArray &response) {
 
 void AccountHandle::onError(std::optional<ReqId> req_id, const QString &message) {
     relay(req_id, [this, req_id, message]() { emit error(req_id, message); });
+}
+
+void AccountHandle::onSpendOpened(ReqId req_id) {
+    relay(req_id, [this, req_id]() { emit spendOpened(req_id); }, Grant::Account, false);
+}
+
+void AccountHandle::onSpendSaved(ReqId req_id, const QString &txid) {
+    relay(req_id, [this, req_id, txid]() {
+        QPointer<AccountHandle> guard(this);
+        // openSpend() takes the Accounts grant alone.
+        auto allowed = m_host->allowed(m_module, Grant::Psbts, false);
+        if (guard != nullptr && allowed) {
+            emit spendSaved(req_id, txid);
+        }
+    });
 }
 
 InstanceHandle::InstanceHandle(HostImpl *host, IModule *module, IInstance *target)

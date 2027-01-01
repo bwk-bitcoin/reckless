@@ -13,6 +13,7 @@
 #include "modules/shared/AccountCoins.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountPsbts.h"
+#include "modules/shared/AccountSpends.h"
 #include "modules/shared/AccountTransactions.h"
 
 #include <QHash>
@@ -40,6 +41,7 @@ SpAccount::SpAccount(AccountController *controller) : m_controller(controller) {
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
         m_psbts = new AccountPsbts(m_controller, this);
+        m_spends = new AccountSpends(m_controller, this);
         // The coins carry their labels.
         connect(m_controller->services(), &account::ServiceContext::labelsChanged, m_controller,
                 &AccountController::pollCoins, qontrol::UNIQUE);
@@ -193,6 +195,7 @@ void SpAccount::cancelRequest(ReqId req_id) {
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
         m_psbts->cancel(req_id);
+        m_spends->cancel(req_id);
     }
     IAccount::cancelRequest(req_id);
 }
@@ -202,6 +205,22 @@ ReqId SpAccount::raw(const QByteArray &request) {
     ReqId reqId = nextReqId();
     emit error(reqId, QStringLiteral("SP account raw() not implemented"));
     emit IAccount::raw(reqId, QByteArray());
+    return reqId;
+}
+
+ReqId SpAccount::openSpend(const backend::TransactionTemplate &transaction) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_spends->open(reqId, transaction);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::openSpendPsbt(const QString &psbt_v2_hex) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_spends->openPsbt(reqId, psbt_v2_hex);
+    }
     return reqId;
 }
 

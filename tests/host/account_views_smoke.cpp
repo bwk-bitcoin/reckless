@@ -604,6 +604,55 @@ void sendSelection() {
             "coins picked by hand are crafted at once, with no selection");
 }
 
+// A template is shown in the order of its payments, with its coins and fee, and stays the
+// user's to change.
+void sendFilled() {
+    ViewContext context;
+    ViewServices view(&context);
+    context.onFundsChanged();
+    auto *signing = new RecordingSigning;
+    account::view::Send send(view.services, signing);
+    require(!send.hasDraft(), "a new Send holds nothing");
+
+    backend::TransactionTemplate transaction{
+        .outputs = {{.address = RECIPIENT, .amount = 10000, .label = QStringLiteral("one")},
+                    {.address = RECIPIENT, .amount = 20000, .label = QStringLiteral("two")},
+                    {.address = RECIPIENT, .label = QStringLiteral("rest"), .maximum = true}},
+        .inputs = {OUTPOINT_A},
+        .feeRate = 2.5};
+    require(send.refusal(transaction).isEmpty(), "the template can be shown");
+    send.fill(transaction);
+    require(send.hasDraft() && !send.isLocked(), "it can be changed");
+    auto shown = send.txTemplate();
+    require(shown.has_value() && shown->outputs.size() == 3 &&
+                shown->outputs.at(0).label == QStringLiteral("one") &&
+                shown->outputs.at(0).amount == 10000 &&
+                shown->outputs.at(1).label == QStringLiteral("two") &&
+                shown->outputs.at(1).amount == 20000 && shown->outputs.at(2).maximum,
+            "the payments keep their order, label and amount");
+    require(shown->inputs == QStringList{OUTPOINT_A} && shown->feeRate == 2.5 && shown->fee == 0,
+            "with the coins picked and the fee rate");
+
+    send.fill({.outputs = {{.address = RECIPIENT}}, .fee = 1234});
+    require(send.m_outputs.size() == 1 && send.m_auto_coin_selection->isChecked() &&
+                !send.m_outputs.first()->amount().has_value() && send.m_parsed_fee.has_value() &&
+                send.m_parsed_fee->absolute == 1234,
+            "no coin leaves them to the selection, no amount leaves it to enter");
+    send.fill({});
+    require(send.m_outputs.size() == 1 && !send.hasDraft(), "an empty template is an empty Send");
+
+    transaction.inputs = {OUTPOINT_A, OUTPOINT_A};
+    require(!send.refusal(transaction).isEmpty(), "a coin given twice is refused");
+    transaction.inputs = {QStringLiteral("unknown:0")};
+    require(!send.refusal(transaction).isEmpty(), "a coin the account has not is refused");
+    transaction.inputs.clear();
+    transaction.outputs.first().maximum = true;
+    require(!send.refusal(transaction).isEmpty(), "two outputs taking the maximum are refused");
+    transaction.outputs.first().maximum = false;
+    transaction.feeRate = -1;
+    require(!send.refusal(transaction).isEmpty(), "a negative fee rate is refused");
+}
+
 // Two Send views over the same services hold their own templates: answers go to the
 // view that asked, in whatever order they come.
 void independentTemplates() {
@@ -1458,6 +1507,7 @@ void replacingOpensWithoutDraftNotes() {
 void accountViewsSmoke() {
     readsAroundALaterFundsRead();
     sendSelection();
+    sendFilled();
     independentTemplates();
     labelFailureShown();
     coinLocksShown();

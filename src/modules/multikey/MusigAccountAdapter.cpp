@@ -16,6 +16,7 @@
 #include "modules/shared/AccountCoins.h"
 #include "modules/shared/AccountLabels.h"
 #include "modules/shared/AccountPsbts.h"
+#include "modules/shared/AccountSpends.h"
 #include "modules/shared/AccountTransactions.h"
 
 #include <QList>
@@ -53,6 +54,7 @@ MusigAccountAdapter::MusigAccountAdapter(MusigAccountController *controller)
         m_transactions = new AccountTransactions(m_controller, this);
         m_labels = new AccountLabels(m_controller->services(), this);
         m_psbts = new AccountPsbts(m_controller, this);
+        m_spends = new AccountSpends(m_controller, this);
         // The coins carry their labels.
         connect(m_controller->services(), &account::ServiceContext::labelsChanged, m_controller,
                 &MusigAccountController::pollCoins, qontrol::UNIQUE);
@@ -240,6 +242,7 @@ void MusigAccountAdapter::cancelRequest(ReqId req_id) {
         m_transactions->cancel(req_id);
         m_labels->cancel(req_id);
         m_psbts->cancel(req_id);
+        m_spends->cancel(req_id);
     }
     m_chain_requests.removeIf([req_id](const auto &entry) { return entry.value() == req_id; });
     IAccount::cancelRequest(req_id);
@@ -250,6 +253,22 @@ auto MusigAccountAdapter::raw(const QByteArray &request) -> ReqId {
     ReqId reqId = nextReqId();
     emit error(reqId, QStringLiteral("MuSig2 account raw() not implemented"));
     emit IAccount::raw(reqId, QByteArray());
+    return reqId;
+}
+
+auto MusigAccountAdapter::openSpend(const backend::TransactionTemplate &transaction) -> ReqId {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_spends->open(reqId, transaction);
+    }
+    return reqId;
+}
+
+auto MusigAccountAdapter::openSpendPsbt(const QString &psbt_v2_hex) -> ReqId {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_spends->openPsbt(reqId, psbt_v2_hex);
+    }
     return reqId;
 }
 

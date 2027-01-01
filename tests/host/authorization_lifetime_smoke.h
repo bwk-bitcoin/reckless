@@ -104,6 +104,7 @@ public slots:
     // A saved label or PSBT.
     void onAnswered(ReqId request);
     void onPsbtChanged(const QString &txid);
+    void onSpendSaved(ReqId request, const QString &txid);
     void onError(std::optional<ReqId> request, const QString &message);
 
 private:
