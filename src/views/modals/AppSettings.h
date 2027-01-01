@@ -117,6 +117,8 @@ protected:
     void requestThemeList();
     void applyPersistedTheme();
     void setThemePickerIndexSilently(int index);
+    // The picker on the active theme, once it is listed.
+    void showSelectedTheme();
     void updateThemeNote();
     void updateLanguageNote();
     void switchToLightTheme();

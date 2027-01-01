@@ -134,10 +134,11 @@ auto Theme::get() -> Theme * {
 }
 
 void Theme::setMode(ThemeMode mode) {
-    if (m_mode == mode) {
+    if (m_mode == mode && !m_custom_palette) {
         return;
     }
     m_mode = mode;
+    m_custom_palette = false;
     m_palette = (mode == ThemeMode::Dark) ? Palette::dark() : Palette::light();
     m_font_palette = (mode == ThemeMode::Dark) ? FontPalette::dark() : FontPalette::light();
     m_button_palette = (mode == ThemeMode::Dark) ? ButtonPalette::dark() : ButtonPalette::light();
@@ -149,6 +150,7 @@ void Theme::setMode(ThemeMode mode) {
 
 void Theme::setPalette(const Palette &palette) {
     m_palette = palette;
+    m_custom_palette = true;
 }
 
 auto Theme::mode() const -> ThemeMode {

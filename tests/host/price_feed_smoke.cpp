@@ -24,6 +24,7 @@
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColor>
 #include <QComboBox>
 #include <QDebug>
 #include <QDoubleValidator>
@@ -1055,6 +1056,56 @@ void libraryReload(HostImpl *host, PriceModule *module) {
 }
 #endif
 
+// The Theme box keeps the active theme when the list is filled again, as a plugin stops,
+// and the window shows the theme chosen in it.
+void themePicker(HostImpl *host, PriceModule *module) {
+    auto name = [](const QComboBox *picker) { return picker->currentData().toString(); };
+    auto light = QStringLiteral("light");
+    auto dark = QStringLiteral("dark");
+    auto night = QStringLiteral("night");
+    ::app_set_active_theme(rust::String("light"));
+    Theme::get()->setMode(ThemeMode::Light);
+    modal::AppSettings settings;
+    QComboBox *picker = nullptr;
+    for (auto *combo : settings.findChildren<QComboBox *>()) {
+        picker = combo->findData(dark) >= 0 ? combo : picker;
+    }
+    require(picker != nullptr && name(picker) == light, "the Theme box starts on Light");
+
+    picker->setCurrentIndex(picker->findData(dark));
+    require(Theme::get()->mode() == ThemeMode::Dark, "Dark turns the window dark");
+    for (bool removed : {false, true}) {
+        settings.onPluginStopFinished(QStringLiteral("no.theme"), removed, QString());
+        require(name(picker) == dark && Theme::get()->mode() == ThemeMode::Dark,
+                "a plugin disabled or removed leaves the box on Dark");
+    }
+    picker->setCurrentIndex(picker->findData(light));
+    require(Theme::get()->mode() == ThemeMode::Light &&
+                Theme::get()->palette().bg == Palette::light().bg,
+            "Light then works");
+
+    DeferredTheme provider;
+    PriceInstance instance;
+    instance.instanceId = QStringLiteral("theme");
+    instance.themeProvider = &provider;
+    host->registerInstance(instance.id(), &instance, module);
+    provider.publishNames();
+    picker->setCurrentIndex(picker->findData(night));
+    auto colors = Palette::light();
+    colors.bg = QColor(1, 2, 3);
+    provider.publishPalette(colors);
+    require(Theme::get()->palette().bg == colors.bg, "the plugin's theme is shown");
+    settings.onPluginStopFinished(QStringLiteral("no.theme"), false, QString());
+    provider.publishNames();
+    require(name(picker) == night && Theme::get()->palette().bg == colors.bg,
+            "another plugin disabled leaves the box on the plugin's theme");
+    picker->setCurrentIndex(picker->findData(light));
+    require(Theme::get()->palette().bg == Palette::light().bg,
+            "Light replaces a plugin's theme, whatever the mode under it");
+
+    host->removeInstance(instance.id(), module);
+}
+
 } // namespace
 
 auto priceFeedSmoke() -> bool {
@@ -1351,6 +1402,7 @@ auto priceFeedSmoke() -> bool {
     singleFeeProviderSettings(host, &plugin.module, false, true);
     singleFeeProviderSettings(host, &plugin.module, true, true);
     feeRecommendations(host, &plugin.module);
+    themePicker(host, &plugin.module);
     accountWidgetLifetime(host, &plugin.module);
 #ifdef RECKLESS_PRICE_FEED_FIXTURE
     libraryReload(host, &plugin.module);

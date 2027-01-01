@@ -560,6 +560,7 @@ void AppSettings::requestThemeList() {
 
     m_theme_picker->setEnabled(true);
     updateThemeNote();
+    showSelectedTheme();
 }
 
 void AppSettings::applyPersistedTheme() {
@@ -603,6 +604,13 @@ void AppSettings::setThemePickerIndexSilently(int index) {
     updateThemeNote();
 }
 
+void AppSettings::showSelectedTheme() {
+    int index = m_theme_picker->findData(m_selected_theme);
+    if (index >= 0) {
+        setThemePickerIndexSilently(index);
+    }
+}
+
 void AppSettings::updateThemeNote() {
     QString pluginId = m_theme_plugin.value(m_theme_picker->currentData().toString());
     if (pluginId.isEmpty() || m_plugin_registry == nullptr) {
@@ -633,14 +641,9 @@ void AppSettings::switchToLightTheme() {
     m_pending_theme_to_apply.clear();
     if (auto *theme = Theme::get(); theme != nullptr) {
         theme->setMode(ThemeMode::Light);
-        theme->setPalette(Palette::light());
-        theme->apply();
     }
     app_set_active_theme(rust::String(LIGHT.toStdString()));
-    int index = m_theme_picker->findData(LIGHT);
-    if (index >= 0) {
-        setThemePickerIndexSilently(index);
-    }
+    showSelectedTheme();
 }
 
 // ===== Shared =====
@@ -1112,14 +1115,12 @@ void AppSettings::onThemeNames(ReqId req_id, const QStringList &themes) {
         }
     }
 
-    if (m_pending_theme_to_apply.isEmpty()) {
+    // The list was filled again without it until its provider answered.
+    showSelectedTheme();
+    if (m_pending_theme_to_apply.isEmpty() ||
+        m_theme_picker->findData(m_pending_theme_to_apply) < 0) {
         return;
     }
-    int activeIndex = m_theme_picker->findData(m_pending_theme_to_apply);
-    if (activeIndex < 0) {
-        return;
-    }
-    setThemePickerIndexSilently(activeIndex);
     auto *paletteProvider = m_provider_for_theme_name.value(m_pending_theme_to_apply, nullptr);
     if (paletteProvider != nullptr) {
         ReqId paletteReqId = paletteProvider->palette(m_pending_theme_to_apply);

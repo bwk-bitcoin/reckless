@@ -31,6 +31,8 @@ private:
     // Light, the default theme: the app state, which holds the theme picked, is read
     // only once unlocked, so the screens before it use this.
     ThemeMode m_mode = ThemeMode::Light;
+    // m_palette is not the mode's own, but one of setPalette().
+    bool m_custom_palette = false;
     Palette m_palette = Palette::light();
     FontPalette m_font_palette = FontPalette::light();
     ButtonPalette m_button_palette = ButtonPalette::light();

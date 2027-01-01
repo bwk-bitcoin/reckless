@@ -7,6 +7,7 @@
 #include "interfaces/host.h"
 #include "interfaces/instance.h"
 #include "interfaces/module.h"
+#include "interfaces/theme.h"
 #include <QList>
 #include <QPointer>
 #include <QStringList>
@@ -129,6 +130,7 @@ class PriceInstance final : public IInstance {
 public:
     QString instanceId;
     IFeed *provider = nullptr;
+    IThemeProvider *themeProvider = nullptr;
     bool stopped = false;
 
     [[nodiscard]] auto id() const -> QString override {
@@ -152,7 +154,45 @@ public:
     }
 
     auto theme() -> IThemeProvider * override {
-        return nullptr;
+        return themeProvider;
+    }
+};
+
+// One theme, its names given when the test says so.
+class DeferredTheme final : public IThemeProvider {
+    Q_OBJECT
+
+public:
+    using IThemeProvider::palette;
+    using IThemeProvider::themes;
+
+    static constexpr ReqId PALETTE_REQUEST = 1000;
+
+    ReqId lastNames = 0;
+    ReqId palettes = 0;
+
+    [[nodiscard]] auto implemented() const -> bool override {
+        return true;
+    }
+
+    auto themes() -> ReqId override {
+        return ++lastNames;
+    }
+
+    auto palette([[maybe_unused]] const QString &name) -> ReqId override {
+        return PALETTE_REQUEST + ++palettes;
+    }
+
+    auto raw([[maybe_unused]] const QByteArray &request) -> ReqId override {
+        return 0;
+    }
+
+    void publishNames() {
+        emit IThemeProvider::themes(lastNames, {QStringLiteral("night")});
+    }
+
+    void publishPalette(const Palette &colors) {
+        emit IThemeProvider::palette(PALETTE_REQUEST + palettes, colors);
     }
 };
 
