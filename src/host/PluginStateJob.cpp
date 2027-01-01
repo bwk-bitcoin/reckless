@@ -20,6 +20,10 @@ void PluginStateJob::setReceiver(QObject *receiver) {
             qontrol::UNIQUE);
 }
 
+void PluginStateJob::setKeepsAccounts(bool keeps) {
+    m_keeps_accounts = keeps;
+}
+
 auto PluginStateJob::action() const -> PluginStateAction {
     return m_action;
 }
@@ -90,6 +94,9 @@ void PluginStateJob::run() {
         break;
     case PluginStateAction::RemoveData:
         error = ::plugin_remove(id);
+        break;
+    case PluginStateAction::SaveAccounts:
+        error = ::app_set_plugin_keeps_accounts(id, m_keeps_accounts);
         break;
     }
     m_error = QString::fromStdString(std::string(error));

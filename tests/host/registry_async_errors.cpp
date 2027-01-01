@@ -553,10 +553,20 @@ void registryAccountIdsSmoke() {
     registry.onAccountsChanged();
     require(!registry.m_account_ids.has_value(),
             "a disabled plugin that may keep accounts makes them unknown");
-    registry.m_records[other].keeps_accounts = false;
+    registry.m_accountless.insert(other);
     registry.onAccountsChanged();
     require(registry.m_account_ids == QStringList{closed},
-            "one known to keep none does not matter");
+            "one that kept none when it last ran does not matter");
+
+    registry.m_records[other].keeps_accounts = true;
+    registry.saveKeepsAccounts(other);
+    require(registry.m_state_requests.size() == 1 &&
+                registry.m_state_requests.first().action == PluginStateAction::SaveAccounts &&
+                registry.m_state_requests.first().keeps_accounts,
+            "a plugin that starts keeping accounts is saved as such");
+    registry.m_records[other].keeps_accounts = false;
+    registry.saveKeepsAccounts(other);
+    require(registry.m_state_requests.size() == 1, "what is saved already is not saved again");
     registry.m_records[id].plugin = nullptr;
 }
 } // namespace smoke

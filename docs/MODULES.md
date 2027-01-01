@@ -567,10 +567,11 @@ The list is never partial, so an account missing from it is gone. `nullopt` mean
 keep everything. That is the answer:
 
 - until every enabled module keeping accounts has answered `list()`, and after one failed to
-  or could not read one of its accounts;
-- while an installed plugin is disabled, failed to load or is being removed, unless it ran
-  since Reckless started and none of its modules keeps accounts. A plugin with no account
-  returns false from `keepsAccounts()`, and does not count then;
+  (a `list()` returning 0 included) or could not read one of its accounts;
+- while an installed plugin is disabled, failed to load or is being removed, unless it kept
+  no accounts when it last ran, which Reckless saves. So a module with no account returns
+  false from `keepsAccounts()`, and one that has some answers `list()` only once it read them
+  all;
 - while the state is locked or the plugins are not loaded yet;
 - without the Accounts grant, which `accountIds()` never asks the user for: use
   `requestAccess()` or `IPlugin::wantedAccess()`. `accountIdsChanged` also follows a change

@@ -5,7 +5,15 @@
 #include <QThread>
 #include <reckless.h>
 
-enum class PluginStateAction { Scan, Enable, Disable, BeginRemoval, RemoveData };
+enum class PluginStateAction {
+    Scan,
+    Enable,
+    Disable,
+    BeginRemoval,
+    RemoveData,
+    // Whether the plugin keeps accounts.
+    SaveAccounts
+};
 
 // Only copied host values cross this boundary; no module, loader or registry is used by run().
 class PluginStateJob final : public QThread {
@@ -15,6 +23,8 @@ public:
     PluginStateJob(PluginStateAction action, QString plugin_id, quint64 request, quint64 revision,
                    bool clear_errors);
     void setReceiver(QObject *receiver);
+    // What SaveAccounts saves.
+    void setKeepsAccounts(bool keeps);
     [[nodiscard]] auto action() const -> PluginStateAction;
     [[nodiscard]] auto pluginId() const -> QString;
     [[nodiscard]] auto request() const -> quint64;
@@ -40,6 +50,7 @@ private:
     quint64 m_request;
     quint64 m_revision;
     bool m_clear_errors;
+    bool m_keeps_accounts = true;
     QString m_error;
     bool m_enable_persisted = false;
     PluginRemovalListResult m_state{};

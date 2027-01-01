@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -39,6 +39,9 @@ pub fn app_plugin_access_revision() -> u64 {
 pub struct AppState {
     #[serde(default)]
     pub enabled_plugins: Vec<String>,
+    /// The plugins whose last run kept no accounts: disabled, they hide none.
+    #[serde(default)]
+    pub accountless_plugins: BTreeSet<String>,
     #[serde(default)]
     pub removing_plugins: BTreeMap<String, RemovalPhase>,
     /// Retained across uninstall so a previous installation's handles never revive.
@@ -209,6 +212,7 @@ impl Default for AppState {
         Self {
             enabled_plugins: Vec::new(),
             removing_plugins: BTreeMap::new(),
+            accountless_plugins: BTreeSet::new(),
             storage_epochs: BTreeMap::new(),
             active_theme: default_active_theme(),
             language: String::new(),
@@ -366,6 +370,7 @@ pub fn app_removing_plugins() -> crate::ffi::PluginRemovalListResult {
             is_ok: true,
             error: String::new(),
             enabled_plugins: state.enabled_plugin_ids(),
+            accountless_plugins: state.accountless_plugins.into_iter().collect(),
             access: state
                 .plugin_access
                 .into_iter()
@@ -385,6 +390,7 @@ pub fn app_removing_plugins() -> crate::ffi::PluginRemovalListResult {
             error,
             entries: Vec::new(),
             enabled_plugins: Vec::new(),
+            accountless_plugins: Vec::new(),
             access: Vec::new(),
         },
     }
@@ -428,6 +434,7 @@ pub(crate) fn finish_plugin_removal_locked(id: &str) -> Result<(), String> {
         state.advance_grant_version()?;
     }
     state.plugin_access.retain(|access| access.plugin_id != id);
+    state.accountless_plugins.remove(id);
     state.removing_plugins.remove(id);
     let revision = GRANT_REVISION.fetch_add(1, Ordering::SeqCst);
     let saved = state.try_save();
@@ -473,6 +480,25 @@ pub fn app_set_plugin_enabled(id: String, enabled: bool) -> String {
             state.enabled_plugins.retain(|plugin_id| plugin_id != &id);
         }
         state.try_save()
+    };
+    persist().err().unwrap_or_default()
+}
+
+/// Saves whether the plugin, now running, keeps accounts.
+pub fn app_set_plugin_keeps_accounts(id: String, keeps: bool) -> String {
+    let persist = || -> Result<(), String> {
+        let _publication = state_crypt::publication_change_guard();
+        let _state = crate::storage::app_state_lock(&datadir())?;
+        let mut state = AppState::try_load()?;
+        let changed = if keeps {
+            state.accountless_plugins.remove(&id)
+        } else {
+            state.accountless_plugins.insert(id)
+        };
+        if changed {
+            state.try_save()?;
+        }
+        Ok(())
     };
     persist().err().unwrap_or_default()
 }
@@ -2670,6 +2696,31 @@ mod tests {
             app_remember_language("../fr".into());
             assert_eq!(app_language_before_unlock(), "", "no locale, nothing kept");
             state_crypt::unlock_for_tests();
+        });
+    }
+
+    #[test]
+    fn a_plugin_without_accounts_is_known_until_it_is_removed() {
+        with_isolated_datadir(|_base| {
+            state_crypt::unlock_for_tests();
+            let accountless = || app_removing_plugins().accountless_plugins;
+            for id in ["feed", "wallet"] {
+                assert_eq!(
+                    app_set_plugin_keeps_accounts(id.into(), id == "wallet"),
+                    "",
+                    "{id} is saved"
+                );
+            }
+            assert_eq!(accountless(), ["feed"], "only the plugin without accounts");
+            assert_eq!(app_disable_plugin("feed".into()), "", "disabled");
+            assert_eq!(accountless(), ["feed"], "still known once disabled");
+            assert_eq!(app_set_plugin_keeps_accounts("feed".into(), true), "");
+            assert!(accountless().is_empty(), "it keeps accounts now");
+            assert_eq!(app_set_plugin_keeps_accounts("feed".into(), false), "");
+            begin_plugin_removal("feed").expect("removal begins");
+            advance_plugin_removal("feed", RemovalPhase::Bookkeeping).expect("removal advances");
+            finish_plugin_removal("feed").expect("removal ends");
+            assert!(accountless().is_empty(), "forgotten with the plugin");
         });
     }
 

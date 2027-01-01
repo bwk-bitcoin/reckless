@@ -212,6 +212,7 @@ void PluginRegistry::startPluginStateJob() {
     }
     m_state_job = new PluginStateJob(request.action, request.plugin_id, request.request,
                                      request.revision, request.clear_errors);
+    m_state_job->setKeepsAccounts(request.keeps_accounts);
     m_state_job->setReceiver(this);
     connect(m_state_job, &QThread::finished, this, &PluginRegistry::onPluginStateJobFinished,
             qontrol::UNIQUE);
@@ -248,6 +249,12 @@ void PluginRegistry::onPluginStateJobFinished() {
         if (m_stops.contains(job->pluginId()) &&
             m_stops.value(job->pluginId()).req_id == job->request()) {
             onPluginDataRemoved(job->pluginId(), job->error());
+        }
+        break;
+    case PluginStateAction::SaveAccounts:
+        if (!job->error().isEmpty()) {
+            qWarning() << "Whether a plugin keeps accounts was not saved:" << job->pluginId()
+                       << job->error();
         }
         break;
     }
@@ -288,6 +295,10 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
     m_enabled_snapshot.clear();
     for (const auto &id : removals.enabled_plugins) {
         m_enabled_snapshot.insert(QString::fromStdString(std::string(id)));
+    }
+    m_accountless.clear();
+    for (const auto &id : removals.accountless_plugins) {
+        m_accountless.insert(QString::fromStdString(std::string(id)));
     }
     m_access_snapshot.clear();
     auto accountGrants = std::exchange(m_account_grants, {});
@@ -760,6 +771,9 @@ void PluginRegistry::finishPluginEnable(const PluginStateJob &job) {
         return;
     }
     m_enabling.remove(id);
+    if (error.isEmpty()) {
+        saveKeepsAccounts(id);
+    }
     if (!error.isEmpty() && enablePersisted) {
         // Compensate an accepted enable even when a later scan has failed admission.
         startPluginStop(id, false);
@@ -772,6 +786,17 @@ void PluginRegistry::finishPluginEnable(const PluginStateJob &job) {
         return;
     }
     emit pluginEnableFinished(id, error);
+}
+
+void PluginRegistry::saveKeepsAccounts(const QString &plugin_id) {
+    auto keeps = m_records.value(plugin_id).keeps_accounts;
+    if (!keeps.has_value() || *keeps != m_accountless.contains(plugin_id)) {
+        return;
+    }
+    m_state_requests.append({.action = PluginStateAction::SaveAccounts,
+                             .plugin_id = plugin_id,
+                             .keeps_accounts = *keeps});
+    startPluginStateJob();
 }
 
 auto PluginRegistry::pluginName(const QString &plugin_id) const -> QString {
@@ -1139,6 +1164,7 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
     }
 
     record.load_error.clear();
+    record.keeps_accounts.reset();
     record.plugin_object = root;
     record.plugin = plugin;
     record.modules = provided;
@@ -1574,6 +1600,7 @@ void PluginRegistry::onPluginDataRemoved(const QString &plugin_id, const QString
         m_stops.remove(plugin_id);
         m_records.remove(plugin_id);
         m_enabled_snapshot.remove(plugin_id);
+        m_accountless.remove(plugin_id);
     } else {
         m_stops[plugin_id].phase = StopPhase::Failed;
         m_stops[plugin_id].error = error;
@@ -1720,7 +1747,7 @@ auto PluginRegistry::readAccountIds() const -> std::optional<QStringList> {
         if (record.plugin == nullptr || pluginStopping(record.id)) {
             // Uninstalled, or known to keep none.
             if ((!record.discovered && !pluginStopping(record.id)) ||
-                record.keeps_accounts == false) {
+                !record.keeps_accounts.value_or(!m_accountless.contains(record.id))) {
                 continue;
             }
             return std::nullopt;

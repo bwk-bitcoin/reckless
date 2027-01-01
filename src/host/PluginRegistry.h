@@ -166,6 +166,8 @@ protected:
     void applyPluginState(const PluginStateJob &job);
     void applyEnabledPlugins();
     void finishPluginEnable(const PluginStateJob &job);
+    // Saves whether the plugin, now running, keeps accounts, when it is not known yet.
+    void saveKeepsAccounts(const QString &plugin_id);
     // A module that answers from inside list()/autoStart() replies before the pending
     // request is recorded, so the answer is parked and replayed by a direct call. The
     // slots resolve sender() and forward here; the replay passes the module it holds,
@@ -209,7 +211,7 @@ private:
         bool builtin = false;
         bool external = false;
         bool discovered = false;
-        // Whether one of its modules keeps accounts, nullopt until it ran once.
+        // Whether one of its modules keeps accounts, nullopt until it runs.
         std::optional<bool> keeps_accounts;
         std::optional<PluginRemovalPhase> removal_phase;
     };
@@ -282,6 +284,8 @@ private:
     // Desired enable state from the same checked snapshot as the removal phases.
     QSet<QString> m_enabled_snapshot;
     QSet<QString> m_access_snapshot;
+    // The plugins whose last run kept no accounts.
+    QSet<QString> m_accountless;
 
     struct StateRequest {
         PluginStateAction action = PluginStateAction::Scan;
@@ -289,6 +293,7 @@ private:
         quint64 request = 0;
         quint64 revision = 0;
         bool clear_errors = false;
+        bool keeps_accounts = true;
     };
 
     QList<StateRequest> m_state_requests;

@@ -337,6 +337,8 @@ mod ffi {
         pub error: String,
         pub entries: Vec<PluginRemovalEntry>,
         pub enabled_plugins: Vec<String>,
+        /// The plugins whose last run kept no accounts.
+        pub accountless_plugins: Vec<String>,
         pub access: Vec<PluginAccess>,
     }
     #[derive(Debug, Clone)]
@@ -2541,6 +2543,8 @@ mod ffi {
 
         /// Enable or disable a plugin ID at app level.
         fn app_set_plugin_enabled(id: String, enabled: bool) -> String;
+        /// Saves whether a plugin that runs keeps accounts, to know it once it is disabled.
+        fn app_set_plugin_keeps_accounts(id: String, keeps: bool) -> String;
 
         /// Get the active app theme name.
         fn app_active_theme() -> String;
@@ -4556,8 +4560,8 @@ pub use crate::app_state::{
     app_price_currency, app_price_source, app_qr_camera_contrast_level, app_qr_display_levels,
     app_remember_dark, app_remember_language, app_removing_plugins, app_set_active_theme,
     app_set_fee_preferences, app_set_language, app_set_last_endpoint, app_set_plugin_access,
-    app_set_plugin_access_if_current, app_set_plugin_enabled, app_set_price_selection,
-    app_set_qr_camera_contrast_level, app_set_qr_display_levels,
+    app_set_plugin_access_if_current, app_set_plugin_enabled, app_set_plugin_keeps_accounts,
+    app_set_price_selection, app_set_qr_camera_contrast_level, app_set_qr_display_levels,
 };
 pub use account::{
     new_account, new_account_offline, Account, NotificationReceiver, Poll, PsbtResult,
