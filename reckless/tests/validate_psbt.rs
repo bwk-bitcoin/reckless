@@ -134,6 +134,11 @@ fn test_validate_unsigned_psbt_detects_reused_output() {
     assert!(!validation.is_valid, "Validation should flag the reuse");
     assert_eq!(validation.reused_output_count, 1);
     assert_eq!(validation.spent_input_count, 0);
+    assert!(
+        validation.issues.contains(&reused_address.to_string()),
+        "The reused address is shown as it was entered: {}",
+        validation.issues
+    );
 
     funded.finish();
 }

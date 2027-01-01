@@ -1278,7 +1278,12 @@ impl Account {
     /// signing: output address reuse and already-spent inputs. Blocking.
     pub fn validate_unsigned_psbt(&self, psbt: &[u8]) -> crate::ffi::PsbtValidation {
         match &self.inner {
-            Some(inner) => v2_validation(psbt, &inner.electrum_url, inner.verify_certificate),
+            Some(inner) => v2_validation(
+                psbt,
+                inner.network,
+                &inner.electrum_url,
+                inner.verify_certificate,
+            ),
             None => crate::ffi::PsbtValidation {
                 is_ok: false,
                 error: "Account not initialized".to_string(),
@@ -1438,6 +1443,7 @@ pub(crate) fn rust_txs(payments: Vec<Payment>) -> Vec<RustTx> {
 /// already-spent inputs. Blocking.
 pub(crate) fn v2_validation(
     bytes_v2: &[u8],
+    network: bitcoin::Network,
     electrum_url: &str,
     verify_certificate: bool,
 ) -> crate::ffi::PsbtValidation {
@@ -1455,7 +1461,7 @@ pub(crate) fn v2_validation(
         Err(e) => return err_validation(format!("Invalid PSBT: {e}")),
     };
 
-    match validate_psbt_via_electrum(&psbt, electrum_url, verify_certificate) {
+    match validate_psbt_via_electrum(&psbt, network, electrum_url, verify_certificate) {
         Ok(issue) => {
             let mut issues = Vec::new();
             for (idx, addr) in &issue.reused_outputs {
@@ -1635,10 +1641,18 @@ fn inputs_to_check(psbt: &PsbtV2) -> Vec<(usize, bitcoin::OutPoint)> {
         .collect()
 }
 
+/// The address `script` pays on `network`, or its hex when it has none.
+fn script_text(script: &bitcoin::Script, network: bitcoin::Network) -> String {
+    bitcoin::Address::from_script(script, network)
+        .map(|address| address.to_string())
+        .unwrap_or_else(|_| script.to_hex_string())
+}
+
 /// Validate a PSBT via Electrum before signing.
 /// Checks for output address reuse and already-spent inputs.
 fn validate_psbt_via_electrum(
     psbt: &PsbtV2,
+    network: bitcoin::Network,
     electrum_url: &str,
     verify_certificate: bool,
 ) -> Result<PsbtValidationIssue, String> {
@@ -1667,10 +1681,7 @@ fn validate_psbt_via_electrum(
         match client.get_coins_tx_at(&spk) {
             Ok(txids) => {
                 if !txids.is_empty() {
-                    let addr = bitcoin::Address::from_script(&spk, bitcoin::Network::Bitcoin)
-                        .map(|a| a.to_string())
-                        .unwrap_or_else(|_| spk.to_hex_string());
-                    reused_outputs.push((idx, addr));
+                    reused_outputs.push((idx, script_text(&spk, network)));
                 }
             }
             Err(e) => {
@@ -2698,7 +2709,7 @@ mod tests {
     use crate::{
         account::{
             convert_sp_notification, convert_validation_failure, export_status, fee_rate_msats,
-            inputs_to_check, outputs_to_check, spender,
+            inputs_to_check, outputs_to_check, script_text, spender,
         },
         ffi::NotificationFlag,
     };
@@ -2892,6 +2903,27 @@ mod tests {
         let checked = outputs_to_check(&psbt);
 
         assert_eq!(checked, vec![(0, scripted)]);
+    }
+
+    #[test]
+    fn script_text_is_the_address_of_the_network() {
+        let script = ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array([0x33; 20]));
+
+        for (network, prefix) in [
+            (bitcoin::Network::Bitcoin, "bc1q"),
+            (bitcoin::Network::Testnet, "tb1q"),
+            (bitcoin::Network::Signet, "tb1q"),
+            (bitcoin::Network::Regtest, "bcrt1q"),
+        ] {
+            let text = script_text(&script, network);
+            assert!(text.starts_with(prefix), "{network}: {text}");
+        }
+        let op_return = Builder::new().push_opcode(OP_RETURN).into_script();
+        assert_eq!(
+            script_text(&op_return, bitcoin::Network::Regtest),
+            "6a",
+            "a script without an address is shown in hex"
+        );
     }
 
     #[test]
