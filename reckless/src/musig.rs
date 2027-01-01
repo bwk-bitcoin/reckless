@@ -4771,7 +4771,7 @@ mod tests {
     fn a_coin_of_another_account_is_spent_as_its_account_exports_it() {
         let single = format!("tr({})", chain_key(93, 0));
         let leaf = format!("tr({},pk({}))", chain_key(93, 0), chain_key(94, 0));
-        for (descriptor, path) in [(single, 0), (leaf, 1), (liana_wsh(), 0), (liana_wsh(), 1)] {
+        for (descriptor, path) in [(single, 0), (leaf, 1), (liana_wsh(), 0), (liana_wsh(), 3)] {
             let (_directory, account, coin) =
                 policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
             let external = external_coin(&descriptor, path);
@@ -4874,11 +4874,12 @@ mod tests {
         let own = format!("tr({})", chain_key(CHAIN_SEED, 0));
         let single = format!("tr({})", chain_key(93, 0));
         let leaf = format!("tr({},pk({}))", chain_key(93, 0), chain_key(94, 0));
-        // The last one shares its first key with the account.
+        // The last one shares its first key with the account. Its primary path comes after the
+        // three pairs of keys of its recovery path, as they are written in the script.
         for (descriptor, path, seeds) in [
             (single, 0, vec![93]),
             (leaf, 1, vec![94]),
-            (liana_wsh(), 1, vec![CHAIN_SEED, 92]),
+            (liana_wsh(), 3, vec![CHAIN_SEED, 92]),
         ] {
             let (_directory, account, coin) = policy_account(&own, CHAIN_TIP);
             let external = external_coin(&descriptor, path);

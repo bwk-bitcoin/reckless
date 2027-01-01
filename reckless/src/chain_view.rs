@@ -271,8 +271,7 @@ fn chain_coin(
             },
             outpoint,
             height: (output.height != 0).then_some(output.height),
-            // Overwritten at spend time, as the scanner's coins.
-            sequence: Sequence::ZERO,
+            sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
             status,
             label: None,
             satisfaction_size: satisfaction,
