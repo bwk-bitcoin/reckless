@@ -110,7 +110,7 @@ signals:
     void notificationReceived(uint64_t generation, Notification notif);
 
 public slots:
-    auto loadPanel(const QString &name) -> void override;
+    void loadPanel(const QString &name) override;
     auto insertPanel(qontrol::Panel *panel) -> void;
     // Reads the coins and the balance, pushed once read.
     auto pollCoins() -> void;
