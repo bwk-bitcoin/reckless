@@ -1712,6 +1712,7 @@ void Send::onSigningLocked(bool locked) {
     if (!locked) {
         onSelectedFeesChanged();
         onProcess();
+        emit released();
     }
 }
 

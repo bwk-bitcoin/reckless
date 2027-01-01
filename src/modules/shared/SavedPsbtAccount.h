@@ -40,6 +40,10 @@ public:
     virtual void restoreSavedPsbt(const QString &id) = 0;
     void deleteSavedPsbt(const QString &id);
     void labelSavedPsbt(const QString &id, const QString &label);
+    // Reads the saved PSBT `id` once all asked before is done, then runs `done`. False, without
+    // it, while the account stops.
+    auto readSavedPsbt(const QString &id, std::function<void(const SavedPsbtRestore &)> done)
+        -> bool;
     void retrySavedPsbts();
     // Saves the PSBT `text` holds (base64, or binary) ready to sign, or merges it into
     // the saved PSBT of its transaction; psbtImported() answers.

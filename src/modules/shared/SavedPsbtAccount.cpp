@@ -174,6 +174,18 @@ void SavedPsbtAccount::labelSavedPsbt(const QString &id, const QString &label) {
                    });
 }
 
+auto SavedPsbtAccount::readSavedPsbt(const QString &id,
+                                     std::function<void(const SavedPsbtRestore &)> done) -> bool {
+    auto wallet = psbtWallet();
+    if (!wallet.has_value()) {
+        return false;
+    }
+    auto result = std::make_shared<SavedPsbtRestore>();
+    return enqueueStorage(
+        [read = std::move(wallet->read), result, id = id.toStdString()] { *result = read(id); },
+        [result, done = std::move(done)] { done(*result); });
+}
+
 void SavedPsbtAccount::retrySavedPsbts() {
     auto wallet = psbtWallet();
     if (!wallet.has_value()) {

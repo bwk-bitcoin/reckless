@@ -603,7 +603,7 @@ update has a new hash. Built-in modules may use everything. An external plugin n
 separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (`IAccount`,
 on every account), **Labels** (`IAccount::setLabel()`) and **PSBTs**
 (`IAccount::savedPsbts()`, `addPsbt()`, `updatePsbt()`, `setPsbtTemplate()`,
-`openSpendPsbt()` and the `spendSaved()` of `openSpend()`), which both
+`openSpendPsbt()`, and the `spendSaved()` and `spendClosed()` of `openSpend()`), which both
 need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The plugin names those it needs in
 `IPlugin::wantedAccess()`: the host asks the user for them in one prompt (Allow / Deny) when
 the plugin is enabled, before its modules start, and keeps the answer. A grant without an
@@ -924,6 +924,7 @@ signals:
     void psbtSaved(ReqId, QString txid);
     void spendOpened(ReqId);
     void spendSaved(ReqId, QString txid);
+    void spendClosed(ReqId, QString txid, bool own_signed);
     void raw(ReqId, QByteArray response);
     void error(std::optional<ReqId>, QString message);
 };
@@ -2195,10 +2196,17 @@ account has an `IAccount`, and its panel takes one request at a time.
   leaves out is left to the user or to the account: no `inputs` has the coins picked, neither
   `fee` nor `feeRate` takes the user's own fee, an empty address or amount is entered by them.
   `spendOpened` tells it is shown, then `spendSaved` the txid once the user starts to sign,
-  with the PSBTs grant only. The request ends there, and `psbtChanged` tells the rest.
+  with the PSBTs grant only.
 - `openSpendPsbt(psbt)` saves a PSBT as `addPsbt()` does, then opens it at the signing step.
   The signatures it holds are kept, so its payments cannot be changed. `spendOpened` and
   `spendSaved` come together.
+
+`spendClosed(txid, own_signed)` is the last answer to both, with the PSBTs grant only: the user
+is done with the transaction in the panel. They sent it, closed it, deleted it or opened
+another one. `own_signed` tells whether every signature the account's own coins need is in,
+whatever the coins of other accounts still wait for. `savedPsbts()` tells whether it is
+`finalized` or `broadcast`, or that it is gone. The user can open it again later, which
+`psbtChanged` tells if they sign. Nothing is told when the account closes meanwhile.
 
 `error` answers while the account is signing another transaction, or when an input is not an
 unspent coin of the account. The PSBT of `openSpendPsbt()` is saved even then. When the user
@@ -2208,9 +2216,13 @@ refuse, or when the panel starts over before the transaction is saved.
 To have a transaction signed by several accounts:
 
 1. call `openSpend()` on the first one, the coins of the others in `externalInputs`;
-2. once `psbtChanged` tells its signatures are in, read the PSBT with `savedPsbts()` and hand it
-   to `openSpendPsbt()` of the next account;
+2. once `spendClosed` tells `own_signed`, read the PSBT with `savedPsbts()` and hand it to
+   `openSpendPsbt()` of the next account. Not `own_signed`, the user stopped before the end;
 3. hand what the last one saved to `updatePsbt()` of the first, or broadcast it from the last.
+
+When it pays a silent payment address, no account signs before every one that owes a share of
+the output gave it: `own_signed` may then be false on a first pass, and the PSBT goes to the
+others, then back to it.
 
 ### Signing and contribution stages
 

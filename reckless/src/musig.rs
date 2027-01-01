@@ -1478,12 +1478,13 @@ impl MusigAccount {
         let wallets = wallets_of(record)?;
         entry.signatures_required = signatures_needed(record, &wallets);
         entry.signatures_known = record.spend.threshold > 0;
-        entry.signatures_complete = self.signatures_in(
-            record,
-            &wallets,
-            &record.current_psbt_v2_hex,
-            !record.finalized_tx_hex.is_empty(),
-        )?;
+        let finalized = !record.finalized_tx_hex.is_empty();
+        let (own, complete) =
+            self.signatures_in(record, &wallets, &record.current_psbt_v2_hex, finalized)?;
+        entry.signatures_complete = complete;
+        entry.own_signed = finalized
+            || (entry.signatures_known
+                && own >= own_signatures_needed(&record.spend, &record.coin_paths));
         entry.attempts.push(SavedPsbtAttemptState {
             attempt_id: record.attempt_id,
             active: true,
@@ -1499,12 +1500,9 @@ impl MusigAccount {
             entry.attempts.push(SavedPsbtAttemptState {
                 attempt_id: attempt.attempt_id,
                 active: false,
-                signatures_complete: self.signatures_in(
-                    record,
-                    &wallets,
-                    &attempt.current_psbt_v2_hex,
-                    false,
-                )?,
+                signatures_complete: self
+                    .signatures_in(record, &wallets, &attempt.current_psbt_v2_hex, false)?
+                    .1,
             });
         }
         let scanner = inner.account.scanner();
@@ -1519,23 +1517,27 @@ impl MusigAccount {
         Ok(entry)
     }
 
-    /// How many of the signatures `record` needs `psbt_v2_hex` holds: all of them once
-    /// `finalized`. `wallets` are the other ones it spends coins of.
+    /// How many of the signatures `record` needs `psbt_v2_hex` holds, those of the account's
+    /// coins then in all: every one once `finalized`. `wallets` are the other ones it spends
+    /// coins of.
     fn signatures_in(
         &self,
         record: &SavedPsbtRecord,
         wallets: &[MusigExternalWallet],
         psbt_v2_hex: &str,
         finalized: bool,
-    ) -> Result<u32, String> {
+    ) -> Result<(u32, u32), String> {
         if finalized {
-            return Ok(signatures_needed(record, wallets));
+            return Ok((
+                own_signatures_needed(&record.spend, &record.coin_paths),
+                signatures_needed(record, wallets),
+            ));
         }
         let mut wallets = wallets.to_vec();
         let request = signing_wallets::update(psbt_v2_hex, &mut wallets)?;
         let (_, own) = self.own_signatures(&record.spend, &record.coin_paths, &request)?;
         let external: usize = wallets.iter().map(|wallet| wallet.signers_done.len()).sum();
-        Ok(own + external as u32)
+        Ok((own, own + external as u32))
     }
 
     /// Of the signers of the account's coins, spent by `spend` and `coin_paths`, those who
@@ -4900,8 +4902,14 @@ mod tests {
                 "one group of signers per wallet"
             );
             let own_signer = hot_signer(CHAIN_SEED);
+            let own_signed = || account.saved_psbts(true).entries[0].own_signed;
+            assert!(!own_signed(), "the account's coin is not signed yet");
             snapshot = sign_request(&account, &own_signer, &snapshot.request_psbt_v2_hex, &own);
             for (index, seed) in seeds.iter().enumerate() {
+                assert!(
+                    own_signed(),
+                    "the account's part is done while the other wallet has {index} signatures"
+                );
                 assert!(
                     snapshot.tx_hex.is_empty(),
                     "nothing is finalized before the signature of key {seed}"

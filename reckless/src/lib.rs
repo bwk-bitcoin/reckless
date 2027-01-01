@@ -1161,6 +1161,8 @@ mod ffi {
         pub signatures_complete: u32,
         pub signatures_required: u32,
         pub signatures_known: bool,
+        /// Every signature the account's own coins need is in, whatever the other coins wait for.
+        pub own_signed: bool,
         /// The active attempt first, then the archived ones, newest first.
         pub attempts: Vec<SavedPsbtAttemptState>,
     }

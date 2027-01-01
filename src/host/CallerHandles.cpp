@@ -731,6 +731,7 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
     connect(target, &IAccount::error, this, &AccountHandle::onError, qontrol::UNIQUE);
     connect(target, &IAccount::spendOpened, this, &AccountHandle::onSpendOpened, qontrol::UNIQUE);
     connect(target, &IAccount::spendSaved, this, &AccountHandle::onSpendSaved, qontrol::UNIQUE);
+    connect(target, &IAccount::spendClosed, this, &AccountHandle::onSpendClosed, qontrol::UNIQUE);
 }
 
 bool AccountHandle::implemented() const {
@@ -1010,14 +1011,26 @@ void AccountHandle::onSpendOpened(ReqId req_id) {
 }
 
 void AccountHandle::onSpendSaved(ReqId req_id, const QString &txid) {
-    relay(req_id, [this, req_id, txid]() {
-        QPointer<AccountHandle> guard(this);
-        // openSpend() takes the Accounts grant alone.
-        auto allowed = m_host->allowed(m_module, Grant::Psbts, false);
-        if (guard != nullptr && allowed) {
-            emit spendSaved(req_id, txid);
-        }
-    });
+    relaySpend(req_id, [this, req_id, txid]() { emit spendSaved(req_id, txid); }, false);
+}
+
+void AccountHandle::onSpendClosed(ReqId req_id, const QString &txid, bool own_signed) {
+    relaySpend(
+        req_id, [this, req_id, txid, own_signed]() { emit spendClosed(req_id, txid, own_signed); },
+        true);
+}
+
+void AccountHandle::relaySpend(ReqId req_id, std::function<void()> emit_answer, bool last) {
+    relay(
+        req_id,
+        [this, emit_answer = std::move(emit_answer)]() {
+            QPointer<AccountHandle> guard(this);
+            auto allowed = m_host->allowed(m_module, Grant::Psbts, false);
+            if (guard != nullptr && allowed) {
+                emit_answer();
+            }
+        },
+        Grant::Account, last);
 }
 
 InstanceHandle::InstanceHandle(HostImpl *host, IModule *module, IInstance *target)

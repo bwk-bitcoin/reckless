@@ -1390,6 +1390,8 @@ public:
         connect(account, &IAccount::spendOpened, this, &PublicReplies::onSpendOpened,
                 qontrol::UNIQUE);
         connect(account, &IAccount::spendSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
+        connect(account, &IAccount::spendClosed, this, &PublicReplies::onSpendClosed,
+                qontrol::UNIQUE);
         connect(account, &IAccount::cancelled, this, &PublicReplies::onCancelled, qontrol::UNIQUE);
     }
 
@@ -1401,6 +1403,8 @@ public:
     QList<ReqId> labelled;
     QList<ReqId> opened;
     QList<ReqId> cancelled;
+    // The txid of each spend closed, and whether the account's part is signed.
+    QHash<ReqId, std::pair<QString, bool>> closed;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
     // The requests answered, in order.
@@ -1433,6 +1437,10 @@ public slots:
 
     void onSpendOpened(ReqId req_id) {
         opened.append(req_id);
+    }
+
+    void onSpendClosed(ReqId req_id, const QString &txid, bool own_signed) {
+        closed.insert(req_id, {txid, own_signed});
     }
 
     void onCancelled(ReqId req_id) {
@@ -1927,7 +1935,20 @@ void openedSpends(MusigAccountWidget *widget) {
     auto busy = account->openSpend(payment({}));
     waitFor([&replies] { return !replies.errors.isEmpty(); }, "a template is refused meanwhile");
     require(replies.errors == QList<ReqId>{busy} && send->isLocked(), "the PSBT stays open");
+    auto again = account->openSpendPsbt(draft.psbtV2Hex);
+    waitFor([&replies, again] { return replies.saved.contains(again); }, "it is asked again");
+    require(replies.closed.isEmpty(), "the PSBT open stays so for both requests");
     controller->cancelSigning();
+    waitFor([&replies] { return replies.closed.size() == 2; }, "both are told it is closed");
+    require(replies.closed.value(opened) == std::pair(draft.txid, false) &&
+                replies.closed.value(again) == std::pair(draft.txid, false),
+            "the PSBT left unsigned, the account's part is not done");
+
+    auto deleted = account->openSpendPsbt(draft.psbtV2Hex);
+    waitFor([&replies, deleted] { return replies.saved.contains(deleted); }, "it opens again");
+    controller->savedPsbtDeleted(controller->activeRecordId());
+    waitFor([&replies, deleted] { return replies.closed.contains(deleted); },
+            "a PSBT deleted while open is told closed");
 }
 
 class LeavesReply final : public QObject {

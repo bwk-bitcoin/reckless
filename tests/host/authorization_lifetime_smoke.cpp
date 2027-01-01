@@ -294,8 +294,9 @@ void setExtraGrants(IModule *module, PluginGrant labels, PluginGrant psbts) {
             "the external fixture's Labels and PSBTs grants are persisted");
 }
 
-// openSpend() is answered twice, the transaction saved only told with the PSBTs grant.
-void openedSpendIsAnsweredTwice(HostImpl *host, IModule *module) {
+// openSpend() is answered until it is closed, what becomes of the transaction saved only told
+// with the PSBTs grant.
+void openedSpendIsAnsweredUntilClosed(HostImpl *host, IModule *module) {
     const auto request = ClosingAccount::SPEND_REQUEST;
     const auto txid = QStringLiteral("ab");
     for (bool allowed : {true, false}) {
@@ -306,6 +307,8 @@ void openedSpendIsAnsweredTwice(HostImpl *host, IModule *module) {
                          qontrol::UNIQUE);
         QObject::connect(&handle, &IAccount::spendSaved, &spy, &TransactionSpy::onSpendSaved,
                          qontrol::UNIQUE);
+        QObject::connect(&handle, &IAccount::spendClosed, &spy, &TransactionSpy::onSpendClosed,
+                         qontrol::UNIQUE);
         setExtraGrants(module, PluginGrant::Denied,
                        allowed ? PluginGrant::Allowed : PluginGrant::Denied);
         require(handle.openSpend({}) == request, "the Accounts grant alone opens a spend");
@@ -313,9 +316,11 @@ void openedSpendIsAnsweredTwice(HostImpl *host, IModule *module) {
         emit target.spendOpened(request);
         require(spy.answers() == 1 && spy.txids().isEmpty(), "the spend is told open");
         emit target.spendSaved(request, txid);
-        emit target.spendSaved(request, txid);
-        require(spy.txids() == (allowed ? QStringList{txid} : QStringList{}),
-                "its transaction is told saved once, with the PSBTs grant only");
+        emit target.spendClosed(request, txid, true);
+        emit target.spendClosed(request, txid, true);
+        require(spy.txids() ==
+                    (allowed ? QStringList{txid, txid + QStringLiteral(" signed")} : QStringList{}),
+                "its transaction is told saved, then closed once, with the PSBTs grant only");
     }
 }
 
@@ -514,6 +519,11 @@ void TransactionSpy::onSpendSaved([[maybe_unused]] ReqId request, const QString 
     m_txids.append(txid);
 }
 
+void TransactionSpy::onSpendClosed([[maybe_unused]] ReqId request, const QString &txid,
+                                   bool own_signed) {
+    m_txids.append(own_signed ? txid + QStringLiteral(" signed") : txid);
+}
+
 void TransactionSpy::onPsbtChanged(const QString &txid) {
     m_txids.append(txid);
 }
@@ -558,7 +568,7 @@ void authorizationLifetimeSmoke(HostImpl *host, IModule *module) {
     forwardTransactions(host, module);
     std::fprintf(stdout, "Forwarded transactions through the caller handle: OK\n");
     labelsAndPsbtsTakeTheirGrant(host, module);
-    openedSpendIsAnsweredTwice(host, module);
+    openedSpendIsAnsweredUntilClosed(host, module);
     std::fprintf(stdout, "Labels and PSBTs behind their own grants: OK\n");
 }
 } // namespace smoke

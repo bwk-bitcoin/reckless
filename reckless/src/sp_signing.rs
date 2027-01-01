@@ -171,6 +171,8 @@ pub(crate) struct Progress {
     pub(crate) complete: u32,
     /// Whether every signer is known.
     pub(crate) known: bool,
+    /// Whether the account's own coins are signed.
+    pub(crate) own: bool,
 }
 
 /// Where the signatures of `bytes`, a PSBTv2 of `template`, are: a `finalized` one has them
@@ -185,20 +187,22 @@ pub(crate) fn progress(
     let external: usize = wallets.iter().map(|wallet| wallet.signers.len()).sum();
     let required = 1 + external as u32;
     let known = wallets.iter().all(|wallet| !wallet.signers.is_empty());
-    let complete = if finalized {
-        required
+    let (own, complete) = if finalized {
+        (true, required)
     } else if sp_outputs_pending(&psbt).map_err(|e| e.to_string())? {
-        0
+        (false, 0)
     } else {
         update(&hex::encode(bytes), &mut wallets)?;
         let v0 = psbt.into_bitcoin_psbt().map_err(|e| e.to_string())?;
         let done: usize = wallets.iter().map(|wallet| wallet.signers_done.len()).sum();
-        u32::from(own_signed(&v0, &wallets)) + done as u32
+        let own = own_signed(&v0, &wallets);
+        (own, u32::from(own) + done as u32)
     };
     Ok(Progress {
         required,
         complete,
         known,
+        own,
     })
 }
 
@@ -373,7 +377,7 @@ pub(crate) mod tests {
             psbt::inspect_bytes,
             DescriptorEntry, KeyRecord, Password,
         },
-        sp_signing::{aggregated, merge, recipient_labels, state},
+        sp_signing::{aggregated, merge, progress, recipient_labels, state},
         spending::{descriptor_coin, sp_coin, Funding},
     };
 
@@ -905,8 +909,15 @@ pub(crate) mod tests {
             )
             .expect("hot signature")
         };
+        let own_signed = |psbt: &[u8]| progress(&template, psbt, false).expect("progress").own;
         let descriptor = own.sp_descriptor.to_string();
 
+        assert!(!own_signed(&unsigned), "nothing is signed yet");
+        let first = merge(&template, &unsigned, &sign(&other, &unsigned)).expect("its signature");
+        assert!(
+            !own_signed(&first),
+            "the signature of the other input is not the account's"
+        );
         let left = state(&template, &unsigned, &descriptor).expect("signing state");
         assert!(
             left.several && left.elsewhere && left.requests.len() == 1,
@@ -914,6 +925,7 @@ pub(crate) mod tests {
         );
         let request = hex::decode(&left.requests[0].psbt_v2_hex).expect("request");
         let psbt = merge(&template, &unsigned, &sign(&own, &request)).expect("own signature");
+        assert!(own_signed(&psbt), "the account has nothing left to sign");
         let left = state(&template, &psbt, &descriptor).expect("signing state");
         assert!(
             left.elsewhere && left.requests.is_empty(),

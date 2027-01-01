@@ -105,6 +105,7 @@ public slots:
     void onAnswered(ReqId request);
     void onPsbtChanged(const QString &txid);
     void onSpendSaved(ReqId request, const QString &txid);
+    void onSpendClosed(ReqId request, const QString &txid, bool own_signed);
     void onError(std::optional<ReqId> request, const QString &message);
 
 private:

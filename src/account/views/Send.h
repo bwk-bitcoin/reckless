@@ -150,6 +150,8 @@ signals:
     void saved(QString txid);
     // The transaction shown is dropped for another or for an empty one.
     void startedOver();
+    // The signing step let go of its transaction.
+    void released();
 
 public slots:
     void onOutputSetMax(int id);

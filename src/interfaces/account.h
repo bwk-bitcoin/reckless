@@ -71,17 +71,17 @@ public:
                                   const backend::TransactionTemplate &transaction) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;
     // Opens the account's spend panel filled with `transaction`, for the user to change, sign
-    // and send: spendOpened(), then spendSaved() once it is saved to sign. Saves and signs
-    // nothing itself. All of it is optional: without inputs the coins are picked, without a
-    // fee the user's own is taken, an empty address or amount is left to enter. error() while
-    // the account is signing, or when an input is not an unspent coin of it. The user is asked
-    // before a payment being entered is replaced. cancelled() when they refuse, or start over
-    // before it is saved.
+    // and send: spendOpened(), then spendSaved() once it is saved to sign, and
+    // spendClosed() once the user is done with it. Saves and signs nothing itself. All of it is
+    // optional: without inputs the coins are picked, without a fee the user's own is taken, an
+    // empty address or amount is left to enter. error() while the account is signing, or when an
+    // input is not an unspent coin of it. The user is asked before a payment being entered is
+    // replaced. cancelled() when they refuse, or start over before it is saved.
     virtual ReqId openSpend(const backend::TransactionTemplate &transaction) = 0;
     // The same with a PSBT, which other accounts or wallets may have signed already: saved as
     // addPsbt() does, error() included, then opened to sign, its signatures kept and its
-    // payments not to be changed. spendOpened(), then spendSaved() at once. Needs the PSBTs
-    // grant with the Accounts one.
+    // payments not to be changed. spendOpened(), spendSaved() at once, then spendClosed().
+    // Needs the PSBTs grant with the Accounts one.
     virtual ReqId openSpendPsbt(const QString &psbt_v2_hex) = 0;
 
     // Retires this request's reply. Already-running backend work may finish.
@@ -130,12 +130,19 @@ signals:
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);
     // openSpend() or openSpendPsbt() shows its transaction. The request goes on until
-    // spendSaved(), cancelled() or cancelRequest().
+    // spendClosed(), cancelled() or cancelRequest().
     void spendOpened(ReqId req_id);
     // The transaction made from what openSpend() showed, maybe changed by the user, is saved
     // for the first time, as plugin::SavedPsbt::txid `txid`: psbtChanged() tells what follows.
     // Only with the PSBTs grant.
     void spendSaved(ReqId req_id, QString txid);
+    // After spendSaved(), the last answer: the user is done with the transaction in the spend
+    // panel, sent, closed, deleted or left for another one, and may open it again later.
+    // `txid` is its plugin::SavedPsbt::txid by now. `own_signed` tells whether every signature
+    // the account's own coins need is in, whatever the coins of other accounts wait for: false
+    // for a PSBT deleted. Every psbtChanged() of what was done to it comes before. None when
+    // the account closes meanwhile. Only with the PSBTs grant.
+    void spendClosed(ReqId req_id, QString txid, bool own_signed);
 
 private:
     plugin::Caller m_caller;

@@ -4,6 +4,7 @@
 #include "interfaces/backend/types.h"
 
 #include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <optional>
@@ -40,6 +41,8 @@ public slots:
     void onPsbtShown();
     void onSpendSaved(const QString &txid);
     void onStartedOver();
+    // The transaction open to sign is no longer.
+    void onReleased();
 
 protected:
     // What a caller asked to open.
@@ -56,7 +59,17 @@ protected:
         bool started = false;
     };
 
+    // The saved PSBT Send holds for the requests that opened it.
+    struct Shown {
+        QList<ReqId> requests;
+        QString record;
+        QString txid;
+    };
+
     void start(Opening opening);
+    // Hears what becomes of what `panel` shows.
+    void watch(account::view::Send *panel);
+    void holdShown(ReqId req_id, const QString &record, const QString &txid);
     // Asks the user first when Send holds a payment being entered.
     void askReplace();
     void show();
@@ -74,4 +87,5 @@ private:
     const QObject *m_question = nullptr;
     // The request whose template Send shows, 0 for none.
     ReqId m_filled = 0;
+    Shown m_shown;
 };

@@ -420,6 +420,7 @@ fn saved_entry(record: &SavedPsbtRecord, chain: &ChainState) -> Result<SavedPsbt
     entry.signatures_required = progress.required;
     entry.signatures_complete = progress.complete;
     entry.signatures_known = progress.known;
+    entry.own_signed = progress.own;
     entry.attempts.push(SavedPsbtAttemptState {
         attempt_id: record.attempt_id,
         active: true,

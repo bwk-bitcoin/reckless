@@ -238,6 +238,7 @@ private slots:
     void onRaw(ReqId req_id, const QByteArray &response);
     void onSpendOpened(ReqId req_id);
     void onSpendSaved(ReqId req_id, const QString &txid);
+    void onSpendClosed(ReqId req_id, const QString &txid, bool own_signed);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
 protected:
@@ -251,6 +252,9 @@ protected:
     // for another answer unless this is the `last` one.
     void relay(std::optional<ReqId> req_id, std::function<void()> emit_answer,
                Grant pushed = Grant::Account, bool last = true);
+    // Passes on what a request made with the Accounts grant alone tells of a saved PSBT, to a
+    // caller holding the PSBTs one only.
+    void relaySpend(ReqId req_id, std::function<void()> emit_answer, bool last);
 
 private:
     struct Held {

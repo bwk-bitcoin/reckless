@@ -10,6 +10,7 @@
 #include "modules/shared/SavedPsbtAccount.h"
 
 #include <QDialog>
+#include <QPointer>
 #include <QTimer>
 #include <Qontrol>
 #include <common.h>
@@ -57,6 +58,26 @@ void AccountSpends::cancel(ReqId req_id) {
     if (m_filled == req_id) {
         m_filled = 0;
     }
+    m_shown.requests.removeAll(req_id);
+}
+
+void AccountSpends::watch(account::view::Send *panel) {
+    connect(panel, &account::view::Send::saved, this, &AccountSpends::onSpendSaved,
+            qontrol::UNIQUE);
+    connect(panel, &account::view::Send::startedOver, this, &AccountSpends::onStartedOver,
+            qontrol::UNIQUE);
+    connect(panel, &account::view::Send::released, this, &AccountSpends::onReleased,
+            qontrol::UNIQUE);
+    connect(panel, &QObject::destroyed, this, &AccountSpends::onStartedOver, qontrol::UNIQUE);
+}
+
+void AccountSpends::holdShown(ReqId req_id, const QString &record, const QString &txid) {
+    if (m_shown.record != record) {
+        onReleased();
+        m_shown.record = record;
+    }
+    m_shown.requests.append(req_id);
+    m_shown.txid = txid;
 }
 
 void AccountSpends::start(Opening opening) {
@@ -115,11 +136,7 @@ void AccountSpends::show() {
         fail(refusal);
         return;
     }
-    connect(panel, &account::view::Send::saved, this, &AccountSpends::onSpendSaved,
-            qontrol::UNIQUE);
-    connect(panel, &account::view::Send::startedOver, this, &AccountSpends::onStartedOver,
-            qontrol::UNIQUE);
-    connect(panel, &QObject::destroyed, this, &AccountSpends::onStartedOver, qontrol::UNIQUE);
+    watch(panel);
     auto opening = take();
     // The one it showed before ends there.
     panel->fill(opening.transaction);
@@ -237,8 +254,10 @@ void AccountSpends::onPsbtShown() {
     }
     auto opening = take();
     if (auto *panel = send(); panel != nullptr) {
+        watch(panel);
         panel->setOrigin(opening.origin);
     }
+    holdShown(opening.reqId, opening.record, opening.txid);
     showSend();
     emit m_account->spendOpened(opening.reqId);
     emit m_account->spendSaved(opening.reqId, opening.txid);
@@ -246,6 +265,7 @@ void AccountSpends::onPsbtShown() {
 
 void AccountSpends::onSpendSaved(const QString &txid) {
     if (auto reqId = std::exchange(m_filled, 0); reqId != 0) {
+        holdShown(reqId, m_controller->activeRecordId(), txid);
         emit m_account->spendSaved(reqId, txid);
     }
 }
@@ -254,4 +274,25 @@ void AccountSpends::onStartedOver() {
     if (auto reqId = std::exchange(m_filled, 0); reqId != 0) {
         emit m_account->cancelled(reqId);
     }
+    // The user may open again the PSBT Send already holds.
+    if (m_shown.record != m_controller->activeRecordId()) {
+        onReleased();
+    }
+}
+
+void AccountSpends::onReleased() {
+    auto shown = std::exchange(m_shown, {});
+    if (shown.requests.isEmpty()) {
+        return;
+    }
+    // Read after what the user did last is saved. Nothing is told when the account closes.
+    m_controller->readSavedPsbt(
+        shown.record, [account = QPointer<IAccount>(m_account), shown](const auto &read) {
+            auto txid = read.is_ok ? toQString(read.entry.txid) : shown.txid;
+            for (auto reqId : shown.requests) {
+                if (account != nullptr) {
+                    emit account->spendClosed(reqId, txid, read.is_ok && read.entry.own_signed);
+                }
+            }
+        });
 }
