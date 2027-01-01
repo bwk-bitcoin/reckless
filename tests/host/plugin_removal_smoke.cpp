@@ -4,6 +4,7 @@
 #include "PluginBundleFixture.h"
 #include "PluginStopProbe.h"
 #include "catalog/Button.h"
+#include "catalog/SelectRow.h"
 #include "catalog/feedback/Spinner.h"
 #include "catalog/inputs/Toggle.h"
 #include "host/HostWidgets.h"
@@ -696,6 +697,53 @@ void shotWindow(QWidget *window, const QString &shots, const QString &name) {
             "capture the whole window with the access modal");
 }
 
+// However many versions were answered, the rows keep their height and scroll, the text
+// above them and Close staying in the modal.
+void accessRowsScroll(QWidget *window, QPushButton *access, const QString &id) {
+    constexpr int MANY = 30;
+    int versions = static_cast<int>(::app_plugin_history(rust::String(id.toStdString())).size());
+    for (int count : {versions, 5, MANY}) {
+        for (; versions < count; ++versions) {
+            auto request = ::app_plugin_access_request(
+                rust::String(id.toStdString()),
+                rust::String(
+                    QStringLiteral("%1").arg(versions, 64, 16, QLatin1Char('0')).toStdString()));
+            require(request.is_ok, "the grant request of an earlier version reads the app state");
+            auto answer = request.access;
+            answer.state = PluginGrant::Denied;
+            require(::app_set_plugin_access(answer, request.storage_epoch).empty(),
+                    "the answer of an earlier version is saved");
+        }
+        access->click();
+        QPointer<modal::AccessSettings> modal = accessModal(window);
+        require(modal != nullptr, "the access modal opens");
+        waitForAccess(modal);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        auto rows = modal->findChildren<catalog::SelectRow *>();
+        require(rows.size() == count, "one row per version answered");
+        for (auto *row : rows) {
+            require(row->height() >= row->heightForWidth(row->width()) &&
+                        row->height() >= row->minimumSizeHint().height(),
+                    "a row keeps its full height");
+        }
+        auto *close = visibleButton(modal, QStringLiteral("Close"));
+        require(
+            modal->rect().contains(QRect(close->mapTo(modal.data(), QPoint(0, 0)), close->size())),
+            "Close stays in the modal");
+        auto *scroll = modal->findChild<QScrollArea *>();
+        require(scroll != nullptr && scroll->y() > 0, "the text stays above the rows");
+        require(modal->frameGeometry().height() <= modal->screen()->availableGeometry().height(),
+                "the modal fits the screen");
+        if (count == MANY) {
+            require(scroll->verticalScrollBar()->maximum() > 0, "many rows scroll");
+        }
+        close->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        require(modal.isNull(), "Close ends the access modal");
+    }
+}
+
 void accessModalOverSettings(QWidget *window, modal::AppSettings *settings,
                              PluginRegistry *registry, const QString &id, const QByteArray &bytes,
                              const QString &shots) {
@@ -785,6 +833,7 @@ void accessModalOverSettings(QWidget *window, modal::AppSettings *settings,
     }
     Theme::get()->setMode(ThemeMode::Light);
     Theme::get()->apply();
+    accessRowsScroll(window, access, id);
     // Removed while it is open: the modal closes by itself.
     access->click();
     QPointer<modal::AccessSettings> open = accessModal(window);

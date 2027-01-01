@@ -5,6 +5,7 @@
 #include "catalog/SelectRow.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/ModalActions.h"
+#include "catalog/containers/ScrollArea.h"
 #include "catalog/display/Label.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/feedback/Spinner.h"
@@ -115,15 +116,23 @@ void AccessSettings::connectAccess() {
 }
 
 auto AccessSettings::viewAccess() -> QWidget * {
-    auto *column = (new qontrol::Column)
-                       ->spacing(resolve(Spacing::M))
-                       ->push(m_access_text)
-                       ->push(m_notice)
-                       ->push(m_busy)
-                       ->push(m_rows)
-                       ->push(m_empty);
+    int inset = catalog::ScrollArea::insetH();
+    // Inset as the rows are by the scroll area's gutter: as wide as them.
+    auto *fixed = (new qontrol::Column)
+                      ->margins(inset, 0, inset, 0)
+                      ->spacing(resolve(Spacing::M))
+                      ->push(m_access_text)
+                      ->push(m_notice)
+                      ->push(m_busy)
+                      ->push(m_empty);
+    // One row per version answered: only the rows scroll once the screen is full.
+    auto *scroll = new catalog::ScrollArea;
+    scroll->setFitContent(true);
+    scroll->setWidget(m_rows);
+    auto *column =
+        (new qontrol::Column)->spacing(resolve(Spacing::M))->push(fixed)->push(scroll, 1);
     // The main view's width, whatever the rows hold.
-    column->setFixedWidth(metric::SETTINGS_BODY_WIDTH);
+    column->setFixedWidth(catalog::ScrollArea::widthAround(metric::SETTINGS_BODY_WIDTH));
     return column;
 }
 
