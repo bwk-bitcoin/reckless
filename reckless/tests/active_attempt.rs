@@ -12,8 +12,14 @@ use bitcoin::{
     Amount, NetworkKind, OutPoint, Transaction, TxIn, TxOut, Txid,
 };
 use bwk::{
-    account::Account as BwkAccount, bwk_descriptor::descriptor::Descriptor,
-    bwk_keys::nums::bip341_nums, bwk_sign::hot_signer::HotSigner, bwk_tx::bwk_psbt::PsbtV2,
+    account::Account as BwkAccount,
+    bwk_descriptor::descriptor::Descriptor,
+    bwk_keys::nums::bip341_nums,
+    bwk_sign::hot_signer::HotSigner,
+    bwk_tx::bwk_psbt::{
+        musig::{musig_input_partial_sigs, musig_input_pub_nonces},
+        PsbtV2,
+    },
 };
 use reckless::{
     Config, KeyRouteKind, MusigAccount, MusigRound, Network, Output, TransactionTemplate,
@@ -572,6 +578,87 @@ fn endpoint_commands_still_refuse_accounts_that_never_initialized() {
         !musig.endpoint_result().is_ok && !musig.endpoint_result().error.is_empty(),
         "MuSig refusal is explicit"
     );
+}
+
+/// The MuSig2 nonces and partial signatures of the PSBT `psbt_v2_hex`.
+fn round_of(psbt_v2_hex: &str) -> usize {
+    PsbtV2::deserialize(&hex::decode(psbt_v2_hex).expect("PSBT hex"))
+        .expect("PSBT")
+        .inputs
+        .iter()
+        .map(|input| {
+            musig_input_pub_nonces(&input.psbt).expect("nonces").len()
+                + musig_input_partial_sigs(&input.psbt).expect("shares").len()
+        })
+        .sum()
+}
+
+#[test]
+fn an_overwritten_musig_psbt_starts_over_and_is_signed_to_the_end() {
+    let fixture = Funded::new(Policy::Musig);
+    // The nonces of both keys are in, and the PSBT is closed.
+    let former = fixture.sign_attempt(&fixture.prepared, false);
+    let fixture = fixture.restart();
+    assert!(round_of(&former) > 0, "the first round is in");
+
+    for output_changed in [true, false] {
+        let mut psbt = PsbtV2::deserialize(&hex::decode(&former).expect("PSBT hex")).expect("PSBT");
+        if output_changed {
+            psbt.outputs[0].amount -= Amount::from_sat(500);
+        }
+        let given = hex::encode(psbt.serialize().expect("PSBTv2"));
+        let saved = fixture.account.overwrite_psbt(&fixture.id, &given);
+        assert!(
+            saved.is_ok && saved.save_error.is_empty(),
+            "overwritten: {} {}",
+            saved.error,
+            saved.save_error
+        );
+        assert_eq!(
+            fixture.attempts(),
+            vec![(0, true, 0)],
+            "one attempt, nothing signed"
+        );
+        let record = fixture.account.restore_saved_psbt(&fixture.id).entry.record;
+        assert_eq!(
+            round_of(&record.current_psbt_v2_hex),
+            0,
+            "no nonce of the former attempt is left"
+        );
+        let attempt = |psbt: &str| {
+            let psbt = PsbtV2::deserialize(&hex::decode(psbt).expect("PSBT hex")).expect("PSBT");
+            let mut fields = psbt.proprietary.into_iter();
+            fields.find(|(key, _)| key.prefix == b"RECKLESS_MUSIG_ATTEMPT")
+        };
+        let fresh = attempt(&record.current_psbt_v2_hex);
+        assert!(
+            fresh.is_some() && fresh != attempt(&former),
+            "another attempt, even for the same transaction"
+        );
+    }
+
+    let fixture = fixture.restart();
+    let opened = fixture.account.activate_saved_psbt(&fixture.id);
+    assert!(opened.is_ok, "opened: {}", opened.error);
+    let mut snapshot = fixture.account.active_attempt();
+    for signer in [0, 1, 0, 1] {
+        assert!(snapshot.tx_hex.is_empty(), "not before both rounds");
+        let answer = fixture.sign(signer, &snapshot.psbt_v2_hex);
+        snapshot = fixture.account.accept_signed_progress(&answer);
+        assert!(
+            snapshot.is_ok && snapshot.finalize_error.is_empty(),
+            "answer of key {signer}: {} {}",
+            snapshot.error,
+            snapshot.finalize_error
+        );
+    }
+    let tx: Transaction = deserialize_hex(&snapshot.tx_hex).expect("finalized transaction");
+    assert_eq!(
+        tx.compute_txid().to_string(),
+        opened.entry.txid,
+        "signed to the end"
+    );
+    fixture.finish();
 }
 
 #[test]

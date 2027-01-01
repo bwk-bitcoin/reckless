@@ -52,8 +52,9 @@ public:
     // and psbtSaved() the others, as IAccount tells them.
     void readPsbts(ReqId req_id);
     void addPsbt(ReqId req_id, const QByteArray &psbt);
-    void mergePsbt(ReqId req_id, const QByteArray &psbt);
-    virtual void setPsbtTemplate(ReqId req_id, const QString &txid,
+    void mergePsbt(ReqId req_id, const QString &id, const QByteArray &psbt);
+    void overwritePsbt(ReqId req_id, const QString &id, const QString &psbt_v2_hex);
+    virtual void setPsbtTemplate(ReqId req_id, const QString &id,
                                  const backend::TransactionTemplate &tx) = 0;
 
 signals:
@@ -68,9 +69,8 @@ signals:
     void psbtImported(SavedPsbtImport result);
     void psbtsRead(ReqId req_id, SavedPsbtList result);
     void psbtSaved(ReqId req_id, SavedPsbtImport result);
-    // The saved PSBT `txid` names was created, changed or deleted: by its hex txid, its
-    // unique id while that is not known.
-    void psbtChanged(QString txid);
+    // The saved PSBT `id` was created, changed or deleted.
+    void psbtChanged(QString id);
 
 public slots:
     // Shows the panel `name`.
@@ -88,7 +88,8 @@ protected:
         std::function<SavedPsbtMutation(const std::string &, const std::string &)> label;
         std::function<SavedPsbtMutation()> retry;
         std::function<SavedPsbtImport(const QByteArray &)> import;
-        std::function<SavedPsbtImport(const QByteArray &)> merge;
+        std::function<SavedPsbtImport(const std::string &, const QByteArray &)> merge;
+        std::function<SavedPsbtImport(const std::string &, const std::string &)> overwrite;
         std::function<rust::Vec<rust::String>()> takeChanged;
     };
 
@@ -107,7 +108,13 @@ protected:
             .import =
                 [account](const QByteArray &text) { return account->import_psbt(bytesOf(text)); },
             .merge =
-                [account](const QByteArray &text) { return account->merge_psbt(bytesOf(text)); },
+                [account](const std::string &id, const QByteArray &text) {
+                    return account->merge_psbt(id, bytesOf(text));
+                },
+            .overwrite =
+                [account](const std::string &id, const std::string &psbt) {
+                    return account->overwrite_psbt(id, psbt);
+                },
             .takeChanged = [account] { return account->take_changed_psbts(); },
         };
     }

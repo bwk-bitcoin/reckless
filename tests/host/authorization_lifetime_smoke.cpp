@@ -115,7 +115,13 @@ public:
         return PSBT_REQUEST;
     }
 
-    auto updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+    auto savedPsbt([[maybe_unused]] const QString &id) -> ReqId override {
+        ++psbts;
+        return PSBT_REQUEST;
+    }
+
+    auto updatePsbt([[maybe_unused]] const QString &id, [[maybe_unused]] const QString &psbt_v2_hex,
+                    [[maybe_unused]] bool overwrite) -> ReqId override {
         ++psbts;
         return PSBT_REQUEST;
     }
@@ -125,7 +131,7 @@ public:
         return PSBT_REQUEST;
     }
 
-    auto setPsbtTemplate([[maybe_unused]] const QString &txid,
+    auto setPsbtTemplate([[maybe_unused]] const QString &id,
                          [[maybe_unused]] const backend::TransactionTemplate &transaction)
         -> ReqId override {
         ++psbts;
@@ -268,14 +274,14 @@ void forwardTransactions(HostImpl *host, IModule *module) {
     require(request == ClosingAccount::TRANSACTION_REQUEST && target.transactions == 1,
             "the request reaches the account");
     emit target.IAccount::transaction(request + 1, details);
-    require(spy.txids().isEmpty(), "another caller's answer is not passed on");
+    require(spy.ids().isEmpty(), "another caller's answer is not passed on");
     emit target.IAccount::transaction(request, details);
     emit target.IAccount::transaction(request, details);
-    require(spy.txids() == QStringList{details.txid}, "its own is, once");
+    require(spy.ids() == QStringList{details.txid}, "its own is, once");
 
     handle.cancelRequest(handle.transaction(details.txid));
     emit target.IAccount::transaction(request, details);
-    require(spy.txids().size() == 1, "a cancelled request is not answered");
+    require(spy.ids().size() == 1, "a cancelled request is not answered");
 
     setAccountGrant(module, PluginGrant::Denied);
     require(handle.transaction(details.txid) == 0 && target.transactions == 2 &&
@@ -298,7 +304,7 @@ void setExtraGrants(IModule *module, PluginGrant labels, PluginGrant psbts) {
 // with the PSBTs grant.
 void openedSpendIsAnsweredUntilClosed(HostImpl *host, IModule *module) {
     const auto request = ClosingAccount::SPEND_REQUEST;
-    const auto txid = QStringLiteral("ab");
+    const auto id = QStringLiteral("ab");
     for (bool allowed : {true, false}) {
         ClosingAccount target;
         host::AccountHandle handle(host, module, module, &target);
@@ -312,14 +318,14 @@ void openedSpendIsAnsweredUntilClosed(HostImpl *host, IModule *module) {
         setExtraGrants(module, PluginGrant::Denied,
                        allowed ? PluginGrant::Allowed : PluginGrant::Denied);
         require(handle.openSpend({}) == request, "the Accounts grant alone opens a spend");
-        emit target.spendSaved(request + 1, txid);
+        emit target.spendSaved(request + 1, id);
         emit target.spendOpened(request);
-        require(spy.answers() == 1 && spy.txids().isEmpty(), "the spend is told open");
-        emit target.spendSaved(request, txid);
-        emit target.spendClosed(request, txid, true);
-        emit target.spendClosed(request, txid, true);
-        require(spy.txids() ==
-                    (allowed ? QStringList{txid, txid + QStringLiteral(" signed")} : QStringList{}),
+        require(spy.answers() == 1 && spy.ids().isEmpty(), "the spend is told open");
+        emit target.spendSaved(request, id);
+        emit target.spendClosed(request, id, true);
+        emit target.spendClosed(request, id, true);
+        require(spy.ids() ==
+                    (allowed ? QStringList{id, id + QStringLiteral(" signed")} : QStringList{}),
                 "its transaction is told saved, then closed once, with the PSBTs grant only");
     }
 }
@@ -340,12 +346,13 @@ void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
 
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
     require(handle.setLabel(kind, QStringLiteral("ab"), QStringLiteral("rent")) == 0 &&
-                handle.savedPsbts() == 0 && handle.updatePsbt(QStringLiteral("00")) == 0 &&
+                handle.savedPsbts() == 0 && handle.savedPsbt(QStringLiteral("ab")) == 0 &&
+                handle.updatePsbt(QStringLiteral("ab"), QStringLiteral("00"), false) == 0 &&
                 handle.addPsbt(QStringLiteral("00")) == 0 &&
                 handle.setPsbtTemplate(QString(), {}) == 0 &&
                 handle.openSpendPsbt(QStringLiteral("00")) == 0,
             "the Accounts grant alone gives neither the labels nor the PSBTs");
-    require(target.labels == 0 && target.psbts == 0 && spy.refusals() == 6,
+    require(target.labels == 0 && target.psbts == 0 && spy.refusals() == 7,
             "the account is not asked, each refusal is told");
 
     setExtraGrants(module, PluginGrant::Allowed, PluginGrant::Denied);
@@ -356,13 +363,21 @@ void labelsAndPsbtsTakeTheirGrant(HostImpl *host, IModule *module) {
     emit target.labelSaved(ClosingAccount::LABEL_REQUEST);
     require(spy.answers() == 1, "the saved label is answered");
     emit target.psbtChanged(QStringLiteral("ab"));
-    require(spy.txids().isEmpty(), "a changed PSBT is not told without the PSBTs grant");
+    require(spy.ids().isEmpty(), "a changed PSBT is not told without the PSBTs grant");
 
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Allowed);
-    require(handle.updatePsbt(QStringLiteral("00")) == ClosingAccount::PSBT_REQUEST,
-            "the PSBTs grant gives them");
+    QObject::connect(&handle, qOverload<ReqId, plugin::SavedPsbt>(&IAccount::savedPsbt), &spy,
+                     &TransactionSpy::onSavedPsbt, qontrol::UNIQUE);
+    require(handle.savedPsbt(QStringLiteral("ab")) == ClosingAccount::PSBT_REQUEST,
+            "the PSBTs grant gives one");
+    emit target.IAccount::savedPsbt(ClosingAccount::PSBT_REQUEST, {.id = QStringLiteral("one")});
+    require(spy.ids() == QStringList{QStringLiteral("one")}, "which is answered");
+    require(handle.updatePsbt(QStringLiteral("ab"), QStringLiteral("00"), true) ==
+                ClosingAccount::PSBT_REQUEST,
+            "and changes one");
     emit target.psbtChanged(QStringLiteral("ab"));
-    require(spy.txids() == QStringList{QStringLiteral("ab")}, "and tells the ones that change");
+    require(spy.ids() == QStringList({QStringLiteral("one"), QStringLiteral("ab")}),
+            "and tells the ones that change");
     setExtraGrants(module, PluginGrant::Denied, PluginGrant::Denied);
     emit target.psbtSaved(ClosingAccount::PSBT_REQUEST, QStringLiteral("ab"));
     require(spy.answers() == 1, "a grant withdrawn meanwhile withholds the answer");
@@ -508,24 +523,28 @@ void AuthorizationLifetimeDriver::onName([[maybe_unused]] ReqId request,
 
 void TransactionSpy::onTransaction([[maybe_unused]] ReqId request,
                                    const plugin::TransactionDetails &transaction) {
-    m_txids.append(transaction.txid);
+    m_ids.append(transaction.txid);
 }
 
 void TransactionSpy::onAnswered([[maybe_unused]] ReqId request) {
     ++m_answers;
 }
 
-void TransactionSpy::onSpendSaved([[maybe_unused]] ReqId request, const QString &txid) {
-    m_txids.append(txid);
+void TransactionSpy::onSavedPsbt([[maybe_unused]] ReqId request, const plugin::SavedPsbt &psbt) {
+    m_ids.append(psbt.id);
 }
 
-void TransactionSpy::onSpendClosed([[maybe_unused]] ReqId request, const QString &txid,
+void TransactionSpy::onSpendSaved([[maybe_unused]] ReqId request, const QString &id) {
+    m_ids.append(id);
+}
+
+void TransactionSpy::onSpendClosed([[maybe_unused]] ReqId request, const QString &id,
                                    bool own_signed) {
-    m_txids.append(own_signed ? txid + QStringLiteral(" signed") : txid);
+    m_ids.append(own_signed ? id + QStringLiteral(" signed") : id);
 }
 
-void TransactionSpy::onPsbtChanged(const QString &txid) {
-    m_txids.append(txid);
+void TransactionSpy::onPsbtChanged(const QString &id) {
+    m_ids.append(id);
 }
 
 void TransactionSpy::onError(std::optional<ReqId> request,

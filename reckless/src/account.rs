@@ -1295,10 +1295,11 @@ impl Account {
         }
     }
 
-    /// The transaction `psbt` states, which must spend at least one of the account's unspent
-    /// coins: a recipient per output, the silent payment change left out, the absolute fee and
-    /// the inputs of the account.
+    /// The transaction `psbt` states, which must spend at least one of the account's coins: a
+    /// recipient per output, the silent payment change left out, the absolute fee and the inputs
+    /// of the account.
     pub(crate) fn stated_template(&self, psbt: &PsbtV2) -> Result<TransactionTemplate, String> {
+        const AMOUNTS: &str = "The amounts of the PSBT are not valid";
         let inner = self.inner.as_ref().ok_or(NOT_INITIALIZED)?;
         let coins = self.coins();
         let mut input_outpoints = Vec::new();
@@ -1310,13 +1311,10 @@ impl Account {
                     .ok_or_else(|| format!("The PSBT does not tell the amount of {outpoint}"))?
                     .value
                     .to_sat();
-                input_total += value;
+                input_total = input_total.checked_add(value).ok_or(AMOUNTS)?;
                 continue;
             };
-            if coin.spent {
-                return Err(format!("The PSBT spends {outpoint}, a coin already spent"));
-            }
-            input_total += coin.value;
+            input_total = input_total.checked_add(coin.value).ok_or(AMOUNTS)?;
             input_outpoints.push(outpoint);
         }
         if input_outpoints.is_empty() {
@@ -1327,7 +1325,7 @@ impl Account {
         let mut output_total: u64 = 0;
         for (index, output) in psbt.outputs.iter().enumerate() {
             let amount = output.amount.to_sat();
-            output_total += amount;
+            output_total = output_total.checked_add(amount).ok_or(AMOUNTS)?;
             let address = match sp_v0_output(&output.psbt)
                 .map_err(|e| format!("Output #{index} has invalid silent payment fields: {e:?}"))?
             {
@@ -1348,9 +1346,8 @@ impl Account {
                 None => output
                     .script_pubkey
                     .as_ref()
-                    .and_then(|script| bitcoin::Address::from_script(script, inner.network).ok())
-                    .ok_or_else(|| format!("Output #{index} pays a script with no address"))?
-                    .to_string(),
+                    .and_then(|script| sp_signing::recipient_of(script, inner.network))
+                    .ok_or_else(|| format!("Output #{index} pays a script with no address"))?,
             };
             outputs.push(Output {
                 address,

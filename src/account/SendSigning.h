@@ -48,8 +48,8 @@ signals:
     void lockedChanged(bool locked);
     // estimatesFee() changed.
     void estimateChanged();
-    // The transaction is saved, signing started: as plugin::SavedPsbt::txid `txid`.
-    void saved(QString txid);
+    // The transaction is saved, signing started.
+    void saved();
     // The transaction was broadcast: Send starts over with empty payments and coins.
     void sent();
 };

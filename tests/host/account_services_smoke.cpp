@@ -1380,6 +1380,8 @@ public:
                 qontrol::UNIQUE);
         connect(account, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
                 &PublicReplies::onSavedPsbts, qontrol::UNIQUE);
+        connect(account, qOverload<ReqId, plugin::SavedPsbt>(&IAccount::savedPsbt), this,
+                &PublicReplies::onSavedPsbt, qontrol::UNIQUE);
         connect(account, &IAccount::psbtSaved, this, &PublicReplies::onPsbtSaved, qontrol::UNIQUE);
         connect(account, &IAccount::labelSaved, this, &PublicReplies::onLabelSaved,
                 qontrol::UNIQUE);
@@ -1396,12 +1398,12 @@ public:
     QHash<ReqId, QStringList> txids;
     QHash<ReqId, plugin::TransactionDetails> transactions;
     QHash<ReqId, QList<plugin::SavedPsbt>> psbts;
-    // The txid each PSBT request answered.
+    // The id each PSBT request answered.
     QHash<ReqId, QString> saved;
     QList<ReqId> labelled;
     QList<ReqId> opened;
     QList<ReqId> cancelled;
-    // The txid of each spend closed, and whether the account's part is signed.
+    // The id of each spend closed, and whether the account's part is signed.
     QHash<ReqId, std::pair<QString, bool>> closed;
     QList<ReqId> errors;
     QList<plugin::Coin> pushed;
@@ -1425,8 +1427,12 @@ public slots:
         psbts.insert(req_id, listed);
     }
 
-    void onPsbtSaved(ReqId req_id, const QString &txid) {
-        saved.insert(req_id, txid);
+    void onSavedPsbt(ReqId req_id, const plugin::SavedPsbt &psbt) {
+        psbts.insert(req_id, {psbt});
+    }
+
+    void onPsbtSaved(ReqId req_id, const QString &id) {
+        saved.insert(req_id, id);
     }
 
     void onLabelSaved(ReqId req_id) {
@@ -1437,16 +1443,16 @@ public slots:
         opened.append(req_id);
     }
 
-    void onSpendClosed(ReqId req_id, const QString &txid, bool own_signed) {
-        closed.insert(req_id, {txid, own_signed});
+    void onSpendClosed(ReqId req_id, const QString &id, bool own_signed) {
+        closed.insert(req_id, {id, own_signed});
     }
 
     void onCancelled(ReqId req_id) {
         cancelled.append(req_id);
     }
 
-    void onPsbtChanged(const QString &txid) {
-        changed.append(txid);
+    void onPsbtChanged(const QString &id) {
+        changed.append(id);
     }
 
     void onError(std::optional<ReqId> req_id, [[maybe_unused]] const QString &message) {
@@ -1796,21 +1802,21 @@ auto payment(const QStringList &inputs) -> backend::TransactionTemplate {
             .feeRate = 2.0};
 }
 
-// The PSBTs the public account saves, by txid.
+// The PSBTs the public account saves, by id.
 auto publicPsbts(IAccount *account, PublicReplies &replies) -> QHash<QString, plugin::SavedPsbt> {
     auto request = account->savedPsbts();
     waitFor([&replies, request] { return replies.psbts.contains(request); },
             "the saved PSBTs are listed");
-    QHash<QString, plugin::SavedPsbt> byTxid;
+    QHash<QString, plugin::SavedPsbt> byId;
     for (const auto &psbt : replies.psbts.value(request)) {
-        byTxid.insert(psbt.txid, psbt);
+        byId.insert(psbt.id, psbt);
     }
-    return byTxid;
+    return byId;
 }
 
 // Through the public account, as a plugin does: a label is set, and a PSBT is built from a
-// template, changed, then merged into, its change revealed to the backend first. The spend
-// finalized before stays as it is.
+// template, changed, overwritten, then merged into, its change revealed to the backend first.
+// The spend finalized before stays as it is.
 void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
     auto *account = publicAccount();
     PublicReplies replies(account);
@@ -1842,27 +1848,57 @@ void labelsAndPsbtsOverChain(backend::IBlockchain *chain) {
     auto changed = account->setPsbtTemplate(first, transaction);
     waitFor([&replies, changed] { return replies.saved.contains(changed); },
             "the changed template is saved");
-    auto second = replies.saved.value(changed);
+    auto former = psbts.value(first).txid;
     psbts = publicPsbts(account, replies);
-    require(psbts.size() == 2 && !psbts.contains(first) &&
-                psbts.value(second).transaction.outputs.first().amount == 30000,
-            "it takes the place of the first one");
-    auto told = std::exchange(replies.changed, {});
-    require(told.size() == 2 && told.contains(first) && told.contains(second),
-            "both the transaction replaced and the new one are told");
+    require(replies.saved.value(changed) == first && psbts.size() == 2 &&
+                psbts.value(first).txid != former &&
+                psbts.value(first).transaction.outputs.first().amount == 30000,
+            "another transaction, under the same id");
+    require(std::exchange(replies.changed, {}) == QStringList{first}, "told once");
 
-    auto merged = account->addPsbt(psbts.value(second).psbtV2Hex);
+    auto other = account->setPsbtTemplate(QString(), payment({}));
+    waitFor([&replies, other] { return replies.saved.contains(other); }, "another is saved");
+    auto second = replies.saved.value(other);
+    auto content = publicPsbts(account, replies).value(second).psbtV2Hex;
+    replies.changed.clear();
+    auto overwritten = account->updatePsbt(first, content, true);
+    waitFor([&replies, overwritten] { return replies.saved.contains(overwritten); },
+            "the PSBT is overwritten");
+    psbts = publicPsbts(account, replies);
+    require(replies.saved.value(overwritten) == first && psbts.size() == 3 &&
+                psbts.value(first).txid == psbts.value(second).txid &&
+                psbts.value(first).transaction.outputs.first().amount == 40000,
+            "one transaction is saved twice, under two ids");
+    require(std::exchange(replies.changed, {}) == QStringList{first}, "only one changed");
+    auto read = account->savedPsbt(first);
+    waitFor([&replies, read] { return replies.psbts.contains(read); }, "one is read");
+    require(replies.psbts.value(read).first().id == first &&
+                replies.psbts.value(read).first().psbtV2Hex == psbts.value(first).psbtV2Hex,
+            "the one asked for");
+
+    auto merged = account->addPsbt(content);
     waitFor([&replies, merged] { return replies.saved.contains(merged); }, "the PSBT is taken");
-    require(replies.saved.value(merged) == second && publicPsbts(account, replies).size() == 2,
-            "a PSBT already saved is merged, not added");
+    require(replies.saved.value(merged) == second && publicPsbts(account, replies).size() == 3,
+            "a PSBT already saved is merged into the newest, not added");
 
     require(replies.errors.isEmpty(), "nothing failed so far");
-    QList<ReqId> refused{account->setPsbtTemplate(first, transaction),
-                         account->setPsbtTemplate(before.begin()->txid, transaction),
-                         account->updatePsbt(QStringLiteral("00"))};
-    waitFor([&replies] { return replies.errors.size() == 3; }, "the refusals are told");
+    auto finalized = before.begin()->id;
+    QList<ReqId> refused{account->setPsbtTemplate(psbts.value(first).txid, transaction),
+                         account->setPsbtTemplate(finalized, transaction),
+                         account->savedPsbt(psbts.value(first).txid),
+                         account->updatePsbt(first, QStringLiteral("00")),
+                         account->updatePsbt(first, QStringLiteral("00"), true),
+                         account->updatePsbt(finalized, content, true)};
+    waitFor([&replies] { return replies.errors.size() == 6; }, "the refusals are told");
     require(replies.errors == refused,
-            "a PSBT gone, a finalized one and a text that is no PSBT are refused");
+            "a txid, a finalized PSBT and a text that is no PSBT are refused");
+    require(publicPsbts(account, replies).value(first).psbtV2Hex == psbts.value(first).psbtV2Hex &&
+                replies.changed.isEmpty(),
+            "the refused one is as it was");
+    // Each transaction saved once again.
+    auto restored = account->setPsbtTemplate(first, transaction);
+    waitFor([&replies, restored] { return replies.saved.contains(restored); },
+            "the first one is changed back");
     chain->setProperty("revealed", QVariant());
 }
 
@@ -1926,7 +1962,7 @@ void openedSpends(MusigAccountWidget *widget) {
     }
     auto opened = account->openSpendPsbt(draft.psbtV2Hex);
     waitFor([&replies, opened] { return replies.saved.contains(opened); }, "the PSBT opens");
-    require(replies.opened.last() == opened && replies.saved.value(opened) == draft.txid &&
+    require(replies.opened.last() == opened && replies.saved.value(opened) == draft.id &&
                 send->isLocked(),
             "Send holds it, to sign and not to change");
     replies.errors.clear();
@@ -1938,8 +1974,8 @@ void openedSpends(MusigAccountWidget *widget) {
     require(replies.closed.isEmpty(), "the PSBT open stays so for both requests");
     controller->cancelSigning();
     waitFor([&replies] { return replies.closed.size() == 2; }, "both are told it is closed");
-    require(replies.closed.value(opened) == std::pair(draft.txid, false) &&
-                replies.closed.value(again) == std::pair(draft.txid, false),
+    require(replies.closed.value(opened) == std::pair(draft.id, false) &&
+                replies.closed.value(again) == std::pair(draft.id, false),
             "the PSBT left unsigned, the account's part is not done");
 
     auto deleted = account->openSpendPsbt(draft.psbtV2Hex);

@@ -723,6 +723,8 @@ AccountHandle::AccountHandle(HostImpl *host, IModule *module, IModule *owner, IA
             &AccountHandle::onTransaction, qontrol::UNIQUE);
     connect(target, qOverload<ReqId, QList<plugin::SavedPsbt>>(&IAccount::savedPsbts), this,
             &AccountHandle::onSavedPsbts, qontrol::UNIQUE);
+    connect(target, qOverload<ReqId, plugin::SavedPsbt>(&IAccount::savedPsbt), this,
+            &AccountHandle::onSavedPsbt, qontrol::UNIQUE);
     connect(target, &IAccount::psbtSaved, this, &AccountHandle::onPsbtSaved, qontrol::UNIQUE);
     connect(target, &IAccount::psbtChanged, this, &AccountHandle::onPsbtChanged, qontrol::UNIQUE);
     connect(target, &IAccount::labelSaved, this, &AccountHandle::onLabelSaved, qontrol::UNIQUE);
@@ -911,16 +913,23 @@ ReqId AccountHandle::addPsbt(const QString &psbt_v2_hex) {
                    Grant::Psbts);
 }
 
-ReqId AccountHandle::setPsbtTemplate(const QString &txid,
+ReqId AccountHandle::setPsbtTemplate(const QString &id,
                                      const backend::TransactionTemplate &transaction) {
-    return forward([&txid, &transaction](
-                       IAccount *account) { return account->setPsbtTemplate(txid, transaction); },
+    return forward([&id, &transaction](
+                       IAccount *account) { return account->setPsbtTemplate(id, transaction); },
                    Grant::Psbts);
 }
 
-ReqId AccountHandle::updatePsbt(const QString &psbt_v2_hex) {
-    return forward([&psbt_v2_hex](IAccount *account) { return account->updatePsbt(psbt_v2_hex); },
-                   Grant::Psbts);
+ReqId AccountHandle::updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite) {
+    return forward(
+        [&id, &psbt_v2_hex, overwrite](IAccount *account) {
+            return account->updatePsbt(id, psbt_v2_hex, overwrite);
+        },
+        Grant::Psbts);
+}
+
+ReqId AccountHandle::savedPsbt(const QString &id) {
+    return forward([&id](IAccount *account) { return account->savedPsbt(id); }, Grant::Psbts);
 }
 
 ReqId AccountHandle::raw(const QByteArray &request) {
@@ -986,12 +995,16 @@ void AccountHandle::onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &p
     relay(req_id, [this, req_id, psbts]() { emit IAccount::savedPsbts(req_id, psbts); });
 }
 
-void AccountHandle::onPsbtSaved(ReqId req_id, const QString &txid) {
-    relay(req_id, [this, req_id, txid]() { emit psbtSaved(req_id, txid); });
+void AccountHandle::onSavedPsbt(ReqId req_id, const plugin::SavedPsbt &psbt) {
+    relay(req_id, [this, req_id, psbt]() { emit IAccount::savedPsbt(req_id, psbt); });
 }
 
-void AccountHandle::onPsbtChanged(const QString &txid) {
-    relay(std::nullopt, [this, txid]() { emit psbtChanged(txid); }, Grant::Psbts);
+void AccountHandle::onPsbtSaved(ReqId req_id, const QString &id) {
+    relay(req_id, [this, req_id, id]() { emit psbtSaved(req_id, id); });
+}
+
+void AccountHandle::onPsbtChanged(const QString &id) {
+    relay(std::nullopt, [this, id]() { emit psbtChanged(id); }, Grant::Psbts);
 }
 
 void AccountHandle::onLabelSaved(ReqId req_id) {
@@ -1010,13 +1023,13 @@ void AccountHandle::onSpendOpened(ReqId req_id) {
     relay(req_id, [this, req_id]() { emit spendOpened(req_id); }, Grant::Account, false);
 }
 
-void AccountHandle::onSpendSaved(ReqId req_id, const QString &txid) {
-    relaySpend(req_id, [this, req_id, txid]() { emit spendSaved(req_id, txid); }, false);
+void AccountHandle::onSpendSaved(ReqId req_id, const QString &id) {
+    relaySpend(req_id, [this, req_id, id]() { emit spendSaved(req_id, id); }, false);
 }
 
-void AccountHandle::onSpendClosed(ReqId req_id, const QString &txid, bool own_signed) {
+void AccountHandle::onSpendClosed(ReqId req_id, const QString &id, bool own_signed) {
     relaySpend(
-        req_id, [this, req_id, txid, own_signed]() { emit spendClosed(req_id, txid, own_signed); },
+        req_id, [this, req_id, id, own_signed]() { emit spendClosed(req_id, id, own_signed); },
         true);
 }
 

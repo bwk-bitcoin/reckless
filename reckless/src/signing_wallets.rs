@@ -17,10 +17,12 @@ use crate::{
     coordination::variant_signers,
     ffi::{
         MusigCosignerStatus, MusigExternalPath, MusigExternalWallet, MusigPreimage, MusigRound,
-        MusigRoundStatus, RustExternalInput, RustWalletRegistration, TransactionTemplate,
+        MusigRoundStatus, Network, RustExternalInput, RustWalletRegistration, TransactionTemplate,
     },
     keys::{
-        bridge::merge_signed_psbt, musig_sessions::descriptor, psbt::ordinary_signature_complete,
+        bridge::{merge_signed_psbt, musig_session_restart},
+        musig_sessions::{descriptor, is_musig},
+        psbt::ordinary_signature_complete,
     },
     musig::decode_psbt,
 };
@@ -471,6 +473,28 @@ pub(crate) fn musig_descriptors(wallets: &[MusigExternalWallet]) -> Vec<&str> {
             !text.is_empty() && descriptor(text).is_ok_and(|descriptor| descriptor.has_musig())
         })
         .collect()
+}
+
+/// Retires the MuSig2 nonces the keys of `descriptors` took for `psbt_v2_hex`, which another
+/// PSBT replaced. That one is of another attempt: it cannot take those left by a failure.
+pub(crate) fn retire_nonces<'a>(
+    network: Network,
+    descriptors: impl IntoIterator<Item = &'a str>,
+    psbt_v2_hex: &str,
+) {
+    // No nonce is taken before every output has its script.
+    if !decode_psbt(psbt_v2_hex).is_ok_and(|psbt| is_musig(&psbt)) {
+        return;
+    }
+    for text in descriptors {
+        if !descriptor(text).is_ok_and(|descriptor| descriptor.has_musig()) {
+            continue;
+        }
+        let retired = musig_session_restart(network, text, psbt_v2_hex, psbt_v2_hex);
+        if !retired.is_ok {
+            log::error!("nonces of a replaced PSBT not retired: {}", retired.error);
+        }
+    }
 }
 
 /// Turns the complete MuSig2 partial signatures of `wallets` into signatures.

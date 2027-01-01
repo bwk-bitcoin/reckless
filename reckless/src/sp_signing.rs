@@ -2,7 +2,10 @@
 
 use std::{collections::BTreeSet, str::FromStr};
 
-use bitcoin::{psbt::Input as PsbtInput, secp256k1::Secp256k1, Network, Psbt, Transaction, TxOut};
+use bitcoin::{
+    hex::DisplayHex, psbt::Input as PsbtInput, secp256k1::Secp256k1, Address, Network, Psbt,
+    Script, ScriptBuf, Transaction, TxOut,
+};
 use bwk::miniscript::psbt::PsbtExt;
 use bwk_sp::{
     bwk_sign::bwk_descriptor::sp_descriptor::SpDescriptor,
@@ -166,6 +169,7 @@ pub(crate) fn merge(
 
 /// The signatures a transaction needs and has, one for the account's coins and one per key of
 /// each other wallet.
+#[derive(Default)]
 pub(crate) struct Progress {
     pub(crate) required: u32,
     pub(crate) complete: u32,
@@ -317,6 +321,17 @@ pub(crate) fn pays(output: &Output, recipient: &RecipientAddress) -> bool {
     }
 }
 
+/// What a template names the output of `script`: its address, or the data of an OP_RETURN in
+/// hex. None for a script that neither tells.
+pub(crate) fn recipient_of(script: &Script, network: Network) -> Option<String> {
+    if let Ok(address) = Address::from_script(script, network) {
+        return Some(address.to_string());
+    }
+    let push = script.instructions().nth(1)?.ok()?;
+    let data = push.push_bytes().filter(|data| !data.is_empty())?;
+    (ScriptBuf::new_op_return(data) == *script).then(|| data.as_bytes().to_lower_hex_string())
+}
+
 /// The output `input` spends, when the PSBT tells it.
 pub(crate) fn previous_output(input: &Input) -> Option<TxOut> {
     input.psbt.witness_utxo.clone().or_else(|| {
@@ -329,7 +344,8 @@ fn parse(bytes: &[u8]) -> Result<PsbtV2, String> {
     parse_v2(bytes).map_err(|e| e.to_string())
 }
 
-fn wallets_of(
+/// The wallets other than the account's own that `psbt`, of `template`, spends coins of.
+pub(crate) fn wallets_of(
     template: &TransactionTemplate,
     psbt: &PsbtV2,
 ) -> Result<Vec<MusigExternalWallet>, String> {
@@ -350,6 +366,7 @@ pub(crate) mod tests {
         bip32::{ChildNumber, DerivationPath, Fingerprint},
         hashes::{sha256, Hash},
         key::TweakedPublicKey,
+        psbt::raw::{Key, ProprietaryKey},
         secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey},
         Address, Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxOut, Txid,
     };
@@ -377,7 +394,7 @@ pub(crate) mod tests {
             psbt::inspect_bytes,
             DescriptorEntry, KeyRecord, Password,
         },
-        sp_signing::{aggregated, merge, progress, recipient_labels, state},
+        sp_signing::{aggregated, merge, progress, recipient_labels, recipient_of, state},
         spending::{descriptor_coin, sp_coin, Funding},
     };
 
@@ -390,6 +407,53 @@ pub(crate) mod tests {
     const PAID_SATS: u64 = 150_000;
     /// More answers than any of these transactions needs.
     const MAX_ANSWERS: usize = 8;
+
+    /// Adds to `psbt`, its first input and its first output a field nothing here knows and a
+    /// proprietary one.
+    pub(crate) fn add_foreign_fields(psbt: &mut PsbtV2) {
+        let unknown = |value: u8| {
+            let key = Key {
+                type_value: 0xfb,
+                key: vec![1, 2],
+            };
+            (key, vec![value; 3])
+        };
+        let proprietary = |value: u8| {
+            let key = ProprietaryKey {
+                prefix: b"editor".to_vec(),
+                subtype: 7,
+                key: vec![3],
+            };
+            (key, vec![value; 5])
+        };
+        psbt.unknown.extend([unknown(1)]);
+        psbt.proprietary.extend([proprietary(1)]);
+        psbt.inputs[0].psbt.unknown.extend([unknown(2)]);
+        psbt.inputs[0].psbt.proprietary.extend([proprietary(2)]);
+        psbt.outputs[0].psbt.unknown.extend([unknown(3)]);
+        psbt.outputs[0].psbt.proprietary.extend([proprietary(3)]);
+    }
+
+    #[test]
+    fn only_an_output_a_template_can_pay_again_is_named() {
+        let name = |script: &ScriptBuf| recipient_of(script, Network::Regtest);
+        assert_eq!(
+            name(&ScriptBuf::new_op_return([1, 2, 0xab])).as_deref(),
+            Some("0102ab"),
+            "the data of an OP_RETURN, in hex"
+        );
+        for (script, what) in [
+            (ScriptBuf::from_bytes(vec![0x6a]), "no data"),
+            (ScriptBuf::new_op_return([]), "empty data"),
+            (
+                ScriptBuf::from_bytes(vec![0x6a, 1, 2, 1, 3]),
+                "two pushes, which one piece of data does not tell",
+            ),
+            (ScriptBuf::from_bytes(vec![0x51]), "a bare script"),
+        ] {
+            assert_eq!(name(&script), None, "{what}");
+        }
+    }
 
     fn password() -> Password {
         Password::new("password".into())

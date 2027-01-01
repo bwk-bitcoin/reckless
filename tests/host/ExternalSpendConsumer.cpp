@@ -79,7 +79,12 @@ public:
         return ++m_next;
     }
 
-    auto updatePsbt([[maybe_unused]] const QString &psbt_v2_hex) -> ReqId override {
+    auto savedPsbt([[maybe_unused]] const QString &id) -> ReqId override {
+        return ++m_next;
+    }
+
+    auto updatePsbt([[maybe_unused]] const QString &id, [[maybe_unused]] const QString &psbt_v2_hex,
+                    [[maybe_unused]] bool overwrite) -> ReqId override {
         return ++m_next;
     }
 
@@ -87,7 +92,7 @@ public:
         return ++m_next;
     }
 
-    auto setPsbtTemplate([[maybe_unused]] const QString &txid,
+    auto setPsbtTemplate([[maybe_unused]] const QString &id,
                          [[maybe_unused]] const backend::TransactionTemplate &transaction)
         -> ReqId override {
         return ++m_next;

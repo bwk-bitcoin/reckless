@@ -33,9 +33,10 @@ public:
     ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;
     ReqId savedPsbts() override;
     ReqId addPsbt(const QString &psbt_v2_hex) override;
-    ReqId updatePsbt(const QString &psbt_v2_hex) override;
-    ReqId setPsbtTemplate(const QString &txid,
+    ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite) override;
+    ReqId setPsbtTemplate(const QString &id,
                           const backend::TransactionTemplate &transaction) override;
+    ReqId savedPsbt(const QString &id) override;
     void cancelRequest(ReqId req_id) override;
     ReqId raw(const QByteArray &request) override;
     ReqId openSpend(const backend::TransactionTemplate &transaction) override;

@@ -100,6 +100,7 @@ receive-title => "Receive"
 receive-verify-unavailable => "No signing device is available for address verification in this build."
 send-action-send => "Send"
 send-address => "Address:"
+send-address-data => "Not an address: this output holds data (OP_RETURN)."
 send-address-reuse-warning => "Address Reuse Warning"
 send-amount => "Amount:"
 send-amount-to-select => "Remaining to select:"
@@ -1198,7 +1199,7 @@ plugin-access-labels-sub
 plugin-access-psbts => "PSBTs"
 
 plugin-access-psbts-sub
-=> "Read, add and change the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign.";;
+=> "Read, add, change and replace the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign.";;
 
 plugin-access-keys => "Keys"
 

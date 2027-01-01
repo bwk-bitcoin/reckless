@@ -39,7 +39,7 @@ public slots:
     void onPsbtRestored(const SavedPsbtEntry &entry);
     void onRestoreFailed(const QString &message);
     void onPsbtShown();
-    void onSpendSaved(const QString &txid);
+    void onSpendSaved();
     void onStartedOver();
     // The transaction open to sign is no longer.
     void onReleased();
@@ -51,10 +51,9 @@ protected:
         // The name of the plugin that asked.
         QString origin;
         backend::TransactionTemplate transaction;
-        // Opened in place of `transaction` when set, then its saved record and txid.
+        // Opened in place of `transaction` when set, then the id of its saved PSBT.
         QByteArray psbt;
         QString record;
-        QString txid;
         // onStart() took it: one it replaced leaves a second call behind.
         bool started = false;
     };
@@ -63,13 +62,12 @@ protected:
     struct Shown {
         QList<ReqId> requests;
         QString record;
-        QString txid;
     };
 
     void start(Opening opening);
     // Hears what becomes of what `panel` shows.
     void watch(account::view::Send *panel);
-    void holdShown(ReqId req_id, const QString &record, const QString &txid);
+    void holdShown(ReqId req_id, const QString &record);
     // Asks the user first when Send holds a payment being entered.
     void askReplace();
     void show();

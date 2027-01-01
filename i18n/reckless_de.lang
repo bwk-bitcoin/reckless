@@ -1652,8 +1652,8 @@ plugin-access-prompt-note
 plugin-access-prompt-title => "Allow Plugin Access?" => "Plugin-Zugriff erlauben?"
 plugin-access-psbts => "PSBTs" => "PSBTs"
 plugin-access-psbts-sub
-=> "Read, add and change the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign."
-=> "Die zu signierenden Transaktionen Ihrer Konten lesen, hinzufügen und ändern sowie Signaturen hinzufügen. Prüfen Sie Empfänger und Beträge, bevor Sie signieren.";;
+=> "Read, add, change and replace the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign."
+=> "Die zu signierenden Transaktionen Ihrer Konten lesen, hinzufügen, ändern und ersetzen sowie Signaturen hinzufügen. Prüfen Sie Empfänger und Beträge, bevor Sie signieren.";;
 plugin-access-read-failed
 => "Could not read plugin access"
 => "Plugin-Zugriff konnte nicht gelesen werden";;
@@ -1894,6 +1894,9 @@ scan-progress-waiting
 => "Warten auf den ersten Teil…";;
 send-action-send => "Send" => "Senden"
 send-address => "Address:" => "Adresse:"
+send-address-data
+=> "Not an address: this output holds data (OP_RETURN)."
+=> "Keine Adresse: Dieser Ausgang enthält Daten (OP_RETURN).";;
 send-address-reuse-warning
 => "Address Reuse Warning"
 => "Warnung zur Adresswiederverwendung";;

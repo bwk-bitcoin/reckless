@@ -51,23 +51,29 @@ public:
     // Accounts one. A coin's new label comes with the next coins() pushed.
     virtual ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) = 0;
     // The PSBTs the account saves, those of its transactions being signed or signed, newest
-    // first. This and the three requests below need the PSBTs grant with the Accounts one.
+    // first. This, the three requests below and savedPsbt() need the PSBTs grant with the
+    // Accounts one. Each names a saved PSBT by its plugin::SavedPsbt::id.
     virtual ReqId savedPsbts() = 0;
     // Saves a PSBT for the user to sign. It must spend at least one coin of the account, and
     // tell the spend path of each of its inputs of the account. Merged when its transaction is
-    // already saved, as updatePsbt().
+    // already saved, as updatePsbt(): into the newest not finalized when several are of it.
     virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;
     // Merges the signatures, the MuSig2 data and the silent payment shares and proofs
-    // `psbt_v2_hex` holds into the saved PSBT of the same transaction, nothing else of it;
-    // error() when none is saved, or once finalized.
-    virtual ReqId updatePsbt(const QString &psbt_v2_hex) = 0;
+    // `psbt_v2_hex` holds into the saved PSBT `id`, of the same transaction, nothing else of it.
+    // With `overwrite`, `psbt_v2_hex` takes its place instead, whole, its transaction included:
+    // nothing of the former one is kept but its `id`, its label and its creation date. It must
+    // then be a PSBTv2 that addPsbt() would take. MuSig2 signing starts over: the nonces and
+    // partial signatures of `psbt_v2_hex` are left out. error() for an `id` not saved, once
+    // finalized, and for `overwrite` while the user has it open to sign: the saved PSBT is then
+    // as it was.
+    virtual ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex,
+                             bool overwrite = false) = 0;
     // Builds the transaction of `transaction` from the account's coins, picking them when it
-    // names none, and saves its PSBT, unsigned: a new one when `txid` is empty, else in place
-    // of the saved PSBT plugin::SavedPsbt::txid `txid`. That one keeps its label and its spend
-    // path, loses its signatures and takes a new txid; error() once it is finalized or while
-    // the user has it open to sign. Without outputs, everything but the fee goes to the
-    // account's change: its inputs must then be named.
-    virtual ReqId setPsbtTemplate(const QString &txid,
+    // names none, and saves its PSBT, unsigned: a new one when `id` is empty, else in place of
+    // the saved PSBT `id`. That one keeps its label and its spend path, loses its signatures and
+    // takes a new txid; error() once it is finalized or while the user has it open to sign. Without
+    // outputs, everything but the fee goes to the account's change: its inputs must then be named.
+    virtual ReqId setPsbtTemplate(const QString &id,
                                   const backend::TransactionTemplate &transaction) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;
     // Opens the account's spend panel filled with `transaction`, for the user to change, sign
@@ -88,6 +94,9 @@ public:
     virtual void cancelRequest(ReqId req_id) {
         emit cancelled(req_id);
     }
+
+    // The saved PSBT `id` alone. error() when there is none.
+    virtual ReqId savedPsbt(const QString &id) = 0;
 
     // Who makes the request underway: the host's handle stamps it around each call, so
     // read it at the start of a request. An account can enforce its own finer
@@ -119,30 +128,30 @@ signals:
     void transaction(ReqId req_id, plugin::TransactionDetails transaction);
     void labelSaved(ReqId req_id);
     void savedPsbts(ReqId req_id, QList<plugin::SavedPsbt> psbts);
-    // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as plugin::SavedPsbt::txid `txid`.
-    void psbtSaved(ReqId req_id, QString txid);
-    // The saved PSBT plugin::SavedPsbt::txid `txid` was created, signed, changed, labelled,
-    // finalized, broadcast or deleted, by the user or through this interface: savedPsbts()
-    // tells what it is now. A transaction changed for another, or whose txid is known from now
-    // on, gives both values, the former no longer saved.
+    void savedPsbt(ReqId req_id, plugin::SavedPsbt psbt);
+    // addPsbt(), updatePsbt() or setPsbtTemplate() is saved, as plugin::SavedPsbt::id `id`.
+    void psbtSaved(ReqId req_id, QString id);
+    // The saved PSBT `id` was created, signed, changed, labelled, finalized, broadcast or
+    // deleted, by the user or through this interface: savedPsbt() tells what it is now. Once
+    // for each change, its txid changing or not.
     // Needs the PSBTs grant with the Accounts one.
-    void psbtChanged(QString txid);
+    void psbtChanged(QString id);
     void raw(ReqId req_id, QByteArray response);
     void error(std::optional<ReqId> req_id, QString message);
     // openSpend() or openSpendPsbt() shows its transaction. The request goes on until
     // spendClosed(), cancelled() or cancelRequest().
     void spendOpened(ReqId req_id);
     // The transaction made from what openSpend() showed, maybe changed by the user, is saved
-    // for the first time, as plugin::SavedPsbt::txid `txid`: psbtChanged() tells what follows.
+    // for the first time, as plugin::SavedPsbt::id `id`: psbtChanged() tells what follows.
     // Only with the PSBTs grant.
-    void spendSaved(ReqId req_id, QString txid);
+    void spendSaved(ReqId req_id, QString id);
     // After spendSaved(), the last answer: the user is done with the transaction in the spend
     // panel, sent, closed, deleted or left for another one, and may open it again later.
-    // `txid` is its plugin::SavedPsbt::txid by now. `own_signed` tells whether every signature
+    // `id` is that of spendSaved(). `own_signed` tells whether every signature
     // the account's own coins need is in, whatever the coins of other accounts wait for: false
     // for a PSBT deleted. Every psbtChanged() of what was done to it comes before. None when
     // the account closes meanwhile. Only with the PSBTs grant.
-    void spendClosed(ReqId req_id, QString txid, bool own_signed);
+    void spendClosed(ReqId req_id, QString id, bool own_signed);
 
 private:
     plugin::Caller m_caller;

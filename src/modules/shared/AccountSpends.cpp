@@ -71,13 +71,12 @@ void AccountSpends::watch(account::view::Send *panel) {
     connect(panel, &QObject::destroyed, this, &AccountSpends::onStartedOver, qontrol::UNIQUE);
 }
 
-void AccountSpends::holdShown(ReqId req_id, const QString &record, const QString &txid) {
+void AccountSpends::holdShown(ReqId req_id, const QString &record) {
     if (m_shown.record != record) {
         onReleased();
         m_shown.record = record;
     }
     m_shown.requests.append(req_id);
-    m_shown.txid = txid;
 }
 
 void AccountSpends::start(Opening opening) {
@@ -199,7 +198,6 @@ void AccountSpends::onPsbtSaved(ReqId req_id, const SavedPsbtImport &result) {
         return;
     }
     m_opening->record = toQString(result.record_id);
-    m_opening->txid = toQString(result.txid);
     auto *panel = send();
     bool locked = panel != nullptr && panel->isLocked();
     if (locked && m_opening->record == m_controller->activeRecordId()) {
@@ -257,16 +255,16 @@ void AccountSpends::onPsbtShown() {
         watch(panel);
         panel->setOrigin(opening.origin);
     }
-    holdShown(opening.reqId, opening.record, opening.txid);
+    holdShown(opening.reqId, opening.record);
     showSend();
     emit m_account->spendOpened(opening.reqId);
-    emit m_account->spendSaved(opening.reqId, opening.txid);
+    emit m_account->spendSaved(opening.reqId, opening.record);
 }
 
-void AccountSpends::onSpendSaved(const QString &txid) {
+void AccountSpends::onSpendSaved() {
     if (auto reqId = std::exchange(m_filled, 0); reqId != 0) {
-        holdShown(reqId, m_controller->activeRecordId(), txid);
-        emit m_account->spendSaved(reqId, txid);
+        holdShown(reqId, m_controller->activeRecordId());
+        emit m_account->spendSaved(reqId, m_shown.record);
     }
 }
 
@@ -286,13 +284,12 @@ void AccountSpends::onReleased() {
         return;
     }
     // Read after what the user did last is saved. Nothing is told when the account closes.
-    m_controller->readSavedPsbt(
-        shown.record, [account = QPointer<IAccount>(m_account), shown](const auto &read) {
-            auto txid = read.is_ok ? toQString(read.entry.txid) : shown.txid;
-            for (auto reqId : shown.requests) {
-                if (account != nullptr) {
-                    emit account->spendClosed(reqId, txid, read.is_ok && read.entry.own_signed);
-                }
+    m_controller->readSavedPsbt(shown.record, [account = QPointer<IAccount>(m_account),
+                                               shown](const auto &read) {
+        for (auto reqId : shown.requests) {
+            if (account != nullptr) {
+                emit account->spendClosed(reqId, shown.record, read.is_ok && read.entry.own_signed);
             }
-        });
+        }
+    });
 }

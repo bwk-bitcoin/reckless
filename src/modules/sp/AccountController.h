@@ -64,7 +64,7 @@ public:
 
     [[nodiscard]] auto activeRecordId() const -> QString override;
     void restoreSavedPsbt(const QString &id) override;
-    void setPsbtTemplate(ReqId req_id, const QString &txid,
+    void setPsbtTemplate(ReqId req_id, const QString &id,
                          const backend::TransactionTemplate &tx) override;
     // For the signing step, on the storage thread. Nothing answers once closeSavedPsbt() or
     // another saved PSBT opened.

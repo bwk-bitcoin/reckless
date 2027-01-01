@@ -19,7 +19,7 @@ use crate::{
         SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord, SavedPsbtRestore,
         TransactionTemplate,
     },
-    keys::musig_sessions::{attempt_id, start_over},
+    keys::musig_sessions::{attempt_id, is_musig, start_attempt, start_over},
     psbt_identity::{parse_hex, view, PsbtIdentity},
     sp_signing::pays,
 };
@@ -157,9 +157,8 @@ impl SavedPsbtStore {
     }
 
     /// The id of each PSBT saved, changed or deleted since the last call, or since the store
-    /// was loaded: its txid, its unique id while an output has no script. One whose id
-    /// changed, replaced by another transaction or its txid known at last, gives both.
-    pub(crate) fn take_changed(&mut self) -> BTreeSet<Txid> {
+    /// was loaded.
+    pub(crate) fn take_changed(&mut self) -> BTreeSet<String> {
         let now = self.tellable();
         let before = std::mem::replace(&mut self.told, now);
         let gone = before
@@ -169,15 +168,7 @@ impl SavedPsbtStore {
             .told
             .iter()
             .filter(|(id, told)| before.get(*id) != Some(told));
-        gone.chain(new)
-            .filter_map(|(id, told)| match PsbtIdentity::read(&told.psbt_v2_hex) {
-                Ok(identity) => Some(identity.id()),
-                Err(error) => {
-                    log::error!("saved PSBT {id} not read: {error}");
-                    None
-                }
-            })
-            .collect()
+        gone.chain(new).map(|(id, _)| id.clone()).collect()
     }
 
     fn read(&mut self) -> Result<(), String> {
@@ -288,8 +279,8 @@ impl SavedPsbtStore {
         Ok(self.saved(id))
     }
 
-    /// Puts another transaction in the saved PSBT `id`, which keeps its label and loses its
-    /// signatures.
+    /// Puts another PSBT in the saved PSBT `id`, which keeps its label and its creation date.
+    /// No MuSig2 nonce taken for the former one can sign it.
     pub(crate) fn replace(
         &mut self,
         id: &str,
@@ -299,6 +290,7 @@ impl SavedPsbtStore {
         psbt_v2_hex: String,
     ) -> Result<SavedPsbtMutation, String> {
         let previous = self.get(id)?;
+        let psbt_v2_hex = fresh_attempt(psbt_v2_hex, &previous.current_psbt_v2_hex)?;
         let next = SavedPsbtRecord {
             label: previous.label.clone(),
             created_at: previous.created_at,
@@ -307,6 +299,24 @@ impl SavedPsbtStore {
         validate_record(&next)?;
         *self.get_mut(id)? = next;
         Ok(self.saved(id.to_string()))
+    }
+
+    /// `replace`, the former PSBT staying when the new one cannot be written.
+    pub(crate) fn replace_written(
+        &mut self,
+        id: &str,
+        template: TransactionTemplate,
+        spend: MusigSpendLeaf,
+        coin_paths: Vec<MusigCoinPath>,
+        psbt_v2_hex: String,
+    ) -> Result<SavedPsbtMutation, String> {
+        let previous = self.get(id)?.clone();
+        let saved = self.replace(id, template, spend, coin_paths, psbt_v2_hex)?;
+        if saved.save_error.is_empty() {
+            return Ok(saved);
+        }
+        *self.get_mut(id)? = previous;
+        Err(format!("The PSBT is not changed: {}", saved.save_error))
     }
 
     /// Adds `record`, one a backup holds, under its own id.
@@ -351,40 +361,32 @@ impl SavedPsbtStore {
         &self.records
     }
 
-    /// The saved PSBT of the transaction of `identity`.
+    /// The saved PSBT of the transaction of `identity`: of several, the newest not finalized.
     pub(crate) fn of_transaction(&self, identity: &PsbtIdentity) -> Option<&SavedPsbtRecord> {
-        self.records.iter().find(|record| {
-            PsbtIdentity::read(&record.current_psbt_v2_hex)
-                .is_ok_and(|saved| saved.same_transaction(identity))
-        })
+        self.records
+            .iter()
+            .filter(|record| {
+                PsbtIdentity::read(&record.current_psbt_v2_hex)
+                    .is_ok_and(|saved| saved.same_transaction(identity))
+            })
+            .max_by_key(|record| (record.finalized_tx_hex.is_empty(), record.created_at))
     }
 
-    /// The saved PSBT `id` names, its txid or its unique id, None for an empty one. Refused
-    /// once finalized, and while it is the record `open`: a transaction does not change while
-    /// it is signed.
+    /// The saved PSBT `id`. Refused once finalized, and while it is the record `open`: a
+    /// transaction does not change while it is signed.
     pub(crate) fn replaceable(
         &self,
         id: &str,
         open: Option<&str>,
-    ) -> Result<Option<SavedPsbtRecord>, String> {
-        if id.is_empty() {
-            return Ok(None);
-        }
-        let record = self
-            .records
-            .iter()
-            .find(|record| {
-                PsbtIdentity::read(&record.current_psbt_v2_hex)
-                    .is_ok_and(|saved| saved.is_named(id))
-            })
-            .ok_or("The account saves no PSBT of this transaction")?;
+    ) -> Result<SavedPsbtRecord, String> {
+        let record = self.get(id)?;
         if !record.finalized_tx_hex.is_empty() {
             return Err("This transaction is already finalized".into());
         }
         if open == Some(record.id.as_str()) {
             return Err("This transaction is being signed".into());
         }
-        Ok(Some(record.clone()))
+        Ok(record.clone())
     }
 
     /// Has the saved PSBT `id` tell of its transaction what `template` does, the descriptions
@@ -500,22 +502,14 @@ impl SavedPsbtStore {
         Ok(self.saved(id.to_string()))
     }
 
-    pub(crate) fn finalized(&mut self, previous: &str, psbt: &str, tx: &str) -> Result<(), String> {
-        let ids: Vec<_> = self
-            .records
-            .iter()
-            .filter(|r| r.current_psbt_v2_hex == previous)
-            .map(|r| r.id.clone())
-            .collect();
-        let now = timestamp()?;
-        for id in ids {
-            let mut next = self.get(&id)?.clone();
-            next.current_psbt_v2_hex = psbt.to_string();
-            next.finalized_tx_hex = tx.to_string();
-            next.updated_at = now;
-            validate_record(&next)?;
-            *self.get_mut(&id)? = next;
-        }
+    /// Keeps `tx`, and `psbt` it was finalized in, in the saved PSBT `id`.
+    pub(crate) fn finalized(&mut self, id: &str, psbt: &str, tx: &str) -> Result<(), String> {
+        let mut next = self.get(id)?.clone();
+        next.current_psbt_v2_hex = psbt.to_string();
+        next.finalized_tx_hex = tx.to_string();
+        next.updated_at = timestamp()?;
+        validate_record(&next)?;
+        *self.get_mut(id)? = next;
         self.persist();
         Ok(())
     }
@@ -587,6 +581,20 @@ pub(crate) fn restarted(record: &SavedPsbtRecord) -> Result<SavedPsbtRecord, Str
     }
     validate_record(&next)?;
     Ok(next)
+}
+
+/// `psbt_v2_hex`, to take the place of `former`, in a signing attempt of its own when one of
+/// them is signed with MuSig2: no nonce, partial signature nor session is left in it. The rest
+/// is as it was.
+fn fresh_attempt(psbt_v2_hex: String, former: &str) -> Result<String, String> {
+    let psbt = parse_hex(&psbt_v2_hex)?;
+    let mut fields = view(&psbt)?;
+    if !is_musig(&fields) && !is_musig(&view(&parse_hex(former)?)?) {
+        return Ok(psbt_v2_hex);
+    }
+    start_over(&mut [&mut fields])?;
+    start_attempt(&mut fields)?;
+    with_fields(psbt, fields)
 }
 
 /// `psbt` with the inputs and proprietary fields of `view`, its v0 view: a v0 PSBT keeps
@@ -911,14 +919,10 @@ pub(crate) fn retried(store: LockedStore<'_>) -> SavedPsbtMutation {
     }
 }
 
-/// `take_changed`, as hex.
+/// `take_changed`, for the bridge.
 pub(crate) fn changed_ids(store: LockedStore<'_>) -> Vec<String> {
     match store {
-        Ok(mut store) => store
-            .take_changed()
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
+        Ok(mut store) => store.take_changed().into_iter().collect(),
         Err(error) => {
             log::error!("saved PSBT changes not read: {error}");
             Vec::new()
@@ -1080,7 +1084,7 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_payment_draft_is_found_by_its_id_until_its_txid_is_known() {
+    fn a_silent_payment_draft_keeps_its_id_when_its_txid_is_known() {
         let tmp = TempDir::new().expect("temporary state directory");
         let path = tmp.path().join("saved_psbts.json");
         let (mut template, spend, psbt) = fixture();
@@ -1101,15 +1105,18 @@ mod tests {
             .create(template, spend, Vec::new(), hex(&draft))
             .expect("saved draft")
             .record_id;
-        assert_eq!(store.take_changed(), BTreeSet::from([unsigned.id()]));
+        assert_eq!(store.take_changed(), BTreeSet::from([id.clone()]));
 
         let mut store = SavedPsbtStore::load(path);
         assert_eq!(store.load_error(), "", "read back");
-        let named = store
-            .replaceable(&unsigned.id().to_string(), None)
-            .expect("the id names it after a restart")
-            .expect("a record");
+        let named = store.replaceable(&id, None).expect("the same id");
         assert_eq!(named.id, id);
+        assert!(
+            store
+                .replaceable(&unsigned.id().to_string(), None)
+                .is_err_and(|error| error.contains("not found")),
+            "the id of its transaction names no saved PSBT"
+        );
 
         let mut derived = draft;
         derived.outputs[1].script_pubkey = script;
@@ -1122,16 +1129,16 @@ mod tests {
         store.update(&id, &hex(&derived)).expect("script derived");
         assert_eq!(
             store.take_changed(),
-            BTreeSet::from([unsigned.id(), known.id()]),
-            "the id it had and its txid"
+            BTreeSet::from([id.clone()]),
+            "told once, by its id"
         );
         let entry = frozen_entry(store.get(&id).expect("record")).expect("entry");
         assert_eq!(entry.txid, known.id().to_string(), "its txid now");
         assert!(
             store
-                .replaceable(&unsigned.id().to_string(), Some(&id))
+                .replaceable(&id, Some(&id))
                 .is_err_and(|error| error.contains("being signed")),
-            "the first id still names it, and it is open to sign"
+            "it is open to sign"
         );
     }
 
@@ -1140,10 +1147,8 @@ mod tests {
         let tmp = TempDir::new().expect("temporary state directory");
         let path = tmp.path().join("saved_psbts.json");
         let (template, spend, psbt) = fixture();
-        let first = psbt.unsigned_tx.compute_txid();
         let mut other = psbt.clone();
         other.unsigned_tx.lock_time = LockTime::from_consensus(1);
-        let second = other.unsigned_tx.compute_txid();
         let mut store = SavedPsbtStore::load(path.clone());
         assert!(store.take_changed().is_empty(), "nothing saved yet");
 
@@ -1151,7 +1156,8 @@ mod tests {
             .create(template.clone(), spend.clone(), Vec::new(), v2(&psbt))
             .expect("saved record")
             .record_id;
-        assert_eq!(store.take_changed(), BTreeSet::from([first]), "created");
+        let told = BTreeSet::from([id.clone()]);
+        assert_eq!(store.take_changed(), told, "created");
         assert!(store.take_changed().is_empty(), "told once");
 
         store.update(&id, &v2(&psbt)).expect("the same PSBT");
@@ -1159,24 +1165,101 @@ mod tests {
         store
             .update(&id, &signing_progress(&psbt, 1))
             .expect("signing progress");
-        assert_eq!(store.take_changed(), BTreeSet::from([first]), "signed");
+        assert_eq!(store.take_changed(), told, "signed");
         store.label(&id, "rent".into()).expect("label");
-        assert_eq!(store.take_changed(), BTreeSet::from([first]), "labelled");
+        assert_eq!(store.take_changed(), told, "labelled");
 
         store
             .replace(&id, template, spend, Vec::new(), v2(&other))
             .expect("another transaction");
         assert_eq!(
             store.take_changed(),
-            BTreeSet::from([first, second]),
-            "the transaction replaced and the one taking its place"
+            told,
+            "told once, whatever its transaction"
         );
         assert!(
             SavedPsbtStore::load(path).take_changed().is_empty(),
             "a PSBT loaded is no change"
         );
         store.delete(&id).expect("delete");
-        assert_eq!(store.take_changed(), BTreeSet::from([second]), "deleted");
+        assert_eq!(store.take_changed(), told, "deleted");
+    }
+
+    #[test]
+    fn a_replaced_psbt_never_keeps_the_nonces_of_the_former_one() {
+        let tmp = TempDir::new().expect("temporary state directory");
+        let path = tmp.path().join("saved_psbts.json");
+        let (template, spend, mut psbt) = fixture();
+        let plain = v2(&psbt);
+        let key = PublicKey::from_secret_key(
+            &Secp256k1::new(),
+            &SecretKey::from_slice(&[1; 32]).expect("test key"),
+        );
+        set_musig_input_participants(&mut psbt.inputs[0], key, &[key]);
+        let mut store = SavedPsbtStore::load(path.clone());
+        let id = store
+            .create(
+                template.clone(),
+                spend.clone(),
+                Vec::new(),
+                next_attempt(&psbt, 2),
+            )
+            .expect("saved record")
+            .record_id;
+        let mut signing = decode_psbt(&signing_progress(&psbt, 1)).expect("first round");
+        signing.proprietary = decode_psbt(&next_attempt(&psbt, 2))
+            .expect("its attempt")
+            .proprietary;
+        let signing = v2(&signing);
+        store.update(&id, &signing).expect("first round saved");
+
+        // The same PSBT, then one that hides its MuSig2 participants.
+        for given in [signing.clone(), plain] {
+            store
+                .replace_written(&id, template.clone(), spend.clone(), Vec::new(), given)
+                .expect("replaced");
+            let loaded = SavedPsbtStore::load(path.clone());
+            let record = loaded.get(&id).expect("the record after a restart");
+            let current = decode_psbt(&record.current_psbt_v2_hex).expect("its PSBT");
+            assert!(
+                musig_input_pub_nonces(&current.inputs[0])
+                    .expect("nonces")
+                    .is_empty(),
+                "no nonce is left"
+            );
+            let attempt = attempt_id(&current.proprietary).expect("attempt id");
+            assert!(
+                attempt.is_some_and(|attempt| attempt != [2; 32]),
+                "another attempt: the former nonces are bound to theirs"
+            );
+        }
+    }
+
+    #[test]
+    fn a_replacement_that_cannot_be_written_leaves_the_former_psbt() {
+        let tmp = TempDir::new().expect("temporary state directory");
+        let path = tmp.path().join("saved_psbts.json");
+        let (template, spend, psbt) = fixture();
+        let mut store = SavedPsbtStore::load(path.clone());
+        let id = store
+            .create(template.clone(), spend.clone(), Vec::new(), v2(&psbt))
+            .expect("saved record")
+            .record_id;
+        let former = serde_json::to_value(store.get(&id).expect("record")).expect("JSON");
+        fs::remove_file(&path).expect("state file");
+        fs::create_dir(&path).expect("a directory in its place");
+        let mut other = psbt;
+        other.unsigned_tx.lock_time = LockTime::from_consensus(1);
+        let refused = store.replace_written(&id, template, spend, Vec::new(), v2(&other));
+        assert!(
+            refused.is_err_and(|error| error.contains("not changed")),
+            "the failure is told"
+        );
+        assert_eq!(
+            serde_json::to_value(store.get(&id).expect("record")).expect("JSON"),
+            former,
+            "nothing changed"
+        );
     }
 
     #[test]
@@ -1240,7 +1323,7 @@ mod tests {
 
         let tx = signing.clone().extract_tx_unchecked_fee_rate();
         store
-            .finalized(&v2(&signing), &v2(&signing), &serialize_hex(&tx))
+            .finalized(&id, &v2(&signing), &serialize_hex(&tx))
             .expect("finalize");
         let finalized = store.get(&id).expect("record").clone();
         let kept = crate::saved_psbt::restarted(&finalized).expect("a finalized record");
@@ -2095,7 +2178,7 @@ mod tests {
         let finalized = v2(&psbt);
         let tx = psbt.extract_tx_unchecked_fee_rate();
         store
-            .finalized(&original, &finalized, &serialize_hex(&tx))
+            .finalized(&saved.record_id, &finalized, &serialize_hex(&tx))
             .expect("persist finalization");
         assert!(
             store

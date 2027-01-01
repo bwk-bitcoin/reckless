@@ -75,12 +75,6 @@ impl PsbtIdentity {
     pub(crate) fn id(&self) -> Txid {
         self.txid.unwrap_or(self.unique_id)
     }
-
-    /// Whether the hex `id` is its txid or its unique id.
-    pub(crate) fn is_named(&self, id: &str) -> bool {
-        id.parse::<Txid>()
-            .is_ok_and(|id| id == self.unique_id || Some(id) == self.txid)
-    }
 }
 
 pub(crate) fn parse_hex(psbt_v2_hex: &str) -> Result<PsbtV2, String> {
@@ -162,12 +156,6 @@ mod tests {
             .compute_txid();
         assert_eq!(after.id(), real, "its txid once known");
         assert_ne!(before.id(), real, "its unique id before");
-        assert!(
-            after.is_named(&before.id().to_string()),
-            "the unique id still names it"
-        );
-        assert!(after.is_named(&real.to_string()), "and so does its txid");
-        assert!(!before.is_named("not a txid"), "nothing else does");
     }
 
     #[test]

@@ -12,11 +12,14 @@ use crate::{
         MusigSpendLeaf, SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList,
         SavedPsbtMutation, SavedPsbtRecord, SavedPsbtRestore, TransactionTemplate,
     },
-    psbt_identity::PsbtIdentity,
+    psbt_identity::{parse_hex, PsbtIdentity},
     psbt_transfer::decode_psbt_text,
     saved_psbt::{self, apply_chain_state, frozen_entry, mutation_error, KnownTx, SavedPsbtStore},
-    sp_signing,
+    signing_wallets::retire_nonces,
+    sp_signing::{self, Progress},
 };
+
+pub(crate) const ANOTHER_TRANSACTION: &str = "The PSBT is of another transaction";
 
 const FINALIZED: &str = "This transaction is already saved and finalized";
 
@@ -143,41 +146,54 @@ impl Account {
 
     /// See the bridge declaration.
     pub fn import_psbt(&self, text: &[u8]) -> SavedPsbtImport {
-        self.imported(text, true).unwrap_or_else(import_error)
+        self.imported(text).unwrap_or_else(import_error)
     }
 
     /// See the bridge declaration.
-    pub fn merge_psbt(&self, text: &[u8]) -> SavedPsbtImport {
-        self.imported(text, false).unwrap_or_else(import_error)
+    pub fn merge_psbt(&self, id: &str, text: &[u8]) -> SavedPsbtImport {
+        self.merged(id, text).unwrap_or_else(import_error)
     }
 
-    /// `create` saves the PSBT of a transaction not saved yet.
-    fn imported(&self, text: &[u8], create_new: bool) -> Result<SavedPsbtImport, String> {
+    /// See the bridge declaration.
+    pub fn overwrite_psbt(&self, id: &str, psbt_v2_hex: &str) -> SavedPsbtImport {
+        self.overwritten(id, psbt_v2_hex)
+            .unwrap_or_else(import_error)
+    }
+
+    fn imported(&self, text: &[u8]) -> Result<SavedPsbtImport, String> {
         let psbt = decode_psbt_text(text)?;
         let identity = PsbtIdentity::of(&psbt)?;
-        if let Some(merged) = self.merged(&identity, text)? {
-            return Ok(merged);
-        }
-        if !create_new {
-            return Err("The account saves no PSBT of this transaction".into());
+        let saved = self
+            .saved_store()?
+            .of_transaction(&identity)
+            .map(|record| record.id.clone());
+        if let Some(id) = saved {
+            return self.merged(&id, text);
         }
         let tx_template = self.stated_template(&psbt)?;
+        let spent = self
+            .coins()
+            .into_iter()
+            .find(|coin| coin.spent && tx_template.input_outpoints.contains(&coin.outpoint));
+        if let Some(coin) = spent {
+            return Err(format!(
+                "The PSBT spends {}, a coin already spent",
+                coin.outpoint
+            ));
+        }
         let psbt = psbt.serialize().map_err(|e| format!("{e:?}"))?;
         let saved = create(&mut *self.saved_store()?, tx_template, hex::encode(psbt))?;
         Ok(import(saved, &identity, false))
     }
 
-    /// Merges the PSBT `text` holds into the saved PSBT of its transaction, None when there is
-    /// none.
-    fn merged(
-        &self,
-        identity: &PsbtIdentity,
-        text: &[u8],
-    ) -> Result<Option<SavedPsbtImport>, String> {
+    /// Merges the PSBT `text` holds into the saved PSBT `id`, of the same transaction.
+    fn merged(&self, id: &str, text: &[u8]) -> Result<SavedPsbtImport, String> {
+        let identity = PsbtIdentity::of(&decode_psbt_text(text)?)?;
         let mut store = self.saved_store()?;
-        let Some(record) = store.of_transaction(identity).cloned() else {
-            return Ok(None);
-        };
+        let record = store.get(id)?.clone();
+        if !PsbtIdentity::read(&record.current_psbt_v2_hex)?.same_transaction(&identity) {
+            return Err(ANOTHER_TRANSACTION.into());
+        }
         if !record.finalized_tx_hex.is_empty() {
             return Err(FINALIZED.into());
         }
@@ -187,7 +203,37 @@ impl Account {
             text,
         )?);
         let saved = store.update(&record.id, &merged)?;
-        Ok(Some(import(saved, &PsbtIdentity::read(&merged)?, true)))
+        Ok(import(saved, &PsbtIdentity::read(&merged)?, true))
+    }
+
+    fn overwritten(&self, id: &str, psbt_v2_hex: &str) -> Result<SavedPsbtImport, String> {
+        let psbt = parse_hex(psbt_v2_hex)?;
+        // Held so that the saved PSBT is not opened to sign meanwhile.
+        let open = self.open_psbt();
+        let previous = self.saved_store()?.replaceable(id, open.as_deref())?;
+        let tx_template = self.stated_template(&psbt)?;
+        let saved = self.saved_store()?.replace_written(
+            id,
+            tx_template,
+            MusigSpendLeaf::default(),
+            Vec::new(),
+            psbt_v2_hex.trim().to_lowercase(),
+        )?;
+        self.retire_nonces_of(&previous);
+        Ok(import(saved, &PsbtIdentity::of(&psbt)?, false))
+    }
+
+    /// Retires the nonces the other wallets `record` spends coins of took for it, another PSBT
+    /// being saved in its place.
+    fn retire_nonces_of(&self, record: &SavedPsbtRecord) {
+        let wallets = parse_hex(&record.current_psbt_v2_hex)
+            .and_then(|psbt| sp_signing::wallets_of(&record.tx_template, &psbt))
+            .unwrap_or_default();
+        retire_nonces(
+            self.network(),
+            wallets.iter().map(|wallet| wallet.descriptor.as_str()),
+            &record.current_psbt_v2_hex,
+        );
     }
 
     /// See the bridge declaration.
@@ -207,7 +253,11 @@ impl Account {
     ) -> Result<SavedPsbtImport, String> {
         // Held so that the replaced PSBT is not opened to sign meanwhile.
         let open = self.open_psbt();
-        let previous = self.saved_store()?.replaceable(replaced, open.as_deref())?;
+        let previous = if replaced.is_empty() {
+            None
+        } else {
+            Some(self.saved_store()?.replaceable(replaced, open.as_deref())?)
+        };
         let crafted = if tx_template.input_outpoints.is_empty() {
             self.select_transaction_coins(tx_template)
         } else {
@@ -227,13 +277,15 @@ impl Account {
         let same = store.of_transaction(&identity).cloned();
         let saved = match (previous, same) {
             (Some(previous), same) if same.as_ref().is_none_or(|same| same.id == previous.id) => {
-                store.replace(
+                let saved = store.replace_written(
                     &previous.id,
                     tx_template,
                     MusigSpendLeaf::default(),
                     Vec::new(),
                     psbt_v2_hex,
-                )?
+                )?;
+                self.retire_nonces_of(&previous);
+                saved
             }
             (None, None) => create(&mut store, tx_template, psbt_v2_hex)?,
             // The change address is always the same: two equal templates make one transaction.
@@ -308,9 +360,8 @@ impl Account {
             return;
         };
         let saved = sp_signing::finalized(signed, tx).and_then(|psbt| {
-            let mut store = self.saved_store()?;
-            let previous = store.get(&id)?.current_psbt_v2_hex.clone();
-            store.finalized(&previous, &hex::encode(psbt), &serialize_hex(tx))
+            self.saved_store()?
+                .finalized(&id, &hex::encode(psbt), &serialize_hex(tx))
         });
         if let Err(error) = saved {
             log::error!("finalized transaction not saved: {error}");
@@ -351,7 +402,7 @@ impl Account {
         match psbt {
             BackupPsbt::Saved(record) => self.saved_store()?.restore((**record).clone()),
             BackupPsbt::Foreign(bytes) => {
-                let imported = self.imported(bytes, true)?;
+                let imported = self.imported(bytes)?;
                 if imported.save_error.is_empty() {
                     Ok(())
                 } else {
@@ -403,7 +454,7 @@ fn import(saved: SavedPsbtMutation, identity: &PsbtIdentity, merged: bool) -> Sa
     }
 }
 
-fn import_error(error: String) -> SavedPsbtImport {
+pub(crate) fn import_error(error: String) -> SavedPsbtImport {
     SavedPsbtImport {
         error,
         ..SavedPsbtImport::default()
@@ -416,7 +467,12 @@ fn saved_entry(record: &SavedPsbtRecord, chain: &ChainState) -> Result<SavedPsbt
         &record.tx_template,
         &current_psbt(record)?,
         !record.finalized_tx_hex.is_empty(),
-    )?;
+    );
+    // A plugin may save fields no signature is read from: that PSBT alone tells it.
+    let (progress, unreadable) = match progress {
+        Ok(progress) => (progress, String::new()),
+        Err(error) => (Progress::default(), error),
+    };
     entry.signatures_required = progress.required;
     entry.signatures_complete = progress.complete;
     entry.signatures_known = progress.known;
@@ -429,17 +485,19 @@ fn saved_entry(record: &SavedPsbtRecord, chain: &ChainState) -> Result<SavedPsbt
     apply_chain_state(&mut entry, &chain.history, |outpoint| {
         chain.spent.contains(outpoint)
     });
+    if !unreadable.is_empty() {
+        entry.warning = unreadable;
+    }
     Ok(entry)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use bitcoin::{
         absolute::LockTime, consensus::encode::deserialize_hex, hashes::Hash, transaction::Version,
-        Address, Amount, OutPoint, Transaction, TxIn, TxOut, Txid,
+        Address, Amount, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid,
     };
+    use bwk_sp::bwk_tx::bwk_psbt::{Output as PsbtOutput, PsbtV2};
     use temp_dir::TempDir;
 
     use crate::{
@@ -448,10 +506,11 @@ mod tests {
         backup_state::{psbts_object, saved_for_backup, BackupPsbt},
         config::Config,
         ffi::{
-            LabelKind, Network, Output, RustExternalInput, SavedPsbtEntry, SpSignRequest,
-            TransactionTemplate,
+            LabelKind, Network, Output, RustExternalInput, SavedPsbtEntry, SavedPsbtRecord,
+            SpSignRequest, TransactionTemplate, TxResult,
         },
-        sp_signing::tests::{hot_answer, wallet_coin, Holder, FIRST, SECOND},
+        psbt_identity::parse_hex,
+        sp_signing::tests::{add_foreign_fields, hot_answer, wallet_coin, Holder, FIRST, SECOND},
         state_crypt,
     };
 
@@ -559,9 +618,46 @@ mod tests {
             )
         }
 
-        fn changed(&self) -> BTreeSet<String> {
-            self.account.take_changed_psbts().into_iter().collect()
+        fn changed(&self) -> Vec<String> {
+            self.account.take_changed_psbts()
         }
+
+        /// The saved PSBT `id`.
+        fn saved(&self, id: &str) -> SavedPsbtEntry {
+            let found = self.account.restore_saved_psbt(id);
+            assert!(found.is_ok, "saved PSBT {id}: {}", found.error);
+            found.entry
+        }
+
+        /// Its payment, signed and saved: the id of it.
+        fn signed_draft(&self) -> String {
+            let added = self.account.set_psbt_template("", self.payment());
+            assert!(added.is_ok, "added: {}", added.error);
+            let signed = self.signed(&self.saved(&added.record_id));
+            let merged = self.account.merge_psbt(&added.record_id, &signed);
+            assert!(merged.is_ok, "signed: {}", merged.error);
+            self.changed();
+            added.record_id
+        }
+
+        /// The transaction the saved PSBT `id` is finalized in, or why it is not.
+        fn finalized(&self, id: &str) -> TxResult {
+            let opened = self.account.activate_saved_psbt(id);
+            assert!(opened.is_ok, "opened: {}", opened.error);
+            let record = opened.entry.record;
+            let psbt = hex::decode(&record.current_psbt_v2_hex).expect("PSBT hex");
+            let result = self.account.finalize_psbt(&record.tx_template, &psbt);
+            self.account.close_saved_psbt();
+            result
+        }
+    }
+
+    fn psbt_of(entry: &SavedPsbtEntry) -> PsbtV2 {
+        parse_hex(&entry.record.current_psbt_v2_hex).expect("saved PSBT")
+    }
+
+    fn hex_of(psbt: &PsbtV2) -> String {
+        hex::encode(psbt.serialize().expect("PSBTv2"))
     }
 
     fn open(config: &Config) -> Box<Account> {
@@ -577,11 +673,16 @@ mod tests {
         let added = wallet.account.set_psbt_template("", wallet.payment());
         assert!(added.is_ok, "added: {}", added.error);
         assert_eq!(added.save_error, "", "saved");
-        assert_eq!(wallet.changed(), BTreeSet::from([added.txid.clone()]));
+        let id = added.record_id.clone();
+        assert_eq!(wallet.changed(), [id.clone()], "told by its id");
 
         wallet.reopen();
         let draft = wallet.entry();
-        assert_eq!(draft.txid, added.txid, "the same id after a restart");
+        assert_eq!(
+            (&draft.record.id, &draft.txid),
+            (&id, &added.txid),
+            "the same draft after a restart"
+        );
         assert_eq!(
             (draft.signatures_complete, draft.signatures_required),
             (0, 1),
@@ -594,14 +695,14 @@ mod tests {
         );
 
         let signed = wallet.signed(&draft);
-        let merged = wallet.account.merge_psbt(&signed);
+        let merged = wallet.account.merge_psbt(&id, &signed);
         assert!(merged.is_ok, "signed copy: {}", merged.error);
         assert!(merged.merged, "it joins its draft");
         assert!(merged.txid != added.txid, "the txid is known at last");
         assert_eq!(
             wallet.changed(),
-            BTreeSet::from([added.txid.clone(), merged.txid.clone()]),
-            "both ids are told"
+            [id.clone()],
+            "told once, whatever its txid was"
         );
         let entry = wallet.entry();
         assert_eq!(entry.signatures_complete, 1, "its signature is in");
@@ -622,8 +723,11 @@ mod tests {
             entry.record.finalized_tx_hex, result.value,
             "the finalized transaction is saved"
         );
-        for id in [&added.txid, &merged.txid] {
-            let refused = wallet.account.set_psbt_template(id, wallet.payment());
+        let current = &entry.record.current_psbt_v2_hex;
+        for refused in [
+            wallet.account.set_psbt_template(&id, wallet.payment()),
+            wallet.account.overwrite_psbt(&id, current),
+        ] {
             assert!(
                 !refused.is_ok && refused.error.contains("already finalized"),
                 "a finalized transaction does not change: {}",
@@ -666,17 +770,18 @@ mod tests {
             .account
             .label_saved_psbt(&added.record_id, "rent".into());
         assert!(labelled.is_ok, "labelled: {}", labelled.error);
-        let merged = wallet.account.merge_psbt(&wallet.signed(&wallet.entry()));
+        let merged = wallet
+            .account
+            .merge_psbt(&added.record_id, &wallet.signed(&wallet.entry()));
         assert!(merged.is_ok, "signed: {}", merged.error);
 
         let mut template = wallet.payment();
         template.outputs[0].amount = SENT / 2;
         let unsigned = wallet.account.finalize_transaction(template.clone());
         assert!(unsigned.is_ok, "unsigned: {}", unsigned.error);
-        // By the id it had before its txid was known.
         let replaced = wallet
             .account
-            .set_psbt_template(&added.txid, template.clone());
+            .set_psbt_template(&added.record_id, template.clone());
         assert!(replaced.is_ok, "replaced: {}", replaced.error);
         assert!(!replaced.merged, "another transaction");
         let entry = wallet.entry();
@@ -697,7 +802,7 @@ mod tests {
         assert!(opened.is_ok, "opened: {}", opened.error);
         let refused = wallet
             .account
-            .set_psbt_template(&replaced.txid, wallet.payment());
+            .set_psbt_template(&replaced.record_id, wallet.payment());
         assert!(
             !refused.is_ok && refused.error.contains("being signed"),
             "it does not change under who signs it: {}",
@@ -706,8 +811,262 @@ mod tests {
         wallet.account.close_saved_psbt();
         let changed = wallet
             .account
-            .set_psbt_template(&replaced.txid, wallet.payment());
+            .set_psbt_template(&replaced.record_id, wallet.payment());
         assert!(changed.is_ok, "closed: {}", changed.error);
+    }
+
+    #[test]
+    fn an_overwritten_psbt_is_the_new_one_under_its_id_and_its_copy_is_left_alone() {
+        let mut wallet = Wallet::funded();
+        let id = wallet.signed_draft();
+        let labelled = wallet.account.label_saved_psbt(&id, "rent".into());
+        assert!(labelled.is_ok, "labelled: {}", labelled.error);
+        let former = wallet.saved(&id);
+        let copy = SavedPsbtRecord {
+            id: "copy".into(),
+            ..former.record.clone()
+        };
+        wallet
+            .account
+            .restore_psbt(&BackupPsbt::Saved(Box::new(copy.clone())))
+            .expect("a second PSBT of the transaction");
+        wallet.changed();
+
+        let mut psbt = psbt_of(&former);
+        add_foreign_fields(&mut psbt);
+        psbt.inputs[0].psbt.tap_key_sig = None;
+        psbt.outputs[0].amount -= Amount::from_sat(FEE);
+        psbt.outputs.push(PsbtOutput {
+            amount: Amount::ZERO,
+            script_pubkey: Some(ScriptBuf::new_op_return([1, 2, 0xab])),
+            psbt: bitcoin::psbt::Output::default(),
+        });
+        let given = hex_of(&psbt);
+        let saved = wallet.account.overwrite_psbt(&id, &given);
+        assert!(saved.is_ok, "overwritten: {}", saved.error);
+        assert_eq!((&saved.record_id, saved.merged), (&id, false));
+        assert_ne!(saved.txid, former.txid, "another transaction");
+        assert_eq!(
+            wallet.account.take_changed_psbts(),
+            [id.clone()],
+            "one change"
+        );
+
+        wallet.reopen();
+        assert_eq!(wallet.entries().len(), 2, "both are listed");
+        let entry = wallet.saved(&id);
+        for kept in [
+            &entry.record.original_psbt_v2_hex,
+            &entry.record.baseline_psbt_v2_hex,
+            &entry.record.current_psbt_v2_hex,
+        ] {
+            assert_eq!(*kept, given, "byte for byte, nothing added nor kept");
+        }
+        assert_eq!(
+            (
+                entry.record.label.as_str(),
+                entry.record.created_at,
+                &entry.txid
+            ),
+            ("rent", former.record.created_at, &saved.txid),
+            "its label and its creation date stay"
+        );
+        assert_eq!(
+            entry.frozen_template.fee,
+            2 * FEE,
+            "the fee of the new transaction"
+        );
+        let outputs = &entry.frozen_template.outputs;
+        assert!(
+            outputs
+                .iter()
+                .any(|output| output.address == "0102ab" && output.amount == 0),
+            "the output with no address is told by its data: {outputs:?}"
+        );
+        assert_eq!(entry.signatures_complete, 0, "the signature is gone");
+        assert_eq!(
+            wallet.saved("copy").record.current_psbt_v2_hex,
+            copy.current_psbt_v2_hex,
+            "the other PSBT is untouched"
+        );
+
+        let refused = wallet
+            .account
+            .merge_psbt(&id, &wallet.signed(&wallet.saved("copy")));
+        assert!(
+            !refused.is_ok && refused.error.contains("another transaction"),
+            "a signature of the former transaction is refused: {}",
+            refused.error
+        );
+        let merged = wallet
+            .account
+            .merge_psbt(&id, &wallet.signed(&wallet.saved(&id)));
+        assert!(merged.is_ok, "signed again: {}", merged.error);
+        let result = wallet.finalized(&id);
+        assert!(result.is_ok, "finalized: {}", result.error);
+        let tx: Transaction = deserialize_hex(&result.value).expect("transaction");
+        assert_eq!(
+            tx.compute_txid().to_string(),
+            saved.txid,
+            "the one it was given"
+        );
+        assert!(
+            wallet.saved("copy").record.finalized_tx_hex.is_empty(),
+            "the other PSBT is not finalized with it"
+        );
+    }
+
+    #[test]
+    fn a_transaction_saved_twice_goes_on_in_its_newest_psbt() {
+        let wallet = Wallet::funded();
+        let id = wallet.signed_draft();
+        let record = wallet.saved(&id).record;
+        for (copy, created_at) in [("older", 1), ("newer", record.created_at + 1)] {
+            wallet
+                .account
+                .restore_psbt(&BackupPsbt::Saved(Box::new(SavedPsbtRecord {
+                    id: copy.into(),
+                    created_at,
+                    ..record.clone()
+                })))
+                .expect("another PSBT of the transaction");
+        }
+        let text = hex::decode(&record.current_psbt_v2_hex).expect("PSBT hex");
+        assert_eq!(wallet.account.import_psbt(&text).record_id, "newer");
+        let result = wallet.finalized("newer");
+        assert!(result.is_ok, "finalized: {}", result.error);
+        assert_eq!(
+            wallet.account.import_psbt(&text).record_id,
+            id,
+            "the newest not finalized"
+        );
+    }
+
+    #[test]
+    fn a_refused_psbt_leaves_the_saved_one() {
+        let wallet = Wallet::funded();
+        let id = wallet.signed_draft();
+        let record = wallet.saved(&id).record;
+        let edited = |edit: &dyn Fn(&mut PsbtV2)| {
+            let mut psbt = psbt_of(&wallet.saved(&id));
+            edit(&mut psbt);
+            hex_of(&psbt)
+        };
+        let plain = Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn::default()],
+            output: Vec::new(),
+        };
+        let v0 = bitcoin::Psbt::from_unsigned_tx(plain).expect("PSBT");
+        for (given, why, what) in [
+            ("not hex".into(), "Invalid PSBT", "no PSBT"),
+            (
+                hex::encode(v0.serialize()),
+                "Invalid PSBT",
+                "a PSBT version 0",
+            ),
+            (
+                edited(&|psbt| psbt.inputs[0].previous_output.vout += 1),
+                "no coin of this account",
+                "no coin of the account",
+            ),
+            (
+                edited(&|psbt| psbt.outputs[0].amount = Amount::from_sat(2 * FUNDING)),
+                "more than its inputs",
+                "a negative fee",
+            ),
+            (
+                edited(&|psbt| psbt.inputs[0].psbt.witness_utxo = None),
+                "input values",
+                "a fee that cannot be told",
+            ),
+            (
+                edited(&|psbt| {
+                    psbt.outputs.push(PsbtOutput {
+                        amount: Amount::ZERO,
+                        script_pubkey: Some(ScriptBuf::from_bytes(vec![0x51])),
+                        psbt: bitcoin::psbt::Output::default(),
+                    });
+                }),
+                "no address",
+                "a script nothing names",
+            ),
+        ] {
+            let refused = wallet.account.overwrite_psbt(&id, &given);
+            assert!(
+                !refused.is_ok && refused.error.contains(why),
+                "{what}: {}",
+                refused.error
+            );
+        }
+        let current = &record.current_psbt_v2_hex;
+        for unknown in ["", "00", wallet.saved(&id).txid.as_str()] {
+            let refused = wallet.account.overwrite_psbt(unknown, current);
+            assert!(
+                !refused.is_ok && refused.error.contains("not found"),
+                "'{unknown}' is no id: {}",
+                refused.error
+            );
+        }
+        assert!(
+            wallet.account.activate_saved_psbt(&id).is_ok,
+            "opened to sign"
+        );
+        let refused = wallet.account.overwrite_psbt(&id, current);
+        assert!(
+            !refused.is_ok && refused.error.contains("being signed"),
+            "open to sign: {}",
+            refused.error
+        );
+        assert!(wallet.changed().is_empty(), "nothing changed");
+        assert_eq!(
+            serde_json::to_value(wallet.saved(&id).record).expect("JSON"),
+            serde_json::to_value(&record).expect("JSON"),
+            "the same record"
+        );
+    }
+
+    #[test]
+    fn a_silent_payment_script_taken_out_is_derived_again() {
+        let wallet = Wallet::funded();
+        let id = wallet.signed_draft();
+        let former = wallet.saved(&id);
+        let mut psbt = psbt_of(&former);
+        psbt.inputs[0].psbt.tap_key_sig = None;
+        for output in &mut psbt.outputs {
+            output.script_pubkey = None;
+        }
+        let saved = wallet.account.overwrite_psbt(&id, &hex_of(&psbt));
+        assert!(saved.is_ok, "overwritten: {}", saved.error);
+        assert_ne!(saved.txid, former.txid, "no txid without its scripts");
+        let merged = wallet
+            .account
+            .merge_psbt(&id, &wallet.signed(&wallet.saved(&id)));
+        assert!(merged.is_ok, "signed again: {}", merged.error);
+        assert_eq!(merged.txid, former.txid, "the same scripts");
+        let result = wallet.finalized(&id);
+        assert!(result.is_ok, "finalized: {}", result.error);
+    }
+
+    #[test]
+    fn a_stale_signature_is_told_when_finalizing() {
+        let wallet = Wallet::funded();
+        let id = wallet.signed_draft();
+        let mut psbt = psbt_of(&wallet.saved(&id));
+        psbt.outputs[0].amount -= Amount::from_sat(FEE);
+        let saved = wallet.account.overwrite_psbt(&id, &hex_of(&psbt));
+        assert!(saved.is_ok, "saved as it is: {}", saved.error);
+        let refused = wallet.finalized(&id);
+        assert!(
+            !refused.is_ok && refused.error.contains("Failed to finalize"),
+            "the signature is of another transaction: {}",
+            refused.error
+        );
+        assert!(
+            wallet.saved(&id).record.finalized_tx_hex.is_empty(),
+            "nothing to send"
+        );
     }
 
     #[test]
@@ -745,7 +1104,7 @@ mod tests {
             .account
             .set_psbt_template(&Txid::all_zeros().to_string(), wallet.payment());
         assert!(
-            !gone.is_ok && gone.error.contains("no PSBT of this transaction"),
+            !gone.is_ok && gone.error.contains("not found"),
             "no such draft: {}",
             gone.error
         );
@@ -840,7 +1199,10 @@ mod tests {
         assert!(started.is_ok, "started: {}", started.error);
         let signed = wallet.signed(&started.entry);
         assert!(
-            wallet.account.merge_psbt(&signed).is_ok,
+            wallet
+                .account
+                .merge_psbt(&started.entry.record.id, &signed)
+                .is_ok,
             "a plugin merges a signed copy"
         );
         let older = wallet
@@ -897,9 +1259,9 @@ mod tests {
             saved
                 .entries
                 .iter()
-                .map(|entry| entry.txid.as_str())
+                .map(|entry| (entry.record.id.as_str(), entry.txid.as_str()))
                 .collect::<Vec<_>>(),
-            [added.txid.as_str()],
+            [(added.record_id.as_str(), added.txid.as_str())],
             "the draft is back under its id"
         );
     }

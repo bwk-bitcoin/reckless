@@ -37,13 +37,19 @@ public:
         Q_UNUSED(psbt_v2_hex);
         return 0;
     }
-    ReqId updatePsbt(const QString &psbt_v2_hex) override {
+    ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite) override {
+        Q_UNUSED(id);
         Q_UNUSED(psbt_v2_hex);
+        Q_UNUSED(overwrite);
         return 0;
     }
-    ReqId setPsbtTemplate(const QString &txid,
+    ReqId savedPsbt(const QString &id) override {
+        Q_UNUSED(id);
+        return 0;
+    }
+    ReqId setPsbtTemplate(const QString &id,
                           const backend::TransactionTemplate &transaction) override {
-        Q_UNUSED(txid);
+        Q_UNUSED(id);
         Q_UNUSED(transaction);
         return 0;
     }

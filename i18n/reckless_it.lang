@@ -1638,8 +1638,8 @@ plugin-access-prompt-title
 => "Consentire l'accesso al plugin?";;
 plugin-access-psbts => "PSBTs" => "PSBT"
 plugin-access-psbts-sub
-=> "Read, add and change the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign."
-=> "Leggere, aggiungere e modificare le transazioni da firmare nei tuoi account e aggiungervi firme. Controlla i destinatari e gli importi prima di firmare.";;
+=> "Read, add, change and replace the transactions to sign in your accounts, and add signatures to them. Check the recipients and amounts before you sign."
+=> "Leggere, aggiungere, modificare e sostituire le transazioni da firmare nei tuoi account e aggiungervi firme. Controlla i destinatari e gli importi prima di firmare.";;
 plugin-access-read-failed
 => "Could not read plugin access"
 => "Impossibile leggere l'accesso del plugin";;
@@ -1880,6 +1880,9 @@ scan-progress-waiting
 => "In attesa della prima parte…";;
 send-action-send => "Send" => "Invia"
 send-address => "Address:" => "Indirizzo:"
+send-address-data
+=> "Not an address: this output holds data (OP_RETURN)."
+=> "Non è un indirizzo: questo output contiene dati (OP_RETURN).";;
 send-address-reuse-warning
 => "Address Reuse Warning"
 => "Avviso riutilizzo indirizzo";;

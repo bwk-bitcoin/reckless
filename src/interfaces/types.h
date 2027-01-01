@@ -63,8 +63,11 @@ struct TransactionIo {
 
 // A transaction an account saves while it is being signed.
 struct SavedPsbt {
-    // Hex. That of a transaction with a silent payment recipient is known once every share is
-    // in: until then, its BIP-375 unique id, which the requests take the same way.
+    // Of this saved PSBT alone: it stays the same when its content changes, its transaction
+    // included, and across restarts. The requests take it, and nothing else.
+    QString id;
+    // Hex, to tell only: two saved PSBTs may have the same. That of a transaction with a silent
+    // payment recipient is known once every share is in: until then, its BIP-375 unique id.
     QString txid;
     // Empty for none.
     QString label;
@@ -167,8 +170,8 @@ struct Caller {
 };
 
 // What a plugin may use: IAccount (every account), its setLabel() and its saved PSBTs
-// (savedPsbts() to setPsbtTemplate()), both needing `account` too, IKeys, and its own storage
-// (Host::storage). An internal module may use them all.
+// (savedPsbts() to setPsbtTemplate(), and savedPsbt()), both needing `account` too, IKeys, and its
+// own storage (Host::storage). An internal module may use them all.
 struct Access {
     bool account{};
     bool labels{};

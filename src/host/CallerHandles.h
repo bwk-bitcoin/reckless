@@ -210,12 +210,13 @@ public:
     ReqId setLabel(plugin::LabelKind kind, const QString &id, const QString &text) override;
     ReqId savedPsbts() override;
     ReqId addPsbt(const QString &psbt_v2_hex) override;
-    ReqId updatePsbt(const QString &psbt_v2_hex) override;
-    ReqId setPsbtTemplate(const QString &txid,
+    ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite) override;
+    ReqId setPsbtTemplate(const QString &id,
                           const backend::TransactionTemplate &transaction) override;
     ReqId raw(const QByteArray &request) override;
     ReqId openSpend(const backend::TransactionTemplate &transaction) override;
     ReqId openSpendPsbt(const QString &psbt_v2_hex) override;
+    ReqId savedPsbt(const QString &id) override;
 
 private slots:
     void onName(ReqId req_id, const QString &name);
@@ -233,12 +234,13 @@ private slots:
     void onTransaction(ReqId req_id, const plugin::TransactionDetails &transaction);
     void onLabelSaved(ReqId req_id);
     void onSavedPsbts(ReqId req_id, const QList<plugin::SavedPsbt> &psbts);
-    void onPsbtSaved(ReqId req_id, const QString &txid);
-    void onPsbtChanged(const QString &txid);
+    void onSavedPsbt(ReqId req_id, const plugin::SavedPsbt &psbt);
+    void onPsbtSaved(ReqId req_id, const QString &id);
+    void onPsbtChanged(const QString &id);
     void onRaw(ReqId req_id, const QByteArray &response);
     void onSpendOpened(ReqId req_id);
-    void onSpendSaved(ReqId req_id, const QString &txid);
-    void onSpendClosed(ReqId req_id, const QString &txid, bool own_signed);
+    void onSpendSaved(ReqId req_id, const QString &id);
+    void onSpendClosed(ReqId req_id, const QString &id, bool own_signed);
     void onError(std::optional<ReqId> req_id, const QString &message);
 
 protected:

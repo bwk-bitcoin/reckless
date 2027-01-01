@@ -157,7 +157,7 @@ public:
     auto requestSpendLeaves(const QStringList &outpoints, bool by_coin = false) -> uint64_t;
     [[nodiscard]] auto activeRecordId() const -> QString override;
     void restoreSavedPsbt(const QString &id) override;
-    void setPsbtTemplate(ReqId req_id, const QString &txid,
+    void setPsbtTemplate(ReqId req_id, const QString &id,
                          const backend::TransactionTemplate &tx) override;
     // Broadcasts `transaction` through the storage queue, behind the saved progress writes,
     // then answers `done`. The finalized transaction in flight, once accepted, ends its

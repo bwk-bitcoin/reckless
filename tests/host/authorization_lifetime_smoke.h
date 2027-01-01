@@ -87,8 +87,8 @@ class TransactionSpy final : public QObject {
     Q_OBJECT
 
 public:
-    [[nodiscard]] auto txids() const -> QStringList {
-        return m_txids;
+    [[nodiscard]] auto ids() const -> QStringList {
+        return m_ids;
     }
 
     [[nodiscard]] auto answers() const -> int {
@@ -103,13 +103,15 @@ public slots:
     void onTransaction(ReqId request, const plugin::TransactionDetails &transaction);
     // A saved label or PSBT.
     void onAnswered(ReqId request);
-    void onPsbtChanged(const QString &txid);
-    void onSpendSaved(ReqId request, const QString &txid);
-    void onSpendClosed(ReqId request, const QString &txid, bool own_signed);
+    void onSavedPsbt(ReqId request, const plugin::SavedPsbt &psbt);
+    void onPsbtChanged(const QString &id);
+    void onSpendSaved(ReqId request, const QString &id);
+    void onSpendClosed(ReqId request, const QString &id, bool own_signed);
     void onError(std::optional<ReqId> request, const QString &message);
 
 private:
-    QStringList m_txids;
+    // The txid or the id of each.
+    QStringList m_ids;
     int m_answers = 0;
     int m_refusals = 0;
 };

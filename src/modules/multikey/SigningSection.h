@@ -70,7 +70,7 @@ public slots:
     void onSignClicked();
     // The session's transaction is finalized: Broadcast takes Sign's place.
     void onTransactionReady();
-    void onPrepared(const QString &psbt_v2_hex, const QString &txid);
+    void onPrepared();
     void onSessionLoading();
     void onPrepareFailed(const QString &message);
     void onSent();

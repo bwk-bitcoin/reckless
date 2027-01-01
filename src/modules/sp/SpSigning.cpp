@@ -556,7 +556,7 @@ void SpSigning::onPsbtStarted(const SavedPsbtRestore &result) {
     if (result.is_ok) {
         const auto &record = result.entry.record;
         m_tx_template = account::services::fromTemplate(record.tx_template);
-        emit saved(account::services::toQString(result.entry.txid));
+        emit saved();
         if (!record.finalized_tx_hex.empty()) {
             showSigned(account::services::toQString(record.finalized_tx_hex));
             return;

@@ -217,20 +217,29 @@ auto MusigAccountAdapter::addPsbt(const QString &psbt_v2_hex) -> ReqId {
     return reqId;
 }
 
-auto MusigAccountAdapter::setPsbtTemplate(const QString &txid,
+auto MusigAccountAdapter::setPsbtTemplate(const QString &id,
                                           const backend::TransactionTemplate &transaction)
     -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbts->setTemplate(reqId, txid, transaction);
+        m_psbts->setTemplate(reqId, id, transaction);
     }
     return reqId;
 }
 
-auto MusigAccountAdapter::updatePsbt(const QString &psbt_v2_hex) -> ReqId {
+auto MusigAccountAdapter::updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite)
+    -> ReqId {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbts->merge(reqId, psbt_v2_hex);
+        m_psbts->update(reqId, id, psbt_v2_hex, overwrite);
+    }
+    return reqId;
+}
+
+auto MusigAccountAdapter::savedPsbt(const QString &id) -> ReqId {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_psbts->read(reqId, id);
     }
     return reqId;
 }

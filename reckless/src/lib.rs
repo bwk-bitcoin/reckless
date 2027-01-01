@@ -3078,7 +3078,7 @@ mod ffi {
         fn retry_saved_psbts(self: &Account) -> SavedPsbtMutation;
         fn saved_psbt_error(self: &Account) -> String;
         /// The id of each saved PSBT created, changed or deleted since the last call, or
-        /// since the account was opened: its hex txid, its unique id while that is unknown.
+        /// since the account was opened.
         fn take_changed_psbts(self: &Account) -> Vec<String>;
         /// Opens the saved PSBT `id` to sign: set_psbt_template() refuses to change it.
         fn activate_saved_psbt(self: &Account, id: &str) -> SavedPsbtRestore;
@@ -3094,12 +3094,17 @@ mod ffi {
         /// Saves the PSBT `text` (base64, or binary) holds once it spends at least one of the
         /// account's unspent coins. A PSBT of a saved transaction is merged into it instead.
         fn import_psbt(self: &Account, text: &[u8]) -> SavedPsbtImport;
-        /// Merges the shares and signatures of the PSBT `text` holds into the saved PSBT of
-        /// its transaction, refused when none is saved.
-        fn merge_psbt(self: &Account, text: &[u8]) -> SavedPsbtImport;
+        /// Merges the shares and signatures of the PSBT `text` holds into the saved PSBT `id`,
+        /// refused when it is of another transaction.
+        fn merge_psbt(self: &Account, id: &str, text: &[u8]) -> SavedPsbtImport;
+        /// Puts `psbt_v2_hex` in the saved PSBT `id`, which keeps its label: as it is, but for
+        /// the nonces and partial signatures of a MuSig2 round, which starts over. Refused, the
+        /// saved one unchanged, for a PSBT that is finalized or open to sign, and for one that
+        /// spends no coin of the account or does not tell its fee.
+        fn overwrite_psbt(self: &Account, id: &str, psbt_v2_hex: &str) -> SavedPsbtImport;
         /// Saves the PSBT of `tx_template`, its coins picked when it names none, as a new one
-        /// or in place of the one `replaced` names, whose signatures go with it: by its txid,
-        /// or its unique id. Refused for a PSBT that is finalized or open to sign.
+        /// or in place of the saved PSBT `replaced`, whose signatures go with it. Refused for a
+        /// PSBT that is finalized or open to sign.
         fn set_psbt_template(
             self: &Account,
             replaced: &str,
@@ -3874,25 +3879,28 @@ mod ffi {
         /// coins on one of its spend paths. A PSBT of a saved transaction is merged into
         /// it instead.
         fn import_psbt(self: &MusigAccount, text: &[u8]) -> SavedPsbtImport;
-        /// Merges the signatures of the PSBT `text` holds into the saved PSBT of its
-        /// transaction, refused when none is saved.
-        fn merge_psbt(self: &MusigAccount, text: &[u8]) -> SavedPsbtImport;
+        /// Merges the signatures of the PSBT `text` holds into the saved PSBT `id`, refused
+        /// when it is of another transaction.
+        fn merge_psbt(self: &MusigAccount, id: &str, text: &[u8]) -> SavedPsbtImport;
+        /// As Account::overwrite_psbt(). Refused too when the spend path of a coin of the
+        /// account cannot be told.
+        fn overwrite_psbt(self: &MusigAccount, id: &str, psbt_v2_hex: &str) -> SavedPsbtImport;
         /// Builds the PSBT of `tx_template`, its coins picked when it names none, for
-        /// save_draft(). `replaced` is the hex txid of the saved PSBT it takes the place
-        /// of, whose spend path it keeps when its coins have it, or empty. Refused for a
-        /// PSBT that is finalized or the active attempt. Saves nothing.
+        /// save_draft(). `replaced` is the id of the saved PSBT it takes the place of, whose
+        /// spend path it keeps when its coins have it, or empty. Refused for a PSBT that is
+        /// finalized or the active attempt. Saves nothing.
         fn draft_psbt(
             self: &MusigAccount,
             replaced: &str,
             tx_template: TransactionTemplate,
         ) -> PsbtDraft;
-        /// Saves `draft` as a new PSBT, or in place of the PSBT of `replaced`, whose
+        /// Saves `draft` as a new PSBT, or in place of the saved PSBT `replaced`, whose
         /// signatures go with it: draft_psbt() took the same `replaced`. Registers its
         /// change index durably, refusing one another transaction took.
         fn save_draft(self: &MusigAccount, replaced: &str, draft: PsbtDraft) -> SavedPsbtImport;
         fn saved_psbt_error(self: &MusigAccount) -> String;
-        /// The hex txid of each saved PSBT created, changed or deleted since the last call,
-        /// or since the account was opened.
+        /// The id of each saved PSBT created, changed or deleted since the last call, or
+        /// since the account was opened.
         fn take_changed_psbts(self: &MusigAccount) -> Vec<String>;
         fn active_attempt(self: &MusigAccount) -> MusigAttemptSnapshot;
         fn clear_active_attempt(self: &MusigAccount) -> bool;

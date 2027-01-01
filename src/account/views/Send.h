@@ -109,6 +109,8 @@ private:
     catalog::ValidatedInput *m_address_field = nullptr;
     // Under the address: why the account cannot pay it.
     catalog::Label *m_address_refusal = nullptr;
+    // Under it too, when it is data and no address.
+    catalog::Label *m_address_data = nullptr;
     catalog::ValidatedInput *m_amount_field = nullptr;
     catalog::Button *m_delete_btn = nullptr;
     catalog::Button *m_scan_btn = nullptr;
@@ -147,7 +149,7 @@ public:
 
 signals:
     // SendSigning::saved().
-    void saved(QString txid);
+    void saved();
     // The transaction shown is dropped for another or for an empty one.
     void startedOver();
     // The signing step let go of its transaction.

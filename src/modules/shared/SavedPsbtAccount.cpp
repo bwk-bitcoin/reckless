@@ -69,8 +69,8 @@ void SavedPsbtAccount::onStorageFinished() {
     m_storage_queue.pop_front();
     auto changed = std::exchange(m_changed_psbts, nullptr);
     done();
-    for (const auto &txid : *changed) {
-        emit psbtChanged(toQString(txid));
+    for (const auto &id : *changed) {
+        emit psbtChanged(toQString(id));
     }
     startStorage();
     if (m_storage_queue.empty()) {
@@ -271,8 +271,17 @@ void SavedPsbtAccount::addPsbt(ReqId req_id, const QByteArray &psbt) {
     }
 }
 
-void SavedPsbtAccount::mergePsbt(ReqId req_id, const QByteArray &psbt) {
+void SavedPsbtAccount::mergePsbt(ReqId req_id, const QString &id, const QByteArray &psbt) {
     if (auto wallet = psbtWallet(); wallet.has_value()) {
-        savePsbt(req_id, [merge = std::move(wallet->merge), psbt] { return merge(psbt); });
+        savePsbt(req_id, [merge = std::move(wallet->merge), id = id.toStdString(), psbt] {
+            return merge(id, psbt);
+        });
+    }
+}
+
+void SavedPsbtAccount::overwritePsbt(ReqId req_id, const QString &id, const QString &psbt_v2_hex) {
+    if (auto wallet = psbtWallet(); wallet.has_value()) {
+        savePsbt(req_id, [overwrite = std::move(wallet->overwrite), id = id.toStdString(),
+                          psbt = psbt_v2_hex.toStdString()] { return overwrite(id, psbt); });
     }
 }

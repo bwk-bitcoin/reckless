@@ -864,12 +864,12 @@ void AccountController::activePsbtMerged() {
                    });
 }
 
-void AccountController::setPsbtTemplate(ReqId req_id, const QString &txid,
+void AccountController::setPsbtTemplate(ReqId req_id, const QString &id,
                                         const backend::TransactionTemplate &tx) {
     if (!m_account.has_value()) {
         return;
     }
-    savePsbt(req_id, [account = &*m_account.value(), replaced = txid.toStdString(),
+    savePsbt(req_id, [account = &*m_account.value(), replaced = id.toStdString(),
                       tx = account::services::toTemplate(tx)] {
         return account->set_psbt_template(replaced, tx);
     });

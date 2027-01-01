@@ -171,19 +171,27 @@ ReqId SpAccount::addPsbt(const QString &psbt_v2_hex) {
     return reqId;
 }
 
-ReqId SpAccount::updatePsbt(const QString &psbt_v2_hex) {
+ReqId SpAccount::updatePsbt(const QString &id, const QString &psbt_v2_hex, bool overwrite) {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbts->merge(reqId, psbt_v2_hex);
+        m_psbts->update(reqId, id, psbt_v2_hex, overwrite);
     }
     return reqId;
 }
 
-ReqId SpAccount::setPsbtTemplate(const QString &txid,
+ReqId SpAccount::savedPsbt(const QString &id) {
+    ReqId reqId = nextReqId();
+    if (accountReady(reqId)) {
+        m_psbts->read(reqId, id);
+    }
+    return reqId;
+}
+
+ReqId SpAccount::setPsbtTemplate(const QString &id,
                                  const backend::TransactionTemplate &transaction) {
     ReqId reqId = nextReqId();
     if (accountReady(reqId)) {
-        m_psbts->setTemplate(reqId, txid, transaction);
+        m_psbts->setTemplate(reqId, id, transaction);
     }
     return reqId;
 }

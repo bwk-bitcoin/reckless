@@ -1702,14 +1702,14 @@ void MusigAccountController::restoreSavedPsbt(const QString &id) {
         });
 }
 
-void MusigAccountController::setPsbtTemplate(ReqId req_id, const QString &txid,
+void MusigAccountController::setPsbtTemplate(ReqId req_id, const QString &id,
                                              const backend::TransactionTemplate &tx) {
     if (!m_account.has_value()) {
         return;
     }
     auto *account = &*m_account.value();
     auto draft = std::make_shared<PsbtDraft>();
-    auto replaced = txid.toStdString();
+    auto replaced = id.toStdString();
     enqueueStorage(
         [account, draft, replaced, tx = account::services::toTemplate(tx)] {
             *draft = account->draft_psbt(replaced, tx);

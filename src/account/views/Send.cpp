@@ -32,6 +32,7 @@
 #include "views/utils.h"
 #include <QApplication>
 #include <QBoxLayout>
+#include <QByteArray>
 #include <QComboBox>
 #include <QDebug>
 #include <QDoubleValidator>
@@ -166,6 +167,9 @@ OutputW::OutputW(Send *screen, int id) {
     m_address_refusal->setTone(catalog::LabelTone::Error);
     m_address_refusal->setWordWrap(true);
     m_address_refusal->setVisible(false);
+    m_address_data = new Label(TR("send-address-data"), LabelRole::Caption);
+    m_address_data->setWordWrap(true);
+    m_address_data->setVisible(false);
 
     m_delete_btn = catalog::btnRemovePayment();
     m_scan_btn = catalog::btnScanAddress();
@@ -239,7 +243,8 @@ OutputW::OutputW(Send *screen, int id) {
     auto *addressColumn = (new qontrol::Column)
                               ->spacing(resolve(Spacing::XS))
                               ->push(addressRow)
-                              ->push(m_address_refusal);
+                              ->push(m_address_refusal)
+                              ->push(m_address_data);
 
     auto *fields = (new catalog::FieldGroup(catalog::FieldGroup::Labels::Payment))
                        ->addField(TR("send-address"), addressColumn)
@@ -1465,6 +1470,9 @@ void OutputW::updateAddressValidation(const QString &refusal) {
     }
     m_address_refusal->setText(refusal);
     m_address_refusal->setVisible(!refusal.isEmpty());
+    // No address is made of hex digits alone.
+    auto data = QByteArray::fromHex(addr.toLatin1()).toHex();
+    m_address_data->setVisible(refusal.isEmpty() && !data.isEmpty() && data == addr.toLower());
 }
 
 auto OutputW::addressRefused() const -> bool {

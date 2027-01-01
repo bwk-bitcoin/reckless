@@ -602,7 +602,7 @@ The host hashes an external plugin's library before `PluginLibrary::load()`, so 
 update has a new hash. Built-in modules may use everything. An external plugin needs
 separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (`IAccount`,
 on every account), **Labels** (`IAccount::setLabel()`) and **PSBTs**
-(`IAccount::savedPsbts()`, `addPsbt()`, `updatePsbt()`, `setPsbtTemplate()`,
+(`IAccount::savedPsbts()`, `savedPsbt()`, `addPsbt()`, `updatePsbt()`, `setPsbtTemplate()`,
 `openSpendPsbt()`, and the `spendSaved()` and `spendClosed()` of `openSpend()`), which both
 need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The plugin names those it needs in
 `IPlugin::wantedAccess()`: the host asks the user for them in one prompt (Allow / Deny) when
@@ -902,12 +902,15 @@ public:
     virtual ReqId setLabel(plugin::LabelKind, const QString &id, const QString &text) = 0;
     virtual ReqId savedPsbts() = 0;                          // the PSBTs it saves
     virtual ReqId addPsbt(const QString &psbt_v2_hex) = 0;     // saves one to sign
-    virtual ReqId updatePsbt(const QString &psbt_v2_hex) = 0;  // merges its signatures
-    // builds and saves a transaction, in place of the saved one of `txid` if any
-    virtual ReqId setPsbtTemplate(const QString &txid, const backend::TransactionTemplate &) = 0;
+    // merges the signatures of a PSBT into the saved one `id`, or replaces it whole
+    virtual ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex,
+                             bool overwrite = false) = 0;
+    // builds and saves a transaction, in place of the saved PSBT `id` if any
+    virtual ReqId setPsbtTemplate(const QString &id, const backend::TransactionTemplate &) = 0;
     virtual ReqId raw(const QByteArray &request) = 0;   // custom, on demand
     virtual ReqId openSpend(const backend::TransactionTemplate &) = 0;  // to change and sign
     virtual ReqId openSpendPsbt(const QString &psbt_v2_hex) = 0;        // to sign
+    virtual ReqId savedPsbt(const QString &id) = 0;          // one of savedPsbts()
 signals:
     void name(ReqId, QString);
     void info(ReqId, QMap<QString,QString>);
@@ -921,10 +924,12 @@ signals:
     void transaction(ReqId, plugin::TransactionDetails);
     void labelSaved(ReqId);
     void savedPsbts(ReqId, QList<plugin::SavedPsbt>);
-    void psbtSaved(ReqId, QString txid);
+    void savedPsbt(ReqId, plugin::SavedPsbt);
+    void psbtSaved(ReqId, QString id);
+    void psbtChanged(QString id);                            // pushed
     void spendOpened(ReqId);
-    void spendSaved(ReqId, QString txid);
-    void spendClosed(ReqId, QString txid, bool own_signed);
+    void spendSaved(ReqId, QString id);
+    void spendClosed(ReqId, QString id, bool own_signed);
     void raw(ReqId, QByteArray response);
     void error(std::optional<ReqId>, QString message);
 };
@@ -2145,32 +2150,47 @@ too. `transaction()` gives the labels back: `TransactionIo::label` is the outpoi
 `addressLabel` the one of the address, of the account or not.
 
 `savedPsbts()` answers the PSBTs an account saves, those being signed or signed, newest first,
-each with its transaction as a `backend::TransactionTemplate`. Each of the requests below
-answers `psbtSaved` with the txid of the PSBT saved; none signs or broadcasts, which the user
-does in Reckless.
+each with its transaction as a `backend::TransactionTemplate`, and `savedPsbt(id)` one of them.
+Each of the requests below answers `psbtSaved` with the id of the PSBT saved; none signs or
+broadcasts, which the user does in Reckless.
 
-A silent payment output has no script until every input gave its share, so its transaction has
-no txid yet. `SavedPsbt::txid`, `psbtSaved` and `psbtChanged` then carry its BIP-375 unique id,
-hex too, and `setPsbtTemplate()` takes it. Once the txid is known it takes the place of the id,
-which names nothing any more, and `psbtChanged` tells both. Such a PSBT stays a PSBTv2 (BIP-370,
-BIP-375) everywhere.
+`SavedPsbt::id` names one saved PSBT: it stays the same whatever becomes of its content, its
+transaction included, and across restarts. Every request and signal uses it, and no request
+takes a txid: two saved PSBTs may be of the same transaction. `SavedPsbt::txid` is there to be
+shown. A silent payment output has no script until every input gave its share, so its
+transaction has no txid yet: `txid` is then its BIP-375 unique id, hex too. Such a PSBT stays a
+PSBTv2 (BIP-370, BIP-375) everywhere.
 
 - `addPsbt()` saves a PSBT to sign. At least one input must spend a coin of the account, and
   each of a Multikey account's inputs is spent on one spend path, told by its timelock or its
   signatures. The other inputs may be of other wallets: each must carry the output it spends,
   and the transaction is complete once their owners' signatures are merged too. A PSBT whose
-  transaction is already saved is merged into it.
-- `updatePsbt()` merges the signatures, the MuSig2 data, the silent payment shares and proofs and
-  the hash preimages of a PSBT into the saved PSBT of the same transaction and changes nothing
-  else of it. A preimage is taken
+  transaction is already saved is merged into it, the newest not finalized when several are.
+- `updatePsbt(id, psbt)` merges the signatures, the MuSig2 data, the silent payment shares and proofs and
+  the hash preimages of a PSBT into the saved PSBT `id`, which must be of the same transaction,
+  and changes nothing else of it. A preimage is taken
   when it matches a hash the script of its input checks: a plugin that knows it reads
   `requiredPreimages` in the `externalInputs` of `savedPsbts()`, puts it in the input's
   PSBT field of its hash and hands the PSBT back. A script of the account that checks a hash
   takes its preimage the same way. An input finalized elsewhere is not taken:
   hand its signatures.
-- `setPsbtTemplate(txid, transaction)` builds a transaction from recipients, inputs and a fee,
+- `updatePsbt(id, psbt, true)` puts a PSBTv2 in place of the saved PSBT `id`, to edit any field
+  of it: read it with `savedPsbt(id)`, change it, and hand it back. Nothing is merged: a field
+  taken out is gone, signatures included, and a field Reckless does not know is kept as given.
+  The transaction may change, and with it the txid. Only the id, the label and the creation date
+  stay. The rules of `addPsbt()` apply to it, except that its coins may be spent already. What
+  the saved PSBT knew beside its content is lost, as `addPsbt()` does not have it either: the
+  descriptions of the recipients, and the paths, devices and `externalInputs` of the coins of
+  other accounts. An output with no address is accepted when it is an `OP_RETURN` of one piece
+  of data, its hex told as the address in `transaction`, on an account that can pay one. The
+  signatures are not checked against a changed transaction: a stale one is told when it is
+  finalized. MuSig2 signing starts over: the nonces and partial signatures of the PSBT given are
+  left out, and those of the former one can't be used any more. It is refused on a finalized
+  PSBT and on the one the user has open to sign, and a refused PSBT leaves the saved one as it
+  was.
+- `setPsbtTemplate(id, transaction)` builds a transaction from recipients, inputs and a fee,
   the account picking its coins when no input is named, and saves its PSBT. With an empty
-  `txid` it is a new one. Otherwise it takes the place of the saved PSBT of `txid`, to edit
+  `id` it is a new one. Otherwise it takes the place of the saved PSBT `id`, to edit
   what `savedPsbts()` gave: the label and the spend paths stay, the signatures, the silent
   payment shares, proofs and scripts are dropped and the txid changes. With `inputs` and a fee
   but no `outputs`, everything goes to the account's change: a consolidation. It is refused on a finalized PSBT and on the one the user has open to
@@ -2180,11 +2200,10 @@ BIP-375) everywhere.
   goes to the account. A path may need hash preimages, its variant's
   `requiredPreimages`: the transaction waits for them once signed.
 
-`psbtChanged(txid)` is emitted when a saved PSBT is created, signed, changed, labelled,
+`psbtChanged(id)` is emitted when a saved PSBT is created, signed, changed, labelled,
 finalized, broadcast or deleted, whether by the user or by a plugin, to the plugins holding
-the PSBTs grant. It carries no PSBT: `savedPsbts()` tells what it is now, or that it is gone.
-When `setPsbtTemplate()` changes a transaction, both its former txid and its new one are
-told.
+the PSBTs grant, once for each change. It carries no PSBT: `savedPsbt(id)` tells what it is now,
+and answers `error` once it is gone.
 
 ### Opening the spend panel
 
@@ -2195,16 +2214,16 @@ account has an `IAccount`, and its panel takes one request at a time.
   nothing is saved or signed by the call, so the Accounts grant is enough. What the template
   leaves out is left to the user or to the account: no `inputs` has the coins picked, neither
   `fee` nor `feeRate` takes the user's own fee, an empty address or amount is entered by them.
-  `spendOpened` tells it is shown, then `spendSaved` the txid once the user starts to sign,
+  `spendOpened` tells it is shown, then `spendSaved` its id once the user starts to sign,
   with the PSBTs grant only.
 - `openSpendPsbt(psbt)` saves a PSBT as `addPsbt()` does, then opens it at the signing step.
   The signatures it holds are kept, so its payments cannot be changed. `spendOpened` and
   `spendSaved` come together.
 
-`spendClosed(txid, own_signed)` is the last answer to both, with the PSBTs grant only: the user
+`spendClosed(id, own_signed)` is the last answer to both, with the PSBTs grant only: the user
 is done with the transaction in the panel. They sent it, closed it, deleted it or opened
 another one. `own_signed` tells whether every signature the account's own coins need is in,
-whatever the coins of other accounts still wait for. `savedPsbts()` tells whether it is
+whatever the coins of other accounts still wait for. `savedPsbt(id)` tells whether it is
 `finalized` or `broadcast`, or that it is gone. The user can open it again later, which
 `psbtChanged` tells if they sign. Nothing is told when the account closes meanwhile.
 
@@ -2215,10 +2234,12 @@ refuse, or when the panel starts over before the transaction is saved.
 
 To have a transaction signed by several accounts:
 
-1. call `openSpend()` on the first one, the coins of the others in `externalInputs`;
-2. once `spendClosed` tells `own_signed`, read the PSBT with `savedPsbts()` and hand it to
+1. call `openSpend()` on the first one, the coins of the others in `externalInputs`, and keep
+   the id `spendSaved` gives: each account has its own for the transaction;
+2. once `spendClosed` tells `own_signed`, read the PSBT with `savedPsbt(id)` and hand it to
    `openSpendPsbt()` of the next account. Not `own_signed`, the user stopped before the end;
-3. hand what the last one saved to `updatePsbt()` of the first, or broadcast it from the last.
+3. hand what the last one saved to `updatePsbt(id, psbt)` of the first, with the id of step 1,
+   or broadcast it from the last.
 
 When it pays a silent payment address, no account signs before every one that owes a share of
 the output gave it: `own_signed` may then be false on a first pass, and the PSBT goes to the

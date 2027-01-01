@@ -20,14 +20,18 @@ public:
 
     void list(ReqId req_id);
     void add(ReqId req_id, const QString &psbt_v2_hex);
-    void merge(ReqId req_id, const QString &psbt_v2_hex);
-    void setTemplate(ReqId req_id, const QString &txid, const backend::TransactionTemplate &tx);
+    void read(ReqId req_id, const QString &id);
+    void update(ReqId req_id, const QString &id, const QString &psbt_v2_hex, bool overwrite);
+    void setTemplate(ReqId req_id, const QString &id, const backend::TransactionTemplate &tx);
     // Forgets the answer: the PSBT is saved all the same.
     void cancel(ReqId req_id);
 
 public slots:
-    void onRead(ReqId req_id, const SavedPsbtList &result);
+    void onListed(ReqId req_id, const SavedPsbtList &result);
     void onSaved(ReqId req_id, const SavedPsbtImport &result);
+
+protected:
+    void answer(ReqId req_id, const SavedPsbtRestore &result);
 
 private:
     SavedPsbtAccount *m_controller;
