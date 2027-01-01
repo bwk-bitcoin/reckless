@@ -1258,16 +1258,21 @@ impl MusigAccount {
                 other.outpoint
             ));
         }
-        let leaves_of = |outpoints: &[OutPoint]| {
-            spend_leaves(&inner.account, chain, outpoints)
-                .map_err(|error| format!("Cannot resolve selected spend path: {error}"))
-        };
-        // A path keeps its position from a coin to another, not its leaf hash.
-        let common = position_of(&leaves_of(&outpoints)?, spend)?;
+        let leaves = outpoints
+            .iter()
+            .map(|outpoint| spend_leaves(&inner.account, chain, &[*outpoint]))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("Cannot resolve selected spend path: {error}"))?;
+        // A path keeps its position from a coin to another, not its leaf hash: the one of
+        // `spend` is that of any of the coins, as the inputs are shuffled.
+        let common = leaves
+            .iter()
+            .find_map(|leaves| position_of(leaves, spend).ok())
+            .ok_or(PATH_UNAVAILABLE)?;
         let paths = outpoints
             .iter()
-            .map(|outpoint| {
-                let leaves = leaves_of(&[*outpoint])?;
+            .zip(leaves)
+            .map(|(outpoint, leaves)| {
                 let position = match coin_paths
                     .iter()
                     .find(|coin| coin.outpoint == outpoint.to_string())
@@ -5776,6 +5781,32 @@ mod tests {
         let draft = account.draft_psbt(replaced, template);
         assert!(draft.is_ok, "draft: {}", draft.error);
         account.save_draft(replaced, draft)
+    }
+
+    #[test]
+    fn a_draft_of_two_coins_is_saved_whatever_the_order_of_its_inputs() {
+        // No one holds the internal key, as in a multisig of Liana: an xpub of the NUMS point.
+        let mut nums = Xpub::from_priv(&Secp256k1::new(), &chain_master(CHAIN_SEED));
+        nums.public_key = bitcoin::secp256k1::PublicKey::from_str(
+            "0250929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        )
+        .expect("NUMS point");
+        let leaves_only = format!(
+            "tr({nums}/<0;1>/*,{{and_v(v:pk({}),older(20)),multi_a(2,{},{})}})",
+            chain_key(93, 0),
+            chain_key(CHAIN_SEED, 0),
+            chain_key(92, 0)
+        );
+        for descriptor in [leaves_only, liana_tr(), liana_wsh()] {
+            let (_directory, account, coins, _, _) = two_coins(&descriptor);
+            let mut template = payment(coins.to_vec());
+            template.outputs.clear();
+            // Enough drafts to get both orders of the inputs.
+            for _ in 0..20 {
+                let saved = save_template(&account, "", template.clone());
+                assert!(saved.is_ok, "draft of {descriptor}: {}", saved.error);
+            }
+        }
     }
 
     #[test]
