@@ -103,8 +103,8 @@ class IStorage : public QObject {
     Q_OBJECT
 
 public:
-    static constexpr qsizetype MAX_FILE_SIZE = 1024 * 1024;
-    static constexpr qsizetype MAX_MESSAGE_SIZE = 2 * 1024 * 1024;
+    static constexpr qsizetype MAX_FILE_SIZE = 16 * 1024 * 1024;
+    static constexpr qsizetype MAX_MESSAGE_SIZE = 24 * 1024 * 1024;
     static constexpr int MAX_OUTSTANDING = 8;
     static constexpr qsizetype MAX_ID_SIZE = 256;
 

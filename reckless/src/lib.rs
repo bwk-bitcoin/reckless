@@ -2664,6 +2664,10 @@ mod ffi {
         /// waits for a request.
         fn storage_session_revoke(session: u64);
 
+        /// The id of a JSON storage request, empty when it is no JSON object with a string
+        /// id. Only scans the rest: cheap on the GUI thread.
+        fn storage_request_id(message: &[u8]) -> String;
+
         /// Answers the JSON storage request on `session` with a JSON response. Blocks
         /// on disk and on other sessions' requests: off the GUI thread.
         fn storage_request(session: u64, request: String) -> String;
@@ -4654,7 +4658,7 @@ pub use state_crypt::{
 };
 pub use storage::{
     storage_delivery_error, storage_request, storage_request_cancel, storage_request_forget,
-    storage_session_generation, storage_session_open, storage_session_revoke,
+    storage_request_id, storage_session_generation, storage_session_open, storage_session_revoke,
 };
 pub use sync_estimator::{new_sync_estimator, SyncEstimator};
 pub use tx_details::test_and_save_endpoint;

@@ -68,9 +68,9 @@ use crate::{
 };
 
 /// The largest file, in bytes.
-pub const MAX_FILE_BYTES: usize = 1 << 20;
-/// The largest request, in bytes of JSON text.
-pub const MAX_MESSAGE_BYTES: usize = 2 << 20;
+pub const MAX_FILE_BYTES: usize = 16 << 20;
+/// The largest request, in bytes of JSON text: holds the largest file in base64.
+pub const MAX_MESSAGE_BYTES: usize = 24 << 20;
 /// The largest document, in bytes of JSON text, before sealing: the index of a tree, or a
 /// version 1 tree with its files.
 pub const MAX_TREE_BYTES: usize = 16 << 20;
@@ -2307,6 +2307,23 @@ pub fn storage_session_revoke(session: u64) {
     }
 }
 
+/// The id of a JSON request, empty when it is no JSON object with a string id. Only
+/// scans the rest, so it is cheap on the GUI thread: `storage_request` reads it.
+pub fn storage_request_id(message: &[u8]) -> String {
+    #[derive(Deserialize)]
+    struct Request {
+        id: String,
+    }
+    let Ok(text) = std::str::from_utf8(message) else {
+        return String::new();
+    };
+    // An array would read as the fields of the struct.
+    if !text.trim_start().starts_with('{') {
+        return String::new();
+    }
+    serde_json::from_str::<Request>(text).map_or_else(|_| String::new(), |request| request.id)
+}
+
 /// Answers the JSON request on `session`. Blocks on disk and on other sessions'
 /// requests: call it off the GUI thread.
 pub fn storage_request(session: u64, request: String) -> String {
@@ -2578,14 +2595,17 @@ mod tests {
         state_crypt::{self, DurableWriteStage},
         storage::{
             disk, is_blob_file, lookup, open_session, purge_plugin_in, storage_request,
-            storage_request_cancel, storage_request_forget, storage_session_revoke, BuiltinCaller,
-            Client, Content, Document, InlineEntry, LogicalPath, Node, Tree, DOCUMENT,
-            DOCUMENT_LOCK, DOCUMENT_TEMP, INLINE_TREE_VERSION, MAX_ENTRIES, MAX_FILE_BYTES,
-            MAX_MESSAGE_BYTES, MAX_NAME_BYTES, MAX_OUTSTANDING, MAX_PATH_BYTES, OPERATIONS,
+            storage_request_cancel, storage_request_forget, storage_request_id,
+            storage_session_revoke, BuiltinCaller, Client, Content, Document, InlineEntry,
+            LogicalPath, Node, Tree, DOCUMENT, DOCUMENT_LOCK, DOCUMENT_TEMP, INLINE_TREE_VERSION,
+            MAX_ENTRIES, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, MAX_NAME_BYTES, MAX_OUTSTANDING,
+            MAX_PATH_BYTES, OPERATIONS,
         },
     };
 
     const PLUGIN: &str = "example";
+    /// A file large enough to be written in several steps, quick to seal.
+    const LARGE_BYTES: usize = 1 << 20;
 
     /// A built-in session of `PLUGIN` on its own data directory, its storage open.
     struct Fixture {
@@ -3469,6 +3489,26 @@ mod tests {
         );
     }
     #[test]
+    fn a_request_id_is_read_without_the_rest() {
+        for (message, id) in [
+            (r#"{"op":"write","data":"AAAA","id":"r-1"}"#, "r-1"),
+            (r#" {"id":"\u00e9","nested":{"id":"other"}}"#, "é"),
+            (r#"{"op":"discover"}"#, ""),
+            (r#"{"id":7}"#, ""),
+            (r#"["r"]"#, ""),
+            (r#"{"id":"r""#, ""),
+            (r#"{"id":"r"} x"#, ""),
+            ("", ""),
+        ] {
+            assert_eq!(storage_request_id(message.as_bytes()), id, "{message}");
+        }
+        assert_eq!(
+            storage_request_id(b"{\"id\":\"r\",\"data\":\"\xff\"}"),
+            "",
+            "a message that is not UTF-8"
+        );
+    }
+    #[test]
     fn paths_leaving_the_tree_are_refused() {
         let f = Fixture::new();
         assert_eq!(f.call("mkdir", json!({"path": "a"})), ok());
@@ -3962,17 +4002,17 @@ mod tests {
 
         let f = Fixture::new();
         let mut tree = Tree::default();
-        // As many of the largest files as a version 1 document holds.
+        // As many files of this size as a version 1 document holds.
         for index in 0..11 {
             tree.nodes.insert(
                 LogicalPath(vec![format!("f{index}")]),
-                file(&vec![index; MAX_FILE_BYTES]),
+                file(&vec![index; LARGE_BYTES]),
             );
         }
         seed(f.data_dir(), &tree);
         for index in 11..14 {
             assert_eq!(
-                f.write(&format!("f{index}"), &vec![index; MAX_FILE_BYTES], "create"),
+                f.write(&format!("f{index}"), &vec![index; LARGE_BYTES], "create"),
                 ok(),
                 "the files of a tree have no total bound"
             );
@@ -3980,7 +4020,7 @@ mod tests {
         for index in [0, 13] {
             assert_eq!(
                 f.read(&format!("f{index}")),
-                json!({"id": "r", "error": "", "data": data(&vec![index; MAX_FILE_BYTES])}),
+                json!({"id": "r", "error": "", "data": data(&vec![index; LARGE_BYTES])}),
                 "f{index} reads back"
             );
         }
@@ -4036,7 +4076,7 @@ mod tests {
             .insert(LogicalPath(vec!["empty".into()]), file(b""));
         tree.nodes.insert(
             LogicalPath(vec!["large".into()]),
-            file(&vec![5; MAX_FILE_BYTES]),
+            file(&vec![5; LARGE_BYTES]),
         );
         tree.migrated = true;
         seed(f.data_dir(), &tree);
@@ -4044,7 +4084,7 @@ mod tests {
         let expected = [
             ("d/nested", b"nested bytes".to_vec()),
             ("empty", Vec::new()),
-            ("large", vec![5; MAX_FILE_BYTES]),
+            ("large", vec![5; LARGE_BYTES]),
         ];
         for (path, bytes) in &expected {
             assert_eq!(
@@ -4085,7 +4125,7 @@ mod tests {
         }
         assert_eq!(
             f.call("inspect", json!({"path": "large"})),
-            json!({"id": "r", "error": "", "entry": entry("large", "file", MAX_FILE_BYTES as u64)})
+            json!({"id": "r", "error": "", "entry": entry("large", "file", LARGE_BYTES as u64)})
         );
     }
 
@@ -4455,7 +4495,7 @@ mod tests {
                 .to_string();
         };
         let request = json!({"id":"write", "op":"write", "storage": handle, "path":name,
-            "mode":"create", "data":BASE64_STANDARD.encode(vec![7; MAX_FILE_BYTES])});
+            "mode":"create", "data":BASE64_STANDARD.encode(vec![7; LARGE_BYTES])});
         loop {
             let written = send(session, request.clone());
             if written["error"] == "busy" {
@@ -4512,7 +4552,7 @@ mod tests {
             let partial =
                 fs::read(f.root().join(DOCUMENT_TEMP)).expect("actual partial encrypted temp");
             assert!(
-                !partial.is_empty() && partial.len() < MAX_FILE_BYTES,
+                !partial.is_empty() && partial.len() < LARGE_BYTES,
                 "first process is inside a partial write"
             );
             let mut second = spawn("second");
@@ -4546,7 +4586,7 @@ mod tests {
                 json!({"id":"r", "error":"", "data":data(b"kept")}),
                 "unrelated data survives both writers"
             );
-            let whole = json!({"id":"r", "error":"", "data":data(&vec![7; MAX_FILE_BYTES])});
+            let whole = json!({"id":"r", "error":"", "data":data(&vec![7; LARGE_BYTES])});
             assert_eq!(f.read("second"), whole, "second complete file is retained");
             assert_eq!(
                 f.read("first"),
@@ -4625,7 +4665,7 @@ mod tests {
             json!({"id": "interrupted", "op": "migrate", "storage": handle, "path": "migrated.json"})
         } else {
             json!({"id": "interrupted", "op": "write", "storage": handle, "path": "f",
-                "mode": "replace", "data": BASE64_STANDARD.encode(vec![3; MAX_FILE_BYTES])})
+                "mode": "replace", "data": BASE64_STANDARD.encode(vec![3; LARGE_BYTES])})
         };
         let answer = send(session, request);
         panic!("writer returned instead of exiting at {stage:?}: {answer}");
@@ -4654,7 +4694,7 @@ mod tests {
                 storage_session_revoke(f.session);
                 let (restarted, handle) = session_on(f.data_dir(), PLUGIN);
                 let expected = if operation == "write" && stage == "renamed" {
-                    vec![3; MAX_FILE_BYTES]
+                    vec![3; LARGE_BYTES]
                 } else {
                     b"old".to_vec()
                 };

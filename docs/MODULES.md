@@ -637,7 +637,7 @@ the op does not take, an unknown op or a malformed message answers `invalid_requ
   writes, never the other files. An embedded filesystem backend is deferred, not
   implemented here; changing the backend must not expose its paths or handles to
   plugins.
-- **Limits.** A file holds at most 1 MiB before base64, a message at most 2 MiB of JSON
+- **Limits.** A file holds at most 16 MiB before base64, a message at most 24 MiB of JSON
   and an id at most 256 bytes. A list page holds at most 128 entries. A storage holds at
   most 4096 entries; the size of all its files is not bounded. At most 8 requests are outstanding
   per `IStorage`, a cancelled one counted until it stopped running: one more answers

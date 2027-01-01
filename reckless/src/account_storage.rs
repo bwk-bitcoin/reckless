@@ -726,9 +726,9 @@ mod tests {
     fn header_stores_past_the_plugin_file_bound_persist_and_reopen() {
         state_crypt::unlock_for_tests();
         let dir = TempDir::new().expect("isolated logical tree");
-        // 20000 headers: more than twice the file bound a plugin keeps, once encoded.
+        // 160000 headers: past the file bound a plugin keeps, once encoded.
         let headers = |seed: u8| -> BTreeMap<String, Vec<u8>> {
-            (0..20_000u32)
+            (0..160_000u32)
                 .map(|height| {
                     let mut header = vec![seed; bitcoin::block::Header::SIZE];
                     header[..4].copy_from_slice(&height.to_le_bytes());
@@ -757,7 +757,7 @@ mod tests {
                 .expect("header file")
                 .expect("saved headers");
             assert!(
-                stored.len() > 2 * crate::storage::MAX_FILE_BYTES,
+                stored.len() > crate::storage::MAX_FILE_BYTES,
                 "{name}: {} bytes",
                 stored.len()
             );
@@ -909,7 +909,7 @@ mod tests {
                 .expect("header file")
                 .expect("saved headers");
             assert!(
-                bytes.len() < crate::storage::MAX_FILE_BYTES,
+                bytes.len() < 1 << 20,
                 "opaque headers have compact whole-file encoding"
             );
             assert_eq!(

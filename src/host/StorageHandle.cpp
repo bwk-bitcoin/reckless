@@ -2,11 +2,10 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
-#include <QJsonValue>
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
+#include <cstdint>
 #include <reckless.h>
 #include <utility>
 
@@ -38,18 +37,14 @@ void StorageHandle::request(const QByteArray &message) {
         refuse({}, QStringLiteral("too_large"));
         return;
     }
-    QJsonParseError parseError;
-    auto document = QJsonDocument::fromJson(message, &parseError);
-    auto id = document.object().value(QStringLiteral("id"));
-    if (parseError.error != QJsonParseError::NoError || !document.isObject() || !id.isString()) {
+    // Only its id: a message holding a large file is read on the worker.
+    auto id = ::storage_request_id(rust::Slice<const uint8_t>(
+        reinterpret_cast<const uint8_t *>(message.constData()), message.size()));
+    if (id.empty() || static_cast<qsizetype>(id.size()) > MAX_ID_SIZE) {
         refuse({}, QStringLiteral("invalid_request"));
         return;
     }
-    auto requestId = id.toString();
-    if (requestId.isEmpty() || requestId.toUtf8().size() > MAX_ID_SIZE) {
-        refuse({}, QStringLiteral("invalid_request"));
-        return;
-    }
+    auto requestId = QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()));
     if (m_revoked) {
         refuse(requestId, QStringLiteral("revoked"));
         return;
@@ -63,8 +58,8 @@ void StorageHandle::request(const QByteArray &message) {
         refuse(requestId, QStringLiteral("busy"));
         return;
     }
-    // Serialized again, so Rust always gets valid UTF-8.
-    m_queue.append({.id = requestId, .message = document.toJson(QJsonDocument::Compact)});
+    // Copied: the message may be over memory the plugin frees once this returns.
+    m_queue.append({.id = requestId, .message = QByteArray(message.constData(), message.size())});
     dispatch();
 }
 
