@@ -35,7 +35,9 @@ auto MainWindow::initWindow() -> void {
 
     m_tab = new catalog::Tabs(this);
     m_menu_tab = new MenuTab(this);
-    m_plugins_tab = new PluginsTab;
+    m_plugins_tab = new PluginsTab(this);
+    // Out of the tabs until it lists something.
+    m_plugins_tab->hide();
     m_settings_tab = new modal::AppSettings;
 
     m_tab->setTabsClosable(true);
@@ -70,6 +72,8 @@ auto MainWindow::initWindow() -> void {
     // Clicked, not current changed: the idle bar's current tab is clicked to open it.
     connect(m_module_bar, &QTabBar::tabBarClicked, this, &MainWindow::onModuleTabClicked,
             qontrol::UNIQUE);
+    connect(m_plugins_tab, &PluginsTab::listedChanged, this, &MainWindow::onPluginsListedChanged,
+            qontrol::UNIQUE);
 
     m_init = true;
 }
@@ -94,9 +98,9 @@ auto MainWindow::updateTabs() -> void {
     m_tab->tabBar()->setTabButton(menuIndex, QTabBar::RightSide, nullptr);
 
     // A module's page sits in the tab widget, its tab hidden there: the module bar
-    // shows it on the right.
+    // shows it on the right. Without text: Qt draws the one of a selected tab, even hidden.
     for (const auto &[page, title] : modulePages()) {
-        int index = m_tab->addTab(page, title);
+        int index = m_tab->addTab(page, QString());
         m_tab->tabBar()->setTabButton(index, QTabBar::RightSide, nullptr);
         m_tab->tabBar()->setTabVisible(index, false);
     }
@@ -113,7 +117,9 @@ auto MainWindow::modulePages() const -> QList<QPair<QWidget *, QString>> {
     for (const auto &tab : m_module_tabs) {
         pages.append({tab.second, tab.first});
     }
-    pages.append({m_plugins_tab, TR("main-plugins-tab")});
+    if (m_plugins_tab->listsEntries()) {
+        pages.append({m_plugins_tab, TR("main-plugins-tab")});
+    }
     pages.append({m_settings_tab, TR("main-settings-tab")});
     return pages;
 }
@@ -222,7 +228,7 @@ auto MainWindow::setTabTitle(QWidget *content, const QString &title) -> void {
             if (tab.second == content) {
                 tab.first = title;
                 int tabIndex = m_tab->indexOf(content);
-                if (tabIndex >= 0) {
+                if (tabIndex >= 0 && tabs == &m_tabs) {
                     m_tab->setTabText(tabIndex, title);
                 }
                 updateModuleTabs();
@@ -292,6 +298,13 @@ void MainWindow::onModuleTabClicked(int index) {
     if (page != nullptr) {
         m_tab->setCurrentWidget(page);
     }
+}
+
+void MainWindow::onPluginsListedChanged() {
+    if (!m_plugins_tab->listsEntries() && m_tab->currentWidget() == m_plugins_tab) {
+        m_tab->setCurrentWidget(m_menu_tab);
+    }
+    updateTabs();
 }
 
 MainWindow::~MainWindow() = default;

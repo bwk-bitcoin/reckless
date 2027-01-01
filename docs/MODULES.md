@@ -328,8 +328,8 @@ keeps no instance state. The module exposes:
   an explicit unsupported error, not successful no-op deletion.
 - `keepsAccounts()`: whether the instances the module lists are accounts. The launcher
   lists accounts and offers to delete them; the instances of any other module are listed
-  in the Plugins tab, beside the Keys tab. Constant, default true: a plugin with no
-  account returns false.
+  in the Plugins tab, beside the Keys tab, shown only while it lists one. Constant,
+  default true: a plugin with no account returns false.
 
 A module is **not limited to the host-driven path**: it may call
 `host->registerInstance(id, instance, this)` and `host->removeInstance(id, this)` at any

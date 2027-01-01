@@ -294,11 +294,6 @@ main-keys-tab => "Keys"
 main-plugins-tab => "Plugins"
 main-settings-tab => "Settings"
 
-plugins-tab-empty-title => "No Plugin to Open"
-
-plugins-tab-empty-sub
-=> "Enabled plugins that hold no account show here. Add and enable plugins in Settings.";;
-
 plugins-tab-closing-title => "Plugin Closing"
 
 receive-show-qr => "Show QR code"

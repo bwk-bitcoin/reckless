@@ -12,6 +12,7 @@
 namespace catalog {
 class Tabs;
 } // namespace catalog
+class PluginsTab;
 
 class MainWindow : public qontrol::Window {
     Q_OBJECT
@@ -35,6 +36,7 @@ public slots:
     auto onTabCloseRequested(int index) -> void;
     void onCurrentTabChanged();
     void onModuleTabClicked(int index);
+    void onPluginsListedChanged();
 
 protected:
     auto closeEvent(QCloseEvent *event) -> void override;
@@ -44,7 +46,8 @@ protected:
     auto initWindow() -> void;
     auto retranslateUi() -> void;
     void updateModuleTabs();
-    // Published module pages in insertion order, followed by Plugins and Settings.
+    // Published module pages in insertion order, followed by Plugins, while it lists
+    // something, and Settings.
     [[nodiscard]] auto modulePages() const -> QList<QPair<QWidget *, QString>>;
 
 private:
@@ -55,6 +58,6 @@ private:
     QList<QPair<QString, QWidget *>> m_tabs;
     QList<QPair<QString, QWidget *>> m_module_tabs;
     QWidget *m_menu_tab = nullptr;
-    QWidget *m_plugins_tab = nullptr;
+    PluginsTab *m_plugins_tab = nullptr;
     QWidget *m_settings_tab = nullptr;
 };

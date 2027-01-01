@@ -1650,10 +1650,6 @@ plugin-access-state-sub
 => "Seus próprios dados, mantidos criptografados com os do Reckless. Uma nova versão do plugin pergunta novamente.";;
 plugin-access-unasked => "Not asked yet: %1." => "Ainda não perguntado: %1."
 plugins-tab-closing-title => "Plugin Closing" => "Fechando o plugin"
-plugins-tab-empty-sub
-=> "Enabled plugins that hold no account show here. Add and enable plugins in Settings."
-=> "Os plugins ativados que não gerenciam contas aparecem aqui. Adicione e ative plugins nas configurações.";;
-plugins-tab-empty-title => "No Plugin to Open" => "Nenhum plugin para abrir"
 psbt-attempt-active => "Attempt %1, active" => "Tentativa %1, ativa"
 psbt-attempt-archived => "Attempt %1, archived" => "Tentativa %1, arquivada"
 psbt-broadcast => "Broadcast, unconfirmed" => "Transmitida, não confirmada"

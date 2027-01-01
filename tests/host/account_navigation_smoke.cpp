@@ -5,6 +5,7 @@
 #include "PluginStopProbe.h"
 #include "account/AccountModule.h"
 #include "account/AccountShell.h"
+#include "catalog/containers/Tabs.h"
 #include "host/PluginRegistry.h"
 #include "interfaces/host.h"
 #include "interfaces/module.h"
@@ -321,7 +322,10 @@ void customWidget(MainWindow &window) {
     QPointer<MenuTab> launcher = window.findChild<MenuTab *>();
     require(launcher != nullptr, "real launcher remains alive throughout fixture unload");
     QPointer<PluginsTab> plugins = window.findChild<PluginsTab *>();
-    require(plugins != nullptr, "the Plugins tab is there with no plugin enabled");
+    auto *tabs = window.findChild<catalog::Tabs *>();
+    require(plugins != nullptr && tabs != nullptr, "the Plugins page and the tabs are there");
+    require(tabs->indexOf(plugins) < 0 && !plugins->isVisible(),
+            "no Plugins tab with no plugin to list");
     for (int visit = 0; visit < 2; ++visit) {
         require(enablePluginAndWait(registry, QStringLiteral("custom.widget.fixture")),
                 "load or re-enable external widget fixture");
@@ -336,6 +340,7 @@ void customWidget(MainWindow &window) {
                 "the launcher lists the accounts only");
         window.showTab(plugins);
         QApplication::processEvents();
+        require(tabs->currentWidget() == plugins, "the Plugins tab shows once it lists a plugin");
         require(launcherButton(*plugins, QStringLiteral("boundary-sp")) == nullptr,
                 "the Plugins tab lists no account");
         auto *button = launcherButton(*plugins, QStringLiteral("custom-widget-instance"));
@@ -363,6 +368,8 @@ void customWidget(MainWindow &window) {
                     window.findChild<QPushButton *>(QStringLiteral("custom-plugin-widget")) ==
                         nullptr,
                 "unloaded fixture has no stale entry or page");
+        require(tabs->indexOf(plugins) < 0 && !plugins->isVisible(),
+                "the Plugins tab leaves with its last entry");
         openRemainingAccount(window, *launcher, *registry);
     }
 }

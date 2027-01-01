@@ -473,14 +473,14 @@ void keysContractSmoke(const QString &screenshots) {
     require(tabs != nullptr && bar != nullptr, "real shell tab controls exist");
     auto *launcher = tabs->currentWidget();
     QApplication::processEvents();
-    require(bar->count() == 3 && bar->tabText(0) == QStringLiteral("Keys") &&
-                bar->tabText(1) == QStringLiteral("Plugins") && bar->tabText(2).isEmpty(),
-            "Keys, Plugins, then the Settings gear");
+    require(bar->count() == 2 && bar->tabText(0) == QStringLiteral("Keys") &&
+                bar->tabText(1).isEmpty(),
+            "Keys precedes the Settings gear");
     require(tabs->currentWidget() == launcher, "publication preserves launcher selection");
-    auto *settings = qobject_cast<QWidget *>(bar->tabData(2).value<QObject *>());
+    auto *settings = qobject_cast<QWidget *>(bar->tabData(1).value<QObject *>());
     require(settings != nullptr && !bar->findChildren<QToolButton *>().empty(),
             "Settings page and gear survive");
-    clickTab(bar, 2);
+    clickTab(bar, 1);
     require(tabs->currentWidget() == settings, "Settings gear click opens its existing page");
     require(host->instanceOwner(QStringLiteral("keys")) == keysModule,
             "Keys registers an owned host instance");
@@ -493,6 +493,8 @@ void keysContractSmoke(const QString &screenshots) {
     clickTab(bar, 0);
     selectedPage(tabs, bar, page, true);
     require(tabs->currentWidget() == page, "Keys module tab click opens the published page");
+    require(tabs->tabText(tabs->indexOf(page)).isEmpty(),
+            "the hidden handle of the page has no text, which Qt would draw once selected");
     bar->setTabText(0, QStringLiteral("stale title"));
     QEvent languageChange(QEvent::LanguageChange);
     QApplication::sendEvent(page, &languageChange);
@@ -500,7 +502,7 @@ void keysContractSmoke(const QString &screenshots) {
             "page language event refreshes its host title");
     selectedPage(tabs, bar, page, true);
     keysModule->startInstance(QStringLiteral("keys"));
-    require(bar->count() == 3, "duplicate start does not duplicate the page");
+    require(bar->count() == 2, "duplicate start does not duplicate the page");
     AppController::get()->showKeysTab();
     require(tabs->currentWidget() == page, "shortcut uses host instance page routing");
     QApplication::processEvents();
@@ -533,7 +535,7 @@ void keysContractSmoke(const QString &screenshots) {
     host->removeInstance(QStringLiteral("keys"), keysModule);
     selectedPage(tabs, bar, accountPage, false);
     require(page.isNull(), "removal destroys Keys page before module lifetime ends");
-    require(bar->count() == 2 && bar->tabData(1).value<QObject *>() == settings &&
+    require(bar->count() == 1 && bar->tabData(0).value<QObject *>() == settings &&
                 tabs->indexOf(accountPage) >= 0 && tabs->currentWidget() == accountPage,
             "removal preserves Settings and the active account");
     host->showInstanceTab(QStringLiteral("keys"));
@@ -547,7 +549,7 @@ void keysContractSmoke(const QString &screenshots) {
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     keysModule->startInstance(QStringLiteral("keys"));
     selectedPage(tabs, bar, accountPage, false);
-    require(bar->count() == 3 && bar->tabData(2).value<QObject *>() == settings,
+    require(bar->count() == 2 && bar->tabData(1).value<QObject *>() == settings,
             "recreation publishes a fresh page before Settings");
     AppController::get()->showKeysTab();
     selectedPage(tabs, bar, tabs->currentWidget(), true);
@@ -567,8 +569,8 @@ void keysContractSmoke(const QString &screenshots) {
     auto *genericPage = new QWidget;
     auto genericTab = host->openTab(genericPage, &generic, Host::PagePlacement::Module);
     host->setTabTitle(genericTab, QStringLiteral("External page"));
-    require(bar->count() == 3 && bar->tabText(0) == QStringLiteral("External page") &&
-                bar->tabData(2).value<QObject *>() == settings,
+    require(bar->count() == 2 && bar->tabText(0) == QStringLiteral("External page") &&
+                bar->tabData(1).value<QObject *>() == settings,
             "the same placement works for non-Keys module pages");
     host->setTabTitle(genericTab, QStringLiteral("Renamed page"));
     require(bar->tabText(0) == QStringLiteral("Renamed page"), "generic module page titles update");
@@ -578,7 +580,7 @@ void keysContractSmoke(const QString &screenshots) {
     selectedPage(tabs, bar, settings, true);
     host->closeTab(genericTab, false);
     selectedPage(tabs, bar, settings, true);
-    require(bar->count() == 2 && genericPage->parentWidget() == nullptr,
+    require(bar->count() == 1 && genericPage->parentWidget() == nullptr,
             "detaching module content removes strip references without deleting it");
     delete genericPage;
     genericPage = new QWidget;

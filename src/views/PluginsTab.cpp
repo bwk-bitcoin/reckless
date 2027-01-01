@@ -3,11 +3,9 @@
 #include "AppController.h"
 #include "catalog/Button.h"
 #include "catalog/ClearRows.h"
-#include "catalog/feedback/EmptyState.h"
 #include "host/Host.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
-#include "theme/Icon.h"
 #include "views/LauncherEntries.h"
 
 #include <Qontrol>
@@ -48,11 +46,6 @@ void PluginsTab::view() {
 void PluginsTab::rebuildRows() {
     catalog::clearRows(m_entries_column);
     const auto entries = views::launcherEntries(views::EntryKind::Plugin);
-    if (entries.isEmpty()) {
-        m_entries_column->push(new catalog::EmptyState(icon::puzzle, TR("plugins-tab-empty-title"),
-                                                       TR("plugins-tab-empty-sub")));
-        return;
-    }
     m_entries_column->spacing(resolve(Spacing::S));
     for (const auto &entry : entries) {
         auto *button = views::launcherButton(entry);
@@ -60,6 +53,14 @@ void PluginsTab::rebuildRows() {
         views::dimUnavailable(button, entry);
         m_entries_column->push(button);
     }
+    if (m_lists_entries == entries.isEmpty()) {
+        m_lists_entries = !entries.isEmpty();
+        emit listedChanged();
+    }
+}
+
+auto PluginsTab::listsEntries() const -> bool {
+    return m_lists_entries;
 }
 
 void PluginsTab::changeEvent(QEvent *event) {

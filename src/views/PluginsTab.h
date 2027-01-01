@@ -9,12 +9,18 @@ class Column;
 } // namespace qontrol
 
 // The Plugins tab: opens what the enabled plugins offer besides accounts, which the
-// launcher lists.
+// launcher lists. Shown only while there is one.
 class PluginsTab : public QWidget {
     Q_OBJECT
 
 public:
     explicit PluginsTab(QWidget *parent = nullptr);
+
+    [[nodiscard]] auto listsEntries() const -> bool;
+
+signals:
+    // listsEntries() changed.
+    void listedChanged();
 
 public slots:
     void onItemClicked();
@@ -30,4 +36,5 @@ protected:
 
 private:
     qontrol::Column *m_entries_column = nullptr;
+    bool m_lists_entries = false;
 };
