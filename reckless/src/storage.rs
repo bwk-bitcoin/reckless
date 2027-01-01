@@ -11,9 +11,8 @@
 //! only its own fields, any other field or operation is `invalid_request`. File data
 //! is base64. The bounds: a request of `MAX_MESSAGE_BYTES` of JSON text, a tree of
 //! `MAX_ENTRIES` entries, a listing page of `MAX_PAGE` entries. A file of a session is
-//! also bounded to `MAX_FILE_BYTES` decoded and its tree to `MAX_TREE_BYTES` of JSON
-//! text counted as if every file's data were in the document, in base64. The host's
-//! own wallet stores, through `Client`, are not: they grow with the wallet.
+//! also bounded to `MAX_FILE_BYTES` decoded. The host's own wallet stores, through
+//! `Client`, are not: they grow with the wallet. The files of a tree have no total bound.
 //!
 //! A logical path is names joined by `/`, relative to the tree's root, the root itself
 //! the empty path. A name is 1 to `MAX_NAME_BYTES` bytes of UTF-8, not `.` or `..`,
@@ -72,7 +71,8 @@ use crate::{
 pub const MAX_FILE_BYTES: usize = 1 << 20;
 /// The largest request, in bytes of JSON text.
 pub const MAX_MESSAGE_BYTES: usize = 2 << 20;
-/// The largest serialized tree, in bytes of JSON text, before sealing.
+/// The largest document, in bytes of JSON text, before sealing: the index of a tree, or a
+/// version 1 tree with its files.
 pub const MAX_TREE_BYTES: usize = 16 << 20;
 /// The most files and directories in one plugin's tree.
 pub const MAX_ENTRIES: usize = 4096;
@@ -991,38 +991,6 @@ impl Tree {
         Ok(text)
     }
 
-    /// The length of this tree's version 1 document, every file's data in base64 in
-    /// it: what bounds a plugin's tree, as before files had their own blobs.
-    fn inline_len(&self, owner: &str) -> Result<usize, ErrorCode> {
-        let mut data_len = 0;
-        let entries = self
-            .nodes
-            .iter()
-            .map(|(path, node)| match node {
-                Node::Directory => InlineEntry::Directory {
-                    path: path.to_string(),
-                },
-                Node::File(content) => {
-                    data_len += base64_len(content.size());
-                    InlineEntry::File {
-                        path: path.to_string(),
-                        data: String::new(),
-                    }
-                }
-            })
-            .collect();
-        let text = Self::serialize(
-            &Document {
-                version: INLINE_TREE_VERSION,
-                owner: owner.to_string(),
-                migrated: self.migrated,
-                entries,
-            },
-            owner,
-        )?;
-        Ok(text.len() + data_len)
-    }
-
     fn serialize<E: Serialize>(document: &Document<E>, owner: &str) -> Result<String, ErrorCode> {
         serde_json::to_string(document).map_err(|error| {
             log::error!("storage: cannot serialize the tree of '{owner}': {error}");
@@ -1220,7 +1188,7 @@ struct Session {
     /// False for a module the host itself ships: it needs no grant.
     external: bool,
     /// False for the host's own wallet stores through `Client`: they grow with the
-    /// wallet, past the file and tree bounds every `IStorage` caller keeps.
+    /// wallet, past the file bound every `IStorage` caller keeps.
     bounded: bool,
     storage_epoch: u64,
     /// The only storage handle valid on this session.
@@ -1689,14 +1657,10 @@ impl<'a> Store<'a> {
 
     /// Replaces the tree on disk with `tree`: seals each file written since it was
     /// loaded in a new blob, replaces the document, then removes the blobs it no longer
-    /// names. A bounded session keeps the bound of the whole document, files included.
-    /// The request is authorized again once the new document is written and synced,
+    /// names. The request is authorized again once the new document is written and synced,
     /// right before it replaces the old one.
     fn publish(&self, tree: &mut Tree) -> Result<(), ErrorCode> {
         let session = self.session();
-        if session.bounded && tree.inline_len(&session.plugin_id)? > MAX_TREE_BYTES {
-            return Err(ErrorCode::TooLarge);
-        }
         let root = self.root.as_ref().ok_or(ErrorCode::Io)?;
         for node in tree.nodes.values_mut() {
             if let Node::File(Content::Inline(data)) = node {
@@ -3998,7 +3962,7 @@ mod tests {
 
         let f = Fixture::new();
         let mut tree = Tree::default();
-        // Base64 of eleven largest files stays below the tree bound, of twelve it does not.
+        // As many of the largest files as a version 1 document holds.
         for index in 0..11 {
             tree.nodes.insert(
                 LogicalPath(vec![format!("f{index}")]),
@@ -4006,24 +3970,23 @@ mod tests {
             );
         }
         seed(f.data_dir(), &tree);
-        let before = fs::read(f.root().join(DOCUMENT)).expect("tree");
-        assert_eq!(
-            f.write("f11", &vec![11; MAX_FILE_BYTES], "create"),
-            failed("too_large")
-        );
-        assert_eq!(
-            fs::read(f.root().join(DOCUMENT)).expect("tree"),
-            before,
-            "nothing published"
-        );
-        assert_eq!(
-            f.write("f0", b"small", "replace"),
-            ok(),
-            "a smaller tree is fine"
-        );
+        for index in 11..14 {
+            assert_eq!(
+                f.write(&format!("f{index}"), &vec![index; MAX_FILE_BYTES], "create"),
+                ok(),
+                "the files of a tree have no total bound"
+            );
+        }
+        for index in [0, 13] {
+            assert_eq!(
+                f.read(&format!("f{index}")),
+                json!({"id": "r", "error": "", "data": data(&vec![index; MAX_FILE_BYTES])}),
+                "f{index} reads back"
+            );
+        }
     }
     #[test]
-    fn built_in_client_files_and_trees_pass_the_session_bounds() {
+    fn built_in_client_files_pass_the_session_bound() {
         state_crypt::unlock_for_tests();
         let dir = TempDir::new().expect("temporary data directory");
         let client =
@@ -4033,36 +3996,19 @@ mod tests {
             .write("big", larger.clone(), true)
             .expect("a file past the session bound");
         assert_eq!(client.read("big").expect("big"), Some(larger));
-        // Twelve largest files pass the tree bound a session keeps.
-        for index in 0..12 {
-            client
-                .write(&format!("f{index}"), vec![index; MAX_FILE_BYTES], true)
-                .expect("a tree past the session bound");
-        }
-        assert_eq!(
-            client.read("f11").expect("f11"),
-            Some(vec![11; MAX_FILE_BYTES])
-        );
+        client
+            .write("f0", b"small".to_vec(), true)
+            .expect("a second file");
         let blobs = fs::read_dir(dir.path().join("sp"))
             .expect("module root")
             .filter(|entry| {
                 is_blob_file(&entry.as_ref().expect("entry").file_name().to_string_lossy())
             })
             .count();
-        assert_eq!(blobs, 13, "one blob per file");
+        assert_eq!(blobs, 2, "one blob per file");
 
-        // A session on the same tree keeps both bounds.
+        // A session on the same tree keeps the bound.
         let (session, handle) = session_on(dir.path(), "sp");
-        assert_eq!(
-            call(
-                session,
-                &handle,
-                "write",
-                json!({"path": "one-more", "data": data(b"x"), "mode": "create"})
-            ),
-            failed("too_large"),
-            "the tree bound"
-        );
         assert_eq!(
             call(
                 session,

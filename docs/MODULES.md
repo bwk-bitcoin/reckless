@@ -392,7 +392,7 @@ it is not recreated. The account controllers tell these failures once the accoun
 
 This is a whole-file adapter, not a database filesystem or completed external
 SP/MuSig plugin deployment. The built-in workers' fixed caller contexts are not held
-to the `IStorage` bounds on file and tree size: a wallet or header store grows with the
+to the `IStorage` bound on file size: a wallet or header store grows with the
 wallet, each file sealed in its own blob, so a flush rewrites that store's blob and the
 tree index only. A module tree is still limited to 4096 entries. The native built-in lifetime
 coordinator and its host-local leases are not an external IPC lease protocol. No OS
@@ -639,8 +639,7 @@ the op does not take, an unknown op or a malformed message answers `invalid_requ
   plugins.
 - **Limits.** A file holds at most 1 MiB before base64, a message at most 2 MiB of JSON
   and an id at most 256 bytes. A list page holds at most 128 entries. A storage holds at
-  most 4096 entries, and its whole tree, counted as one JSON document with every file
-  in base64, is at most 16 MiB before encryption. At most 8 requests are outstanding
+  most 4096 entries; the size of all its files is not bounded. At most 8 requests are outstanding
   per `IStorage`, a cancelled one counted until it stopped running: one more answers
   `busy`. Every `IStorage` keeps these bounds, a built-in module's included; only the
   SP and MuSig wallet stores, written by the host's own workers outside `IStorage`,
