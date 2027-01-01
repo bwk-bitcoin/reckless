@@ -9,12 +9,25 @@
 #include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/Input.h"
 
+#include <QEvent>
+#include <QPoint>
+#include <QRect>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStyle>
 #include <QVariant>
 #include <Qontrol>
+#include <algorithm>
 #include <common.h>
 
 namespace catalog {
+
+namespace {
+
+// Rows made on each side of those in view, so a small scroll and the keyboard find them ready.
+const int ROWS_AROUND = 4;
+
+} // namespace
 
 Table::Table(QWidget *parent) : QWidget(parent) {
     setProperty("class", "table");
@@ -85,6 +98,42 @@ void Table::clearRows() {
     scheduleRebuild();
 }
 
+void Table::setWindowed(bool windowed) {
+    m_windowed = windowed;
+    m_body->installEventFilter(this);
+}
+
+void Table::setRowIds(const QStringList &ids) {
+    m_rows.clear();
+    for (const auto &id : ids) {
+        m_rows.append(Row{.id = id, .deferred = true});
+    }
+    scheduleRebuild();
+}
+
+auto Table::buildCells([[maybe_unused]] int index) -> QList<QWidget *> {
+    return {};
+}
+
+void Table::updateRow(int index) {
+    // A scheduled rebuild makes it again anyway.
+    if (m_rebuild_scheduled || !m_built.contains(index)) {
+        return;
+    }
+    dropRow(m_built.take(index));
+    placeRow(index);
+    orderFocus();
+}
+
+void Table::holdRow(const QString &id) {
+    m_held_row = id;
+}
+
+void Table::releaseRow() {
+    m_held_row.clear();
+    onViewChanged();
+}
+
 void Table::setSelectionEnabled(bool enabled) {
     if (m_selection_enabled == enabled) {
         return;
@@ -131,6 +180,29 @@ void Table::updateScrollRules() {
 void Table::setHeaderVisible(bool visible) {
     m_header_visible = visible;
     scheduleRebuild();
+}
+
+void Table::onViewChanged() {
+    // A scheduled rebuild reads the view itself: until then the rows shown are the former ones.
+    if (!m_windowed || m_in_rebuild || m_rebuild_scheduled || !m_body->isVisible()) {
+        return;
+    }
+    auto [first, last] = rowsInView();
+    for (auto index : m_built.keys()) {
+        if ((index < first || index > last) && !keepsRow(index, m_built.value(index))) {
+            dropRow(m_built.take(index));
+        }
+    }
+    bool placed = false;
+    for (int i = first; i <= last; ++i) {
+        if (!m_built.contains(i)) {
+            placeRow(i);
+            placed = true;
+        }
+    }
+    if (placed) {
+        orderFocus();
+    }
 }
 
 void Table::onSelectionToggled(bool checked) {
@@ -222,14 +294,7 @@ void Table::rebuild() {
         m_header->show();
     }
 
-    for (int i = 0; i < m_rows.size(); ++i) {
-        auto *row = buildRow(i);
-        m_rows[i].widget = row;
-        m_body->push(row);
-        // A row added to a shown table stays hidden until the event loop shows it, so
-        // the body would leave it out of the height pinned below.
-        row->show();
-    }
+    layOutRows();
 
     if (m_body_height == width::NONE) {
         // Unbounded: pin the scroll to its content height so it can't shrink and
@@ -237,6 +302,10 @@ void Table::rebuild() {
         // the rows top-aligned within any extra height.
         m_body->pushSpacer();
         m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        if (m_windowed) {
+            // As tall as all its rows: the page would jump to the middle of them to show it.
+            m_scroll->setFocusPolicy(Qt::NoFocus);
+        }
         m_scroll->setMinimumHeight(m_body->sizeHint().height() + 2 * m_scroll->frameWidth());
     } else {
         // Bounded: a fixed-height window with an inner scrollbar. No trailing
@@ -250,7 +319,108 @@ void Table::rebuild() {
     updateScrollRules();
 
     m_in_rebuild = false;
+    onViewChanged();
     emit rebuilt();
+}
+
+void Table::layOutRows() {
+    if (m_windowed) {
+        for (auto *row : std::exchange(m_built, {})) {
+            dropRow(row);
+        }
+        // The room of every row: those with widgets are placed over it.
+        m_body->pushSpacer(static_cast<int>(m_rows.size()) * metric::TABLE_ROW_HEIGHT);
+        return;
+    }
+    for (int i = 0; i < m_rows.size(); ++i) {
+        auto *row = buildRow(i);
+        m_rows[i].widget = row;
+        m_body->push(row);
+        // A row added to a shown table stays hidden until the event loop shows it, so
+        // the body would leave it out of the height pinned below.
+        row->show();
+    }
+}
+
+auto Table::rowsInView() const -> std::pair<int, int> {
+    QRect view(0, 0, m_body->width(), static_cast<int>(m_rows.size()) * metric::TABLE_ROW_HEIGHT);
+    // What the page around cuts off, its scroll areas included.
+    QPoint offset;
+    for (const QWidget *widget = m_body; !widget->isWindow() && widget->parentWidget() != nullptr;
+         widget = widget->parentWidget()) {
+        offset += widget->pos();
+        view &= widget->parentWidget()->rect().translated(-offset);
+    }
+    if (view.isEmpty()) {
+        return {0, -1};
+    }
+    int last = static_cast<int>(m_rows.size()) - 1;
+    return {std::max(0, (view.top() / metric::TABLE_ROW_HEIGHT) - ROWS_AROUND),
+            std::min(last, (view.bottom() / metric::TABLE_ROW_HEIGHT) + ROWS_AROUND)};
+}
+
+auto Table::keepsRow(int index, const QWidget *row) const -> bool {
+    // The window's, not the application's: a label stays edited while another window is active.
+    const auto *focused = window()->focusWidget();
+    return m_rows[index].id == m_held_row || (focused != nullptr && row->isAncestorOf(focused));
+}
+
+void Table::placeRow(int index) {
+    auto *row = buildRow(index);
+    row->setGeometry(0, index * metric::TABLE_ROW_HEIGHT, m_body->width(),
+                     metric::TABLE_ROW_HEIGHT);
+    row->show();
+    m_built.insert(index, row);
+}
+
+void Table::dropRow(QWidget *row) {
+    row->hide();
+    row->deleteLater();
+}
+
+void Table::orderFocus() {
+    QWidget *previous = m_scroll;
+    for (const auto *row : std::as_const(m_built)) {
+        for (auto *widget : row->findChildren<QWidget *>()) {
+            if ((widget->focusPolicy() & Qt::TabFocus) != 0) {
+                setTabOrder(previous, widget);
+                previous = widget;
+            }
+        }
+    }
+}
+
+auto Table::eventFilter(QObject *watched, QEvent *event) -> bool {
+    if (watched == m_body && event->type() == QEvent::Resize) {
+        for (auto *row : std::as_const(m_built)) {
+            row->resize(m_body->width(), metric::TABLE_ROW_HEIGHT);
+        }
+        onViewChanged();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void Table::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    if (!m_windowed) {
+        return;
+    }
+    // The page scrolls the table, or the table its own rows.
+    for (auto *widget = m_body->parentWidget(); widget != nullptr;
+         widget = widget->parentWidget()) {
+        if (auto *area = qobject_cast<QScrollArea *>(widget); area != nullptr) {
+            connect(area->verticalScrollBar(), &QScrollBar::valueChanged, this,
+                    &Table::onViewChanged, qontrol::UNIQUE);
+            connect(area->verticalScrollBar(), &QScrollBar::rangeChanged, this,
+                    &Table::onViewChanged, qontrol::UNIQUE);
+        }
+    }
+    onViewChanged();
+}
+
+void Table::moveEvent(QMoveEvent *event) {
+    QWidget::moveEvent(event);
+    onViewChanged();
 }
 
 auto Table::buildHeader() -> QWidget * {
@@ -317,8 +487,14 @@ auto Table::buildRow(int index) -> QWidget * {
         connect(checkbox, &Checkbox::toggled, this, &Table::onSelectionToggled, qontrol::UNIQUE);
     }
 
+    Row row = m_rows[index];
+    if (row.deferred) {
+        for (auto *cell : buildCells(index)) {
+            row.widgets.append(cell);
+        }
+    }
     for (int i = 0; i < m_columns.size(); ++i) {
-        auto *cell = buildCell(m_rows[index], i, index);
+        auto *cell = buildCell(row, i, index);
         rowWidget->push(cell, m_columns[i].grow ? 1 : 0);
     }
 

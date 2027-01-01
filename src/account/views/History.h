@@ -16,6 +16,7 @@ class QResizeEvent;
 class QShowEvent;
 
 namespace catalog {
+class BalanceHeader;
 class HistoryTable;
 class Notice;
 } // namespace catalog
@@ -53,9 +54,11 @@ protected:
     void showEvent(QShowEvent *event) override;
     // The history, unconfirmed transactions first.
     [[nodiscard]] auto readHistory() const -> QList<backend::Transaction>;
-    // Lays the rows out again, or once the open details or the label being edited
-    // are done: either still holds a widget of the rows.
+    // Shows what changed, or once the open details or the label being edited are done:
+    // either still holds a widget of the rows.
     void refresh();
+    // The balance and the history, in the widgets of view().
+    void showFunds();
     [[nodiscard]] auto isBusy() const -> bool;
     // Asks a connected server for the tip the confirmations count from.
     void requestTip();
@@ -73,10 +76,13 @@ private:
     QSet<QString> m_connected;
     bool m_compact = false;
     bool m_stale = false;
+    // The widgets of view() are to be made again: another language, or dates compact or not.
+    bool m_outdated = false;
     bool m_details_open = false;
     QSet<backend::RequestId> m_label_requests;
     QString m_label_error;
     QWidget *m_main_widget = nullptr;
+    QPointer<catalog::BalanceHeader> m_balance_header;
     QPointer<catalog::HistoryTable> m_table;
     QPointer<catalog::Notice> m_notice;
 };

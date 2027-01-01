@@ -24,6 +24,8 @@
 #include <QLocale>
 #include <QPointer>
 #include <QRect>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -59,6 +61,7 @@
 #include "catalog/containers/FoldSection.h"
 #include "catalog/display/Label.h"
 #include "catalog/display/LockMark.h"
+#include "catalog/display/TxIndicators.h"
 #include "catalog/feedback/Notice.h"
 #include "catalog/form/EndpointRow.h"
 #include "catalog/form/LabelCell.h"
@@ -740,14 +743,17 @@ auto shownTexts(const QWidget &widget) -> QStringList {
 
 // The lock a coin's row shows: its count then "open" or "closed", empty for none.
 auto shownLock(const account::view::Coins &coins, const QString &outpoint) -> QString {
-    for (const auto &row : coins.m_table->m_rows) {
-        if (row.id != outpoint) {
-            continue;
-        }
-        for (const auto &cell : row.widgets) {
-            auto *mark = cell->findChild<catalog::LockMark *>();
+    waitFor(
+        [&coins] {
+            return !coins.m_table->m_rebuild_scheduled &&
+                   coins.m_table->m_built.size() == coins.m_table->m_rows.size();
+        },
+        "the rows are laid out");
+    for (auto [index, row] : coins.m_table->m_built.asKeyValueRange()) {
+        if (coins.m_table->m_rows[index].id == outpoint) {
+            auto *mark = row->findChild<catalog::LockMark *>();
             if (mark == nullptr) {
-                continue;
+                return {};
             }
             auto labels = mark->findChildren<QLabel *>();
             auto image = labels.last()->pixmap().toImage();
@@ -768,6 +774,7 @@ void coinLocksShown() {
     ViewServices view(&context);
     context.onFundsChanged();
     account::view::Coins coins(view.services);
+    coins.show();
     auto columns = coins.m_table->m_columns.size();
     require(shownLock(coins, OUTPOINT_A).isEmpty(), "an account without spend paths has no lock");
     context.setLocks(locksAnswer({}));
@@ -930,16 +937,18 @@ void addressLabelInherited() {
 }
 
 // A label being edited in `View` (Coins or History) keeps its row and its text through a
-// funds change; the rows are rebuilt once the edit is done, with the change and the label.
+// funds change; the table shows the change and the label once the edit is done.
 template <typename View> void labelEditKept(const QString &row_id) {
     const QString typed = QStringLiteral("typed");
     ViewContext context;
     ViewServices view(&context);
     context.onFundsChanged();
     View panel(view.services);
+    panel.show();
+    waitFor([&panel, &row_id] { return panel.m_table->m_label_cells.value(row_id) != nullptr; },
+            "the row has a label cell");
     QPointer table = panel.m_table;
     QPointer<catalog::LabelCell> cell = table->m_label_cells.value(row_id);
-    require(cell != nullptr, "the row has a label cell");
     cell->onEditClicked();
     cell->m_input->setText(typed);
 
@@ -957,11 +966,97 @@ template <typename View> void labelEditKept(const QString &row_id) {
             "a funds change keeps the label being edited");
 
     cell->onEditFinished();
-    waitFor([&panel, &table] { return panel.m_table != table; },
-            "the rows are rebuilt once the edit is done");
-    require(panel.m_table->m_label_cells.size() == 3, "the rebuilt rows show the funds change");
+    waitFor([&panel] { return panel.m_table->m_built.size() == 3; },
+            "the funds change shows once the edit is done");
+    require(panel.m_table == table, "in the same table");
     auto edited = panel.m_table->m_label_cells.value(row_id);
-    require(edited != nullptr && edited->label() == typed, "the rebuilt row shows the label");
+    require(edited != nullptr && edited->label() == typed, "the row shows the label");
+}
+
+// The label cell of row `id` of `table`, nullptr without widgets.
+auto rowLabel(const catalog::HistoryTable &table, const QString &id) -> catalog::LabelCell * {
+    return table.m_label_cells.value(id).data();
+}
+
+// A long history has widgets for the rows in view only. A new tip, a label and a new
+// transaction change these, in the same table and at the same place.
+void longHistory() {
+    static constexpr int COUNT = 2000;
+    constexpr int MOST_ROWS = 60;
+    constexpr quint64 TIP = 5000;
+    auto txid = [](int index) { return QStringLiteral("%1").arg(index, 64, 10, QLatin1Char('0')); };
+    ViewContext context;
+    ViewServices view(&context);
+    context.funds.history.clear();
+    for (int i = 0; i < COUNT; ++i) {
+        context.funds.history.append({.txid = txid(i),
+                                      .direction = QStringLiteral("incoming"),
+                                      .status = QStringLiteral("verified"),
+                                      .amount = COIN_A,
+                                      .height = TIP - i,
+                                      .timestamp = 1700000000 - i});
+    }
+    context.onFundsChanged();
+    account::view::History history(view.services);
+    QCoreApplication::processEvents();
+    auto *table = history.m_table.data();
+    require(table->m_built.isEmpty(), "a history not shown has no row made");
+
+    history.resize(1100, 800);
+    history.show();
+    waitFor([table] { return !table->m_built.isEmpty(); }, "the rows in view are made");
+    require(table->m_rows.size() == COUNT && table->m_built.size() < MOST_ROWS &&
+                table->m_built.contains(0),
+            "the first ones, not the whole history");
+    require(table->m_body->height() >= COUNT * metric::TABLE_ROW_HEIGHT,
+            "the page scrolls over every row");
+
+    auto *page = qobject_cast<QScrollArea *>(table->parentWidget());
+    for (auto *widget = table->parentWidget(); page == nullptr && widget != nullptr;
+         widget = widget->parentWidget()) {
+        page = qobject_cast<QScrollArea *>(widget);
+    }
+    require(page != nullptr, "the page scrolls");
+    auto *bar = page->verticalScrollBar();
+    auto *first = rowLabel(*table, txid(0));
+    first->onEditClicked();
+    first->m_input->setText(QStringLiteral("typed"));
+    bar->setValue(bar->maximum());
+    require(table->m_built.contains(COUNT - 1) && table->m_built.size() < MOST_ROWS,
+            "the last rows are made once scrolled to");
+    require(table->m_built.contains(0) && !table->m_built.contains(COUNT / 2) &&
+                first->isEditing() && first->m_input->text() == QStringLiteral("typed"),
+            "the label being edited stays out of view, no other row does");
+
+    auto place = bar->value();
+    auto *last = table->m_built.value(COUNT - 1);
+    auto *dots = table->m_dots.value(txid(COUNT - 1)).data();
+    auto before = dots->m_confirmations;
+    history.updateTip(TIP + 1);
+    history.updateTip(TIP + 2);
+    require(history.m_table == table && table->m_built.value(COUNT - 1) == last &&
+                table->m_dots.value(txid(COUNT - 1)) == dots && bar->value() == place &&
+                first->isEditing(),
+            "a new tip keeps the table, its rows, its place and the label being edited");
+    require(dots->m_confirmations != before, "its confirmations are counted again");
+
+    first->onEditFinished();
+    context.funds.history[COUNT - 1].label = QStringLiteral("rent");
+    context.onFundsChanged();
+    waitFor(
+        [table, &txid] {
+            auto *cell = rowLabel(*table, txid(COUNT - 1));
+            return cell != nullptr && cell->label() == QStringLiteral("rent");
+        },
+        "a label changes its row");
+    context.funds.history.prepend({.txid = TX_C,
+                                   .direction = QStringLiteral("incoming"),
+                                   .status = QStringLiteral("unconfirmed"),
+                                   .amount = COIN_B});
+    context.onFundsChanged();
+    waitFor([table] { return table->m_built.contains(COUNT); }, "a transaction adds its row");
+    require(history.m_table == table && bar->value() == place && table->m_built.size() < MOST_ROWS,
+            "in the same table, at the same place");
 }
 
 // The SP signing step broadcasts through IBlockchain: only an accepted transaction is shown
@@ -1517,6 +1612,7 @@ void accountViewsSmoke() {
     addressLabelInherited();
     labelEditKept<account::view::Coins>(OUTPOINT_A);
     labelEditKept<account::view::History>(TX_A);
+    longHistory();
     broadcastOutcomes();
     settingsIgnoresScanUpdates();
     settingsCopiesDescriptor();

@@ -17,6 +17,7 @@
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
+#include <utility>
 
 namespace account::view {
 
@@ -58,9 +59,7 @@ void History::doConnect() {
 }
 
 void History::view() {
-    auto *balance = new catalog::BalanceHeader;
-    balance->setConfirmed(m_balance.confirmed, m_balance.confirmedCount);
-    balance->setUnconfirmed(m_balance.unconfirmed, m_balance.unconfirmedCount);
+    m_balance_header = new catalog::BalanceHeader;
 
     m_notice = new catalog::Notice(catalog::Notice::Tone::Error);
     m_notice->setTitle(TR("history-label-failed"));
@@ -68,9 +67,8 @@ void History::view() {
     m_notice->setVisible(!m_label_error.isEmpty());
 
     m_table = new catalog::HistoryTable(m_compact);
-    for (const auto &tx : m_history) {
-        m_table->addEntry(tx, m_tip);
-    }
+    m_table->setTip(m_tip);
+    showFunds();
     connect(m_table.data(), &catalog::HistoryTable::rowClicked, this, &History::onRowClicked,
             qontrol::UNIQUE);
     connect(m_table.data(), &catalog::HistoryTable::labelEdited, this, &History::onTxLabelEdited,
@@ -78,13 +76,16 @@ void History::view() {
     connect(m_table.data(), &catalog::HistoryTable::interactionFinished, this,
             &History::interactionFinished, qontrol::UNIQUE);
 
-    auto *mainLayout =
-        (new qontrol::Column(this))->push(balance)->push(m_notice.data())->push(m_table.data());
+    auto *mainLayout = (new qontrol::Column(this))
+                           ->push(m_balance_header.data())
+                           ->push(m_notice.data())
+                           ->push(m_table.data());
     setScreenContent(this, m_main_widget, dashboard(TR("history-title"), mainLayout));
 }
 
 void History::changeEvent(QEvent *event) {
     if (event->type() == QEvent::LanguageChange) {
+        m_outdated = true;
         refresh();
     }
     qontrol::Screen::changeEvent(event);
@@ -95,6 +96,7 @@ void History::resizeEvent(QResizeEvent *event) {
     bool compact = catalog::compactDates(this);
     if (compact != m_compact) {
         m_compact = compact;
+        m_outdated = true;
         refresh();
     }
 }
@@ -119,7 +121,17 @@ void History::refresh() {
         return;
     }
     m_stale = false;
-    view();
+    if (std::exchange(m_outdated, false)) {
+        view();
+    } else {
+        showFunds();
+    }
+}
+
+void History::showFunds() {
+    m_balance_header->setConfirmed(m_balance.confirmed, m_balance.confirmedCount);
+    m_balance_header->setUnconfirmed(m_balance.unconfirmed, m_balance.unconfirmedCount);
+    m_table->setEntries(m_history);
 }
 
 auto History::isBusy() const -> bool {
@@ -148,7 +160,8 @@ void History::updateTip(uint32_t tip) {
         return;
     }
     m_tip = tip;
-    refresh();
+    // In place, whatever is open or edited: every row stays.
+    m_table->setTip(m_tip);
 }
 
 auto History::connectedIds(const backend::BlockchainState &state) -> QSet<QString> {

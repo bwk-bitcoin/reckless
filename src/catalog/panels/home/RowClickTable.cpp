@@ -14,6 +14,11 @@ RowClickTable::RowClickTable(QWidget *parent) : Table(parent) {
 }
 
 void RowClickTable::addClickableRow(const QString &id, const QList<QWidget *> &cells) {
+    addWidgetRow(id, clickable(id, cells));
+}
+
+auto RowClickTable::clickable(const QString &id, const QList<QWidget *> &cells)
+    -> QList<QWidget *> {
     // Each cell is boxed and the box filtered, not the cell: a cell that takes its own
     // clicks (an amount cycling its mode) keeps them.
     QList<QWidget *> boxes;
@@ -25,20 +30,13 @@ void RowClickTable::addClickableRow(const QString &id, const QList<QWidget *> &c
         box->installEventFilter(this);
         boxes.append(box);
     }
-    addWidgetRow(id, boxes);
+    return boxes;
 }
 
 auto RowClickTable::isEditing() const -> bool {
     return std::ranges::any_of(m_label_cells, [](const QPointer<LabelCell> &cell) {
         return cell != nullptr && cell->isEditing();
     });
-}
-
-void RowClickTable::setRowLabel(const QString &id, const QString &label) {
-    auto cell = m_label_cells.value(id);
-    if (cell != nullptr) {
-        cell->setLabel(label);
-    }
 }
 
 auto RowClickTable::labelCell(const QString &id, const QString &label) -> LabelCell * {
@@ -67,7 +65,14 @@ auto RowClickTable::eventFilter(QObject *watched, QEvent *event) -> bool {
             !cell->rect().contains(cell->mapFromGlobal(mouse->globalPosition().toPoint()))) {
             return false;
         }
-        emit rowClicked(cell->property("rowId").toString());
+        auto id = cell->property("rowId").toString();
+        QPointer<RowClickTable> self(this);
+        // The cell is still handling its click while what it opened runs.
+        holdRow(id);
+        emit rowClicked(id);
+        if (self != nullptr) {
+            releaseRow();
+        }
         return true;
     }
     return Table::eventFilter(watched, event);

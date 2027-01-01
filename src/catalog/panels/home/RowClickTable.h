@@ -24,8 +24,6 @@ public:
     void addClickableRow(const QString &id, const QList<QWidget *> &cells);
     // Whether a label is being edited: the owner keeps the rows until it is done.
     [[nodiscard]] auto isEditing() const -> bool;
-    // Shows `label` in row `id`'s label cell, in place.
-    void setRowLabel(const QString &id, const QString &label);
 
 signals:
     void rowClicked(const QString &row_id);
@@ -37,6 +35,8 @@ public slots:
 
 protected:
     auto eventFilter(QObject *watched, QEvent *event) -> bool override;
+    // `cells` of row `id`, each opening it on click.
+    auto clickable(const QString &id, const QList<QWidget *> &cells) -> QList<QWidget *>;
     // The label cell of row `id`, reporting its edits through labelEdited.
     auto labelCell(const QString &id, const QString &label) -> LabelCell *;
 

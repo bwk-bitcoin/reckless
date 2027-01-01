@@ -3,9 +3,11 @@
 #include "catalog/display/Display.h"
 #include "theme/Palette.h"
 #include <QList>
+#include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <QWidget>
+#include <utility>
 
 namespace qontrol {
 class Column;
@@ -41,6 +43,10 @@ public:
     // (the + of an add row) has no fill and no hover.
     void addWidgetRow(const QString &id, const QList<QWidget *> &cells, bool bare = false);
     void clearRows();
+    // For a list as long as the account's history: each row is TABLE_ROW_HEIGHT tall, and has
+    // widgets only while it is in view or holds the keyboard focus. Its rows are text, or
+    // those of setRowIds(). Set before any row.
+    void setWindowed(bool windowed);
     void setSelectionEnabled(bool enabled);
     void setSelectedIds(const QStringList &ids);
     [[nodiscard]] auto selectedIds() const -> QStringList;
@@ -55,6 +61,8 @@ signals:
     void rebuilt();
 
 public slots:
+    // Gives widgets to the rows now in view, and drops those of the rows that left it.
+    void onViewChanged();
     void onSelectionToggled(bool checked);
     void onEditClicked();
     void onEditFinished();
@@ -64,16 +72,40 @@ public slots:
     // a listener may rebuild the screen and delete this table (ws-plaude/silent#42).
     void emitCellEdited(const QString &row_id, int column, const QString &text);
 
+protected:
+    auto eventFilter(QObject *watched, QEvent *event) -> bool override;
+    void showEvent(QShowEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
+    // The rows of a windowed table, whose cells buildCells() makes when needed.
+    void setRowIds(const QStringList &ids);
+    // The cells of row `index` of setRowIds(), one per column, owned by the row from there on.
+    virtual auto buildCells(int index) -> QList<QWidget *>;
+    // What row `index` shows changed.
+    void updateRow(int index);
+    // Row `id` keeps its widgets out of view, until releaseRow(): one is handling an event.
+    void holdRow(const QString &id);
+    void releaseRow();
+
 private:
     struct Row {
         QString id;
         QStringList cells;
         QList<QPointer<QWidget>> widgets;
         bool bare = false;
+        // Its cells come from buildCells().
+        bool deferred = false;
         QWidget *widget = nullptr;
     };
 
     void rebuild();
+    void layOutRows();
+    // The first and last rows in view, with some around; the last before the first for none.
+    [[nodiscard]] auto rowsInView() const -> std::pair<int, int>;
+    [[nodiscard]] auto keepsRow(int index, const QWidget *row) const -> bool;
+    void placeRow(int index);
+    static void dropRow(QWidget *row);
+    // The keyboard goes through the rows from top to bottom, whenever each was made.
+    void orderFocus();
     // Posts a single rebuild to the event loop, coalescing multiple requests and
     // ensuring the rebuild runs after the current event (a focus-out or click on
     // an edited cell) has fully unwound, so widgets are never deleted mid-event.
@@ -95,6 +127,10 @@ private:
     QWidget *m_footer = nullptr;
     ScrollArea *m_scroll = nullptr;
     qontrol::Column *m_root = nullptr;
+    // The rows of a windowed table that have widgets, by index.
+    QMap<int, QWidget *> m_built;
+    QString m_held_row;
+    bool m_windowed = false;
     bool m_selection_enabled = false;
     bool m_header_visible = true;
     bool m_rebuild_scheduled = false;

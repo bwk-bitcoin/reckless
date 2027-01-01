@@ -74,20 +74,15 @@ void Coins::doConnect() {
 }
 
 void Coins::view() {
-    auto *balance = new catalog::BalanceHeader;
-    balance->setConfirmed(m_balance.confirmed, m_balance.confirmedCount);
-    balance->setUnconfirmed(m_balance.unconfirmed, m_balance.unconfirmedCount);
+    m_balance_header = new catalog::BalanceHeader;
 
     m_notice = new catalog::Notice(catalog::Notice::Tone::Error);
     m_notice->setTitle(TR("coins-label-failed"));
     m_notice->setText(m_label_error);
     m_notice->setVisible(!m_label_error.isEmpty());
 
-    m_table = new catalog::CoinsTable(m_compact, std::ranges::any_of(m_locks, hasTimelock));
-    for (const auto &coin : m_coins) {
-        m_table->addCoin(coin, m_dates.value(coin.outpoint.section(':', 0, 0)),
-                         lockCount(m_locks.value(coin.outpoint)));
-    }
+    m_table = new catalog::CoinsTable(m_compact, hasLocks());
+    showFunds();
     connect(m_table.data(), &catalog::CoinsTable::rowClicked, this, &Coins::onRowClicked,
             qontrol::UNIQUE);
     connect(m_table.data(), &catalog::CoinsTable::labelEdited, this, &Coins::onCoinLabelEdited,
@@ -95,13 +90,16 @@ void Coins::view() {
     connect(m_table.data(), &catalog::CoinsTable::interactionFinished, this,
             &Coins::interactionFinished, qontrol::UNIQUE);
 
-    auto *mainLayout =
-        (new qontrol::Column(this))->push(balance)->push(m_notice.data())->push(m_table.data());
+    auto *mainLayout = (new qontrol::Column(this))
+                           ->push(m_balance_header.data())
+                           ->push(m_notice.data())
+                           ->push(m_table.data());
     setScreenContent(this, m_main_widget, dashboard(TR("coins-title"), mainLayout));
 }
 
 void Coins::changeEvent(QEvent *event) {
     if (event->type() == QEvent::LanguageChange) {
+        m_outdated = true;
         refresh();
     }
     qontrol::Screen::changeEvent(event);
@@ -112,6 +110,7 @@ void Coins::resizeEvent(QResizeEvent *event) {
     bool compact = catalog::compactDates(this);
     if (compact != m_compact) {
         m_compact = compact;
+        m_outdated = true;
         refresh();
     }
 }
@@ -145,7 +144,28 @@ void Coins::refresh() {
         return;
     }
     m_stale = false;
-    view();
+    // The locks have a column of their own.
+    if (std::exchange(m_outdated, false) || m_table->showsLocks() != hasLocks()) {
+        view();
+    } else {
+        showFunds();
+    }
+}
+
+void Coins::showFunds() {
+    m_balance_header->setConfirmed(m_balance.confirmed, m_balance.confirmedCount);
+    m_balance_header->setUnconfirmed(m_balance.unconfirmed, m_balance.unconfirmedCount);
+    QList<catalog::CoinRow> rows;
+    for (const auto &coin : m_coins) {
+        rows.append({.coin = coin,
+                     .timestamp = m_dates.value(coin.outpoint.section(':', 0, 0)),
+                     .locks = lockCount(m_locks.value(coin.outpoint))});
+    }
+    m_table->setCoins(rows);
+}
+
+auto Coins::hasLocks() const -> bool {
+    return std::ranges::any_of(m_locks, hasTimelock);
 }
 
 auto Coins::isBusy() const -> bool {

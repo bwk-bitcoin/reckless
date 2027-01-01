@@ -1027,6 +1027,7 @@ auto Send::inputsView() -> QWidget * {
 
     m_coin_table = new catalog::Table;
     m_coin_table->setHeaderVisible(true);
+    m_coin_table->setWindowed(true);
 
     // The table's rows sit inset by its scroll area's gutters: inset the amounts row
     // the same, so the total selected value stays aligned with the value column.

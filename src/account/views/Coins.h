@@ -17,6 +17,7 @@
 class QResizeEvent;
 
 namespace catalog {
+class BalanceHeader;
 class CoinsTable;
 class Notice;
 } // namespace catalog
@@ -54,9 +55,13 @@ protected:
     [[nodiscard]] auto readCoins() const -> QList<backend::Coin>;
     // The date of each funding transaction the history knows, by txid.
     [[nodiscard]] auto readDates() const -> QHash<QString, quint64>;
-    // Lays the rows out again, or once the open details or the label being edited
-    // are done: either still holds a widget of the rows.
+    // Shows what changed, or once the open details or the label being edited are done:
+    // either still holds a widget of the rows.
     void refresh();
+    // The balance and the coins, in the widgets of view().
+    void showFunds();
+    // Whether a coin has a timelock to show.
+    [[nodiscard]] auto hasLocks() const -> bool;
     [[nodiscard]] auto isBusy() const -> bool;
     void showLabelResult(const QString &error);
     // Asks the account how long the coins' spend paths still have to wait.
@@ -72,10 +77,13 @@ private:
     backend::RequestId m_locks_request = 0;
     bool m_compact = false;
     bool m_stale = false;
+    // The widgets of view() are to be made again: another language, or dates compact or not.
+    bool m_outdated = false;
     bool m_details_open = false;
     QSet<backend::RequestId> m_label_requests;
     QString m_label_error;
     QWidget *m_main_widget = nullptr;
+    QPointer<catalog::BalanceHeader> m_balance_header;
     QPointer<catalog::CoinsTable> m_table;
     QPointer<catalog::Notice> m_notice;
 };

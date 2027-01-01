@@ -9,7 +9,10 @@
 #include "theme/Palette.h"
 
 #include <QList>
+#include <QStringList>
 #include <QWidget>
+#include <algorithm>
+#include <utility>
 
 namespace catalog {
 
@@ -37,12 +40,20 @@ auto lockCell(const CoinLockCount &locks) -> QWidget * {
     return mark;
 }
 
+// Whether the rows `a` and `b`, of one coin, show the same.
+auto sameRow(const CoinRow &a, const CoinRow &b) -> bool {
+    return a.coin.origin == b.coin.origin && a.coin.label == b.coin.label &&
+           a.coin.amount == b.coin.amount && a.coin.height == b.coin.height &&
+           a.timestamp == b.timestamp && a.locks == b.locks;
+}
+
 } // namespace
 
 CoinsTable::CoinsTable(bool compact, bool locks, QWidget *parent)
     : RowClickTable(parent),
       m_compact(compact),
       m_locks(locks) {
+    setWindowed(true);
     addColumn({.title = TR("coins-type"), .width = TYPE_W});
     addColumn({.title = TR("coins-date"), .width = dateColumnWidth(compact)});
     addColumn({.title = TR("coins-outpoint"), .width = OUTPOINT_W});
@@ -57,7 +68,30 @@ CoinsTable::CoinsTable(bool compact, bool locks, QWidget *parent)
                .headerAlignment = Qt::AlignRight});
 }
 
-void CoinsTable::addCoin(const backend::Coin &coin, quint64 timestamp, const CoinLockCount &locks) {
+void CoinsTable::setCoins(const QList<CoinRow> &coins) {
+    auto former = std::exchange(m_coins, coins);
+    auto outpoint = [](const CoinRow &row) { return row.coin.outpoint; };
+    if (!std::ranges::equal(former, m_coins, {}, outpoint, outpoint)) {
+        QStringList ids;
+        for (const auto &row : std::as_const(m_coins)) {
+            ids.append(row.coin.outpoint);
+        }
+        setRowIds(ids);
+        return;
+    }
+    for (int i = 0; i < m_coins.size(); ++i) {
+        if (!sameRow(former[i], m_coins[i])) {
+            updateRow(i);
+        }
+    }
+}
+
+auto CoinsTable::showsLocks() const -> bool {
+    return m_locks;
+}
+
+auto CoinsTable::buildCells(int index) -> QList<QWidget *> {
+    const auto &[coin, timestamp, locks] = m_coins[index];
     const QString &outpoint = coin.outpoint;
 
     auto *outpointLabel = new Label(shortenOutpoint(outpoint), LabelRole::Mono);
@@ -72,7 +106,7 @@ void CoinsTable::addCoin(const backend::Coin &coin, quint64 timestamp, const Coi
         cells.append(lockCell(locks));
     }
     cells.append({label, label->takeEditButton(), amountLabel(coin.amount)});
-    addClickableRow(outpoint, cells);
+    return clickable(outpoint, cells);
 }
 
 } // namespace catalog

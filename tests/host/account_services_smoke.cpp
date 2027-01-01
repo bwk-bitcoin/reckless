@@ -22,7 +22,6 @@
 #include "catalog/Button.h"
 #include "catalog/display/Label.h"
 #include "catalog/form/EndpointRow.h"
-#include "catalog/form/LabelCell.h"
 #include "catalog/form/ValidatedInput.h"
 #include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/ComboBox.h"
@@ -74,6 +73,7 @@
 
 #define private public
 #define protected public
+#include "account/views/History.h"
 #include "account/views/RestoreAccount.h"
 #include "account/views/Send.h"
 #include "catalog/StatusBarItem.h"
@@ -671,14 +671,12 @@ void openPanels(account::AccountShell &shell, IModule *caller, const QString &hi
         require(shell.screen(QString::fromLatin1(name)).has_value(),
                 "the shell builds every shared panel over them");
     }
-    // A table lays its rows out on the next event loop pass.
-    QCoreApplication::processEvents();
-    auto labels =
-        shell.screen(QStringLiteral("history")).value()->findChildren<catalog::LabelCell *>();
-    require(std::ranges::any_of(labels,
-                                [&history_id](const catalog::LabelCell *cell) {
-                                    return cell->label() == history_id;
-                                }),
+    auto *history =
+        qobject_cast<account::view::History *>(shell.screen(QStringLiteral("history")).value());
+    require(history != nullptr && std::ranges::any_of(history->m_history,
+                                                      [&history_id](const auto &tx) {
+                                                          return tx.label == history_id;
+                                                      }),
             "History shows the history of the plugin supplying the blockchain");
     auto fields = shell.screen(QStringLiteral("settings")).value()->findChildren<QLineEdit *>();
     require(std::ranges::any_of(
