@@ -61,11 +61,12 @@ public:
     // Merges the signatures, the MuSig2 data and the silent payment shares and proofs
     // `psbt_v2_hex` holds into the saved PSBT `id`, of the same transaction, nothing else of it.
     // With `overwrite`, `psbt_v2_hex` takes its place instead, whole, its transaction included:
-    // nothing of the former one is kept but its `id`, its label and its creation date. It must
-    // then be a PSBTv2 that addPsbt() would take. MuSig2 signing starts over: the nonces and
-    // partial signatures of `psbt_v2_hex` are left out. error() for an `id` not saved, once
-    // finalized, and for `overwrite` while the user has it open to sign: the saved PSBT is then
-    // as it was.
+    // no field of the former one is kept. Its `id`, its label and its creation date stay, and so
+    // do the description of each recipient still paid and the `externalInputs` still spent on the
+    // same path. It must then be a PSBTv2 that addPsbt() would take. MuSig2 signing starts over:
+    // the nonces and partial signatures of `psbt_v2_hex` are left out. error() for an `id` not
+    // saved, once finalized, and for `overwrite` while the user has it open to sign: the saved PSBT
+    // is then as it was.
     virtual ReqId updatePsbt(const QString &id, const QString &psbt_v2_hex,
                              bool overwrite = false) = 0;
     // Builds the transaction of `transaction` from the account's coins, picking them when it

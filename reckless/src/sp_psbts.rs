@@ -8,11 +8,12 @@ use bitcoin::{consensus::encode::serialize_hex, Transaction};
 use crate::{
     account::Account,
     backup_state::BackupPsbt,
+    external_input::keep_told,
     ffi::{
         MusigSpendLeaf, SavedPsbtAttemptState, SavedPsbtEntry, SavedPsbtImport, SavedPsbtList,
         SavedPsbtMutation, SavedPsbtRecord, SavedPsbtRestore, TransactionTemplate,
     },
-    psbt_identity::{parse_hex, PsbtIdentity},
+    psbt_identity::{parse_hex, view, PsbtIdentity},
     psbt_transfer::decode_psbt_text,
     saved_psbt::{self, apply_chain_state, frozen_entry, mutation_error, KnownTx, SavedPsbtStore},
     signing_wallets::retire_nonces,
@@ -211,7 +212,8 @@ impl Account {
         // Held so that the saved PSBT is not opened to sign meanwhile.
         let open = self.open_psbt();
         let previous = self.saved_store()?.replaceable(id, open.as_deref())?;
-        let tx_template = self.stated_template(&psbt)?;
+        let mut tx_template = self.stated_template(&psbt)?;
+        keep_told(&mut tx_template, &view(&psbt)?, &previous)?;
         let saved = self.saved_store()?.replace_written(
             id,
             tx_template,
@@ -877,6 +879,13 @@ mod tests {
             "the fee of the new transaction"
         );
         let outputs = &entry.frozen_template.outputs;
+        assert!(
+            outputs
+                .iter()
+                .any(|output| output.address == wallet.account.sp_address()
+                    && output.label == "coffee"),
+            "the recipient still paid keeps its description: {outputs:?}"
+        );
         assert!(
             outputs
                 .iter()

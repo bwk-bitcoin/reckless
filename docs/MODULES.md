@@ -2177,11 +2177,13 @@ PSBTv2 (BIP-370, BIP-375) everywhere.
 - `updatePsbt(id, psbt, true)` puts a PSBTv2 in place of the saved PSBT `id`, to edit any field
   of it: read it with `savedPsbt(id)`, change it, and hand it back. Nothing is merged: a field
   taken out is gone, signatures included, and a field Reckless does not know is kept as given.
-  The transaction may change, and with it the txid. Only the id, the label and the creation date
-  stay. The rules of `addPsbt()` apply to it, except that its coins may be spent already. What
-  the saved PSBT knew beside its content is lost, as `addPsbt()` does not have it either: the
-  descriptions of the recipients, and the paths, devices and `externalInputs` of the coins of
-  other accounts. An output with no address is accepted when it is an `OP_RETURN` of one piece
+  The transaction may change, and with it the txid. The id, the label and the creation date stay.
+  So does what Reckless knew of the parts that did not change: a recipient keeps its description
+  while its address is paid, whatever the amount, and a coin of another account its
+  `externalInputs` entry, with its path and devices, while it is spent on the same path. Another
+  script, leaf or timelock for the input is another path; a signature or a key origin taken out
+  is not. The rules of `addPsbt()` apply to the PSBT, except that its coins may be spent already.
+  An output with no address is accepted when it is an `OP_RETURN` of one piece
   of data, its hex told as the address in `transaction`, on an account that can pay one. The
   signatures are not checked against a changed transaction: a stale one is told when it is
   finalized. MuSig2 signing starts over: the nonces and partial signatures of the PSBT given are

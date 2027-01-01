@@ -5,7 +5,7 @@ use std::{
     str::FromStr,
 };
 
-use bitcoin::{OutPoint, Psbt, Sequence, Transaction};
+use bitcoin::{psbt::Input, OutPoint, Psbt, Sequence, Transaction};
 use bwk::{
     bwk_coin::{Coin, CoinSpendInfo, CoinStatus, KeyChain},
     bwk_descriptor::{spend::Locks, wallet::WalletDescriptor},
@@ -19,7 +19,8 @@ use bwk::{
 use crate::{
     account::{parse_outpoint, MSATS_PER_SAT},
     coordination::{construction_envelope, variant_locks},
-    ffi::{RustExternalInput, TransactionTemplate},
+    ffi::{Output, RustExternalInput, SavedPsbtRecord, TransactionTemplate},
+    psbt_identity::{parse_hex, view},
 };
 
 const MUSIG_BLOCKS_SP: &str =
@@ -178,6 +179,89 @@ impl ExternalCoins {
         }
         Ok(())
     }
+}
+
+/// Gives `template`, what `psbt` states, all `former`, the saved PSBT it replaces, tells past its
+/// own content: the description of each recipient still paid, and each coin of another account
+/// still spent on the same path.
+pub(crate) fn keep_told(
+    template: &mut TransactionTemplate,
+    psbt: &Psbt,
+    former: &SavedPsbtRecord,
+) -> Result<(), String> {
+    keep_labels(&mut template.outputs, &former.tx_template.outputs);
+    let former_tx = view(&parse_hex(&former.current_psbt_v2_hex)?)?.unsigned_tx;
+    for external in &former.tx_template.external_inputs {
+        if same_path(external, psbt, &former_tx)? {
+            template.external_inputs.push(external.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Several recipients may have the same address: the amount tells them apart first.
+fn keep_labels(outputs: &mut [Output], former: &[Output]) {
+    let mut former: Vec<_> = former.iter().collect();
+    let mut outputs: Vec<_> = outputs.iter_mut().collect();
+    for same_amount in [true, false] {
+        outputs.retain_mut(|output| {
+            let same = former.iter().position(|known| {
+                known.address.eq_ignore_ascii_case(&output.address)
+                    && (!same_amount || known.amount == output.amount)
+            });
+            let Some(index) = same else {
+                return true;
+            };
+            output.label = former.remove(index).label.clone();
+            false
+        });
+    }
+}
+
+/// Whether `psbt` spends the coin `external` on the path its account exported, as `former` did.
+fn same_path(
+    external: &RustExternalInput,
+    psbt: &Psbt,
+    former: &Transaction,
+) -> Result<bool, String> {
+    let outpoint = parse_outpoint(&external.outpoint).map_err(|e| e.to_string())?;
+    let tx = &psbt.unsigned_tx;
+    let spending = |tx: &Transaction| {
+        tx.input
+            .iter()
+            .position(|input| input.previous_output == outpoint)
+    };
+    let (Some(index), Some(former_index)) = (spending(tx), spending(former)) else {
+        return Ok(false);
+    };
+    let sequence = tx.input[index].sequence;
+    let former_sequence = former.input[former_index].sequence;
+    if sequence.to_relative_lock_time() != former_sequence.to_relative_lock_time() {
+        return Ok(false);
+    }
+    // The transaction's own timelock chooses a path of such a wallet only.
+    let waits = external.variant.descriptor.contains("after(");
+    if waits
+        && (tx.lock_time != former.lock_time
+            || sequence.enables_absolute_lock_time()
+                != former_sequence.enables_absolute_lock_time())
+    {
+        return Ok(false);
+    }
+    let envelope = construction_envelope(&external.variant).map_err(|(_, error)| error)?;
+    Ok(same_scripts(&psbt.inputs[index], &envelope.inputs[0].psbt))
+}
+
+/// Whether `input` tells no other script than `exported`. Without its leaf it is spent by key.
+fn same_scripts(input: &Input, exported: &Input) -> bool {
+    fn same<T: PartialEq>(given: &Option<T>, exported: &Option<T>) -> bool {
+        given.is_none() || given == exported
+    }
+    input.tap_scripts == exported.tap_scripts
+        && same(&input.witness_script, &exported.witness_script)
+        && same(&input.redeem_script, &exported.redeem_script)
+        && same(&input.tap_internal_key, &exported.tap_internal_key)
+        && same(&input.tap_merkle_root, &exported.tap_merkle_root)
 }
 
 fn missing(outpoint: &OutPoint) -> String {

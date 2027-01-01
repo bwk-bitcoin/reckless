@@ -3097,10 +3097,11 @@ mod ffi {
         /// Merges the shares and signatures of the PSBT `text` holds into the saved PSBT `id`,
         /// refused when it is of another transaction.
         fn merge_psbt(self: &Account, id: &str, text: &[u8]) -> SavedPsbtImport;
-        /// Puts `psbt_v2_hex` in the saved PSBT `id`, which keeps its label: as it is, but for
-        /// the nonces and partial signatures of a MuSig2 round, which starts over. Refused, the
-        /// saved one unchanged, for a PSBT that is finalized or open to sign, and for one that
-        /// spends no coin of the account or does not tell its fee.
+        /// Puts `psbt_v2_hex` in the saved PSBT `id`, which keeps its label, the description of
+        /// each recipient still paid and the coins of other accounts still spent on the same
+        /// path: as it is, but for the nonces and partial signatures of a MuSig2 round, which
+        /// starts over. Refused, the saved one unchanged, for a PSBT that is finalized or open to
+        /// sign, and for one that spends no coin of the account or does not tell its fee.
         fn overwrite_psbt(self: &Account, id: &str, psbt_v2_hex: &str) -> SavedPsbtImport;
         /// Saves the PSBT of `tx_template`, its coins picked when it names none, as a new one
         /// or in place of the saved PSBT `replaced`, whose signatures go with it. Refused for a

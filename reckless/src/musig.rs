@@ -45,7 +45,7 @@ use crate::{
     backup_state::{self, BackupPsbt},
     chain_view::{ChainView, ACCOUNT_DESCRIPTOR},
     config::{parse_electrum_url, Config},
-    external_input::ExternalCoins,
+    external_input::{keep_told, ExternalCoins},
     ffi::{
         AccountBackup, AccountLoadFailure, AccountTxids, AddressVerifyInfo, BackupBackend,
         BroadcastRecord, BroadcastReport, ChainChange, ChainReceive, CoinState, CraftOutcome,
@@ -1722,7 +1722,8 @@ impl MusigAccount {
         let previous = self.replaceable(id, active.as_ref())?;
         let chain = self.chain_view()?;
         let chain = chain.as_ref();
-        let stated = stated_psbt(inner, chain, &psbt)?;
+        let mut stated = stated_psbt(inner, chain, &psbt)?;
+        keep_told(&mut stated.tx_template, &psbt, &previous)?;
         keep_change(inner.account.scanner(), chain, &psbt)?;
         let saved = self.saved_store()?.replace_written(
             id,
@@ -6203,6 +6204,91 @@ mod tests {
             serde_json::to_value(&record).expect("JSON"),
             "nothing changed"
         );
+    }
+
+    #[test]
+    fn an_overwritten_psbt_keeps_what_was_told_of_what_did_not_change() {
+        type Edit = fn(&mut PsbtV2, usize);
+        let leaf = format!("tr({},pk({}))", chain_key(93, 0), chain_key(94, 0));
+        let same: Edit = |_, _| {};
+        let origins: Edit = |psbt, index| {
+            psbt.inputs[index].psbt.bip32_derivation.clear();
+            psbt.inputs[index].psbt.tap_key_origins.clear();
+        };
+        let waits: Edit =
+            |psbt, index| psbt.inputs[index].sequence = bitcoin::Sequence::from_height(10);
+        let by_key: Edit = |psbt, index| psbt.inputs[index].psbt.tap_scripts.clear();
+        for (descriptor, path, edit, kept) in [
+            (leaf.clone(), 1, same, true),
+            (leaf.clone(), 1, origins, true),
+            (leaf, 1, by_key, false),
+            (liana_wsh(), 0, origins, true),
+            (liana_wsh(), 0, waits, false),
+        ] {
+            let (_directory, account, coin) =
+                policy_account(&format!("tr({})", chain_key(CHAIN_SEED, 0)), CHAIN_TIP);
+            let external = external_coin(&descriptor, path);
+            let mut template = joint_payment(vec![coin.clone()], external.clone());
+            template.outputs[0].label = "rent".into();
+            let crafted = account.craft_transaction(template);
+            assert!(crafted.complete, "craft: {}", crafted.error);
+            let unsigned = account.finalize_transaction(crafted.transaction.clone());
+            assert!(unsigned.is_ok, "build: {}", unsigned.error);
+            let spend = account.spend_leaves(vec![coin]).leaves[0].clone();
+            let adopted =
+                account.adopt_transaction(crafted.transaction, spend, &[], &unsigned.psbt);
+            assert!(adopted.is_ok(), "adopt: {}", adopted.get_psbt_error());
+            let id = account.active_attempt().record_id;
+            assert!(account.clear_active_attempt(), "closed");
+
+            let mut psbt = parse_hex(&saved_psbt(&account, &id).record.current_psbt_v2_hex)
+                .expect("saved PSBT");
+            let index = psbt
+                .inputs
+                .iter()
+                .position(|input| input.previous_output.to_string() == external.outpoint)
+                .expect("the other account's coin");
+            edit(&mut psbt, index);
+            let recipient = bitcoin::Address::from_str(EXTERNAL)
+                .expect("address")
+                .assume_checked()
+                .script_pubkey();
+            let paid = psbt
+                .outputs
+                .iter()
+                .position(|output| output.script_pubkey.as_ref() == Some(&recipient))
+                .expect("the recipient");
+            psbt.outputs[paid].amount -= Amount::from_sat(1000);
+            let overwrite = |psbt: &PsbtV2| {
+                let given = hex::encode(psbt.serialize().expect("PSBTv2"));
+                let saved = account.overwrite_psbt(&id, &given);
+                assert!(saved.is_ok, "overwritten: {}", saved.error);
+                saved_psbt(&account, &id).record.tx_template
+            };
+            let told = overwrite(&psbt);
+            assert_eq!(
+                told.outputs[0].label, "rent",
+                "another amount, the same recipient"
+            );
+            let paths: Vec<_> = told
+                .external_inputs
+                .iter()
+                .map(|input| (input.account.as_str(), input.variant.path_id.as_str()))
+                .collect();
+            let expected = [("other", external.variant.path_id.as_str())];
+            assert_eq!(
+                paths,
+                &expected[..usize::from(kept)],
+                "the coin of {descriptor} on path {path}"
+            );
+
+            psbt.outputs[paid].script_pubkey =
+                Some(ScriptBuf::new_p2wsh(&bitcoin::WScriptHash::all_zeros()));
+            assert!(
+                overwrite(&psbt).outputs[0].label.is_empty(),
+                "another recipient has no description"
+            );
+        }
     }
 
     #[test]
