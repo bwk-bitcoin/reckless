@@ -41,7 +41,7 @@ class PriceFeedCoordinator : public QObject {
 
 public:
     explicit PriceFeedCoordinator(QObject *parent = nullptr);
-    void addSource(const QString &id, const QString &name, IFeed *feed);
+    void addSource(const QString &id, const QString &name, const QString &instance_id, IFeed *feed);
     // Keep the disconnected receiver alive until the instance has stopped its emitters.
     auto removeSource(const QString &id) -> std::unique_ptr<PriceFeedConnection>;
     void select(const QString &source, const QString &currency);
@@ -72,10 +72,14 @@ protected:
 private:
     struct Source {
         QString name;
+        QString instance_id;
         QPointer<IFeed> feed;
         quint64 registration_id = 0;
         PriceFeedConnection *connection = nullptr;
     };
+
+    // Its name, with its instance id when another source has the same one.
+    [[nodiscard]] auto shownName(const Source &source) const -> QString;
 
     QHash<QString, Source> m_sources;
     quint64 m_next_registration_id = 0;

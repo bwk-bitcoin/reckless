@@ -1405,9 +1405,7 @@ void HostImpl::registerPriceSource(const QString &instance_id, const QString &pl
             .toJson(QJsonDocument::Compact));
     m_price_source_ids.insert(instance_id, sourceId);
     auto *feed = host::guarded(owner, [instance] { return instance->feed(); });
-    m_prices->addSource(
-        sourceId, QStringLiteral("%1 (%2)").arg(meta.value(QStringLiteral("name")), instance_id),
-        feed);
+    m_prices->addSource(sourceId, meta.value(QStringLiteral("name")), instance_id, feed);
 }
 
 auto HostImpl::selectedPrice() const -> SelectedPrice {

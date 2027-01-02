@@ -1210,7 +1210,7 @@ void AppSettings::onPluginsChanged() {
             id = meta.value(QStringLiteral("id"));
             QString version = meta.value(QStringLiteral("version")).trimmed();
             QString line = version.isEmpty() ? id : QStringLiteral("%1  v%2").arg(id, version);
-            m_plugin_meta.insert(id, line);
+            m_plugin_meta.insert(id, line.simplified());
             auto *row = pluginRow(id, line);
             m_plugins_column->push(row);
             // A row added to a shown column stays hidden until the event loop shows it,

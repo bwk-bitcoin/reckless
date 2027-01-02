@@ -49,15 +49,18 @@ void PriceFeedConnection::onConversionRate([[maybe_unused]] ReqId req_id, const 
 PriceFeedCoordinator::PriceFeedCoordinator(QObject *parent) : QObject(parent) {
 }
 
-void PriceFeedCoordinator::addSource(const QString &id, const QString &name, IFeed *feed) {
+void PriceFeedCoordinator::addSource(const QString &id, const QString &name,
+                                     const QString &instance_id, IFeed *feed) {
     if (feed == nullptr || !host::ask(feed, &IFeed::implemented) || m_sources.contains(id)) {
         return;
     }
     auto registrationId = ++m_next_registration_id;
     auto *connection = new PriceFeedConnection(registrationId, feed, this);
-    m_sources.insert(
-        id,
-        {.name = name, .feed = feed, .registration_id = registrationId, .connection = connection});
+    m_sources.insert(id, {.name = name,
+                          .instance_id = instance_id,
+                          .feed = feed,
+                          .registration_id = registrationId,
+                          .connection = connection});
     m_state->add_feed(rust::String(id.toStdString()));
     connect(connection, &PriceFeedConnection::currenciesReady, this,
             &PriceFeedCoordinator::onCurrencies, qontrol::UNIQUE);
@@ -112,6 +115,11 @@ void PriceFeedCoordinator::select(const QString &source, const QString &currency
     notifySelected(previous);
 }
 
+auto PriceFeedCoordinator::shownName(const Source &source) const -> QString {
+    auto same = std::ranges::count(m_sources, source.name, &Source::name);
+    return same < 2 ? source.name : QStringLiteral("%1 (%2)").arg(source.name, source.instance_id);
+}
+
 auto PriceFeedCoordinator::sources() const -> QList<PriceSource> {
     QList<PriceSource> result;
     for (auto it = m_sources.cbegin(); it != m_sources.cend(); ++it) {
@@ -124,7 +132,7 @@ auto PriceFeedCoordinator::sources() const -> QList<PriceSource> {
             currencies.append(QString::fromStdString(std::string(currency)));
         }
         if (!currencies.empty()) {
-            result.append({.id = it.key(), .name = it->name, .currencies = currencies});
+            result.append({.id = it.key(), .name = shownName(*it), .currencies = currencies});
         }
     }
     std::ranges::sort(result, {}, &PriceSource::id);
@@ -258,7 +266,7 @@ auto PriceFeedCoordinator::feeSources() const -> QList<FeeSource> {
         auto state = m_state->feed_source(rust::String(it.key().toStdString()));
         if (it->feed != nullptr && (state.has_default || state.has_smart)) {
             result.append({.id = it.key(),
-                           .name = it->name,
+                           .name = shownName(*it),
                            .has_default = state.has_default,
                            .has_smart = state.has_smart});
         }
