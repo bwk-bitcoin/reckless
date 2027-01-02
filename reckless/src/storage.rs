@@ -111,13 +111,16 @@ const BLOB_EXTENSION: &str = "blob";
 /// The owner and id fields beside a blob's data, in bytes of JSON text.
 const MAX_BLOB_FIELDS_BYTES: usize = 1024;
 
+/// The header chains the accounts share.
+const HEADERS_ROOT: &str = "headers";
 /// Directories the host keeps in the data directory, `locked` being where a locked
 /// account path points. A plugin id never equals one, ignoring case.
-const RESERVED_ROOTS: [&str; 5] = [
+const RESERVED_ROOTS: [&str; 6] = [
     KEYS_DIR_NAME,
     PLUGINS_DIR,
     state_crypt::PLUGIN_STATE_DIR,
     "musig-sessions",
+    HEADERS_ROOT,
     "locked",
 ];
 /// The extensions of the host's files in the data directory (`app.bip138`,
@@ -1217,9 +1220,6 @@ impl Session {
         plugin_hash: String,
         external: bool,
     ) -> Result<Self, String> {
-        if !valid_root(&plugin_id) {
-            return Err(format!("invalid plugin id '{plugin_id}'"));
-        }
         if external && plugin_hash.is_empty() {
             return Err(format!(
                 "no library hash for the external plugin '{plugin_id}'"
@@ -1346,6 +1346,10 @@ fn lookup(session: u64) -> Option<Arc<Session>> {
 }
 
 fn open_session(data_dir: PathBuf, plugin_id: String, plugin_hash: String, external: bool) -> u64 {
+    if !valid_root(&plugin_id) {
+        log::error!("storage: no session: invalid plugin id '{plugin_id}'");
+        return 0;
+    }
     match Session::new(data_dir, plugin_id, plugin_hash, external) {
         Ok(session) => register(session),
         Err(error) => {
@@ -2387,6 +2391,7 @@ pub fn storage_delivery_error(session: u64, generation: u64) -> String {
 pub(crate) enum BuiltinCaller {
     Sp,
     Musig,
+    Headers,
 }
 
 impl BuiltinCaller {
@@ -2394,6 +2399,7 @@ impl BuiltinCaller {
         match self {
             Self::Sp => "sp",
             Self::Musig => "musig",
+            Self::Headers => HEADERS_ROOT,
         }
     }
 }
@@ -3711,6 +3717,7 @@ mod tests {
             "Plugins",
             "plugin-state",
             "musig-sessions",
+            "headers",
             "locked",
             "Locked",
             "unlock.key",

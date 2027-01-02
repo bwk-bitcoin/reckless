@@ -501,6 +501,31 @@ impl PersistenceBackend for WholeFileBackend {
     }
 }
 
+/// Where the rows of a header chain are kept, in `directory`: no account owns them.
+pub(crate) fn header_backend(
+    data_dir: PathBuf,
+    directory: &str,
+) -> Result<Arc<dyn PersistenceBackend>, PersistError> {
+    let client = Client::builtin(data_dir, BuiltinCaller::Headers).map_err(PersistError::Io)?;
+    client.mkdir(directory).map_err(PersistError::Io)?;
+    Ok(Arc::new(WholeFileBackend {
+        client,
+        path: directory.into(),
+        lifetime: BackendLifetime(Arc::new(Lease {
+            file: Mutex::new(None),
+            failures: Mutex::new(BTreeMap::new()),
+            backends: Mutex::new(1),
+            drained: Condvar::new(),
+        })),
+    }))
+}
+
+pub(crate) fn remove_headers(data_dir: PathBuf, directory: &str) -> Result<(), PersistError> {
+    Client::builtin(data_dir, BuiltinCaller::Headers)
+        .and_then(|client| client.remove(directory))
+        .map_err(PersistError::Io)
+}
+
 fn check_owned(plugin: &str, name: &str) -> Result<AccountStorage, String> {
     let storage = AccountStorage::named(crate::config::datadir(), plugin, name)?;
     let bytes = storage.read("config.json")?.ok_or("account not found")?;

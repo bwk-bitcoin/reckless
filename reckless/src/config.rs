@@ -369,7 +369,7 @@ impl Config {
 
     /// Convert to bwk-sp::Config.
     /// The block bwk anchors this account's header chain at, mainnet only.
-    fn header_checkpoint(&self) -> Option<Checkpoint> {
+    pub(crate) fn header_checkpoint(&self) -> Option<Checkpoint> {
         match self.network {
             Network::Bitcoin => {
                 let hash =

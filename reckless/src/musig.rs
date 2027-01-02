@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex},
 };
 
 use bitcoin::{
@@ -21,8 +21,8 @@ use bwk::{
         wallet::WalletDescriptorExt,
     },
     bwk_electrum::{
-        address_store::AddressEntry, label_store::LabelKey,
-        notification::Notification as BwkNotification, scanner::ElectrumScanner, tx_store::TxEntry,
+        address_store::AddressEntry, label_store::LabelKey, open, scanner::ElectrumScanner,
+        tx_store::TxEntry,
     },
     bwk_sign::miniscript,
     bwk_tx::{
@@ -36,8 +36,8 @@ use bwk_sp::receiver::RecipientAddress;
 
 use crate::{
     account::{
-        broadcast_via_electrum, convert_notification, parse_outpoint, rust_txs,
-        NotificationReceiver, Poll, PsbtResult, TemplateError,
+        broadcast_via_electrum, parse_outpoint, rust_txs, NotificationReceiver, Poll, PsbtResult,
+        TemplateError,
     },
     account_backup::{self, AccountState, RestoredState},
     account_recovery::OpenError,
@@ -68,6 +68,7 @@ use crate::{
         self, apply_chain_state, frozen_entry, mutation_error, KnownTx, LockedStore, SavedPsbtStore,
     },
     services::{self, Undelivered, CHECK_RECEIVE_INDEX, FIRST_RECEIVE_INDEX, TAPROOT_KIND},
+    shared_headers::HeaderLink,
     signing_wallets::{self, external_wallets},
     sp_psbts::{import_error, ANOTHER_TRANSACTION},
     sp_signing::recipient_of,
@@ -88,6 +89,8 @@ pub struct MusigAccount {
     closed_saved_psbts: Option<Mutex<SavedPsbtStore>>,
     closed_name: Option<String>,
     pending_flush_error: String,
+    /// The start() of the header link last closed.
+    headers_start: u64,
     active: Mutex<Option<MusigAttemptSnapshot>>,
     /// What the blockchain backend plugin reports, the account syncing from it instead of
     /// its Electrum scanner while set. Outside `inner`: it outlives a backend reopen.
@@ -96,8 +99,9 @@ pub struct MusigAccount {
 
 struct MusigAccountInner {
     account: BwkAccount,
+    headers: HeaderLink,
     factory: Arc<Factory>,
-    receiver: Option<mpsc::Receiver<BwkNotification>>,
+    receiver: Option<NotificationReceiver>,
     config: Config,
     saved_psbts: Mutex<SavedPsbtStore>,
 }
@@ -122,7 +126,7 @@ const SP_RECIPIENT_UNSUPPORTED: &str =
 
 /// Open stored wallet state without starting network services.
 pub fn new_musig_account_offline(config: &Config) -> Box<MusigAccount> {
-    match MusigAccount::new_inner_connected(config.clone(), false) {
+    match MusigAccount::new_inner_connected(config.clone(), false, 0) {
         Ok(inner) => Box::new(MusigAccount {
             inner: Some(inner),
             error: String::new(),
@@ -130,6 +134,7 @@ pub fn new_musig_account_offline(config: &Config) -> Box<MusigAccount> {
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),
+            headers_start: 0,
             active: Mutex::new(None),
             chain: Mutex::new(None),
         }),
@@ -142,6 +147,7 @@ pub fn new_musig_account_offline(config: &Config) -> Box<MusigAccount> {
                 closed_saved_psbts: None,
                 closed_name: Some(config.account_name.clone()),
                 pending_flush_error: String::new(),
+                headers_start: 0,
                 active: Mutex::new(None),
                 chain: Mutex::new(None),
             })
@@ -162,6 +168,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
                 closed_saved_psbts: None,
                 closed_name: None,
                 pending_flush_error: String::new(),
+                headers_start: 0,
                 active: Mutex::new(None),
                 chain: Mutex::new(None),
             });
@@ -175,6 +182,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),
+            headers_start: 0,
             active: Mutex::new(None),
             chain: Mutex::new(None),
         }),
@@ -188,6 +196,7 @@ pub fn new_musig_account(account_name: String) -> Box<MusigAccount> {
                 closed_saved_psbts: None,
                 closed_name: None,
                 pending_flush_error: String::new(),
+                headers_start: 0,
                 active: Mutex::new(None),
                 chain: Mutex::new(None),
             })
@@ -265,27 +274,39 @@ pub fn musig_first_receive_address(descriptor: String, network: Network) -> Musi
 
 impl MusigAccount {
     fn new_inner(config: Config) -> Result<MusigAccountInner, OpenError> {
-        Self::new_inner_connected(config, true)
+        Self::new_inner_connected(config, true, 0)
     }
 
-    fn new_inner_connected(config: Config, connect: bool) -> Result<MusigAccountInner, OpenError> {
+    fn new_inner_connected(
+        config: Config,
+        connect: bool,
+        headers_start: u64,
+    ) -> Result<MusigAccountInner, OpenError> {
         let mut musig_config = config.to_musig_config()?;
         musig_config.scanner.set_stay_offline(!connect);
         let factory = Factory::open(&config)?;
         let config_store = factory.config_store();
+        let mut headers =
+            HeaderLink::open(&config, headers_start).map_err(open::Error::HeaderStore)?;
+        if connect {
+            headers.connect().map_err(open::Error::HeaderStore)?;
+        }
         let mut account = BwkAccount::try_with_backend_factory(
             musig_config,
             factory.clone(),
             config_store,
-            None,
+            Some(headers.store()),
         )?;
-        let receiver = account.receiver();
+        let receiver = account
+            .receiver()
+            .map(|receiver| NotificationReceiver::new(receiver, headers.connected()));
         let saved_psbts = Mutex::new(SavedPsbtStore::load_logical(
             AccountStorage::open(&config)?,
             factory.clone(),
         ));
         Ok(MusigAccountInner {
             account,
+            headers,
             factory,
             receiver,
             config,
@@ -307,6 +328,7 @@ impl MusigAccount {
             };
         };
         old.account.stop_electrum();
+        old.headers.disconnect();
         let mut error = old
             .account
             .try_persist()
@@ -324,7 +346,7 @@ impl MusigAccount {
         old.factory.begin_shutdown();
         drop(old.account);
         if let Some(receiver) = old.receiver {
-            while receiver.recv().is_ok() {}
+            while receiver.recv().is_some() {}
         }
         old.factory.wait_for_backends();
         if !self.pending_flush_error.is_empty() {
@@ -341,6 +363,8 @@ impl MusigAccount {
         if let Some(mut old) = self.inner.take() {
             self.closed_name = Some(old.config.account_name);
             old.account.stop_electrum();
+            old.headers.disconnect();
+            self.headers_start = old.headers.start();
             if let Err(error) = old.account.try_persist() {
                 self.pending_flush_error = error.to_string();
             }
@@ -356,7 +380,7 @@ impl MusigAccount {
             old.factory.begin_shutdown();
             drop(old.account);
             if let Some(receiver) = old.receiver {
-                while receiver.recv().is_ok() {}
+                while receiver.recv().is_some() {}
             }
             old.factory.wait_for_backends();
             if self.pending_flush_error.is_empty() {
@@ -395,16 +419,19 @@ impl MusigAccount {
             failure_kind = crate::ffi::BackendErrorKind::Other;
             let usable = matches!(parse_electrum_url(&config.electrum_url), (Some(_), Some(_)));
             let mut connection_error = None;
-            let mut inner =
-                match Self::new_inner_connected(config.clone(), connect_electrum && usable) {
-                    Ok(inner) => inner,
-                    Err(error) if connect_electrum && usable => {
-                        connection_error =
-                            Some(format!("Cannot connect; backend reopened offline: {error}"));
-                        Self::new_inner_connected(config.clone(), false)?
-                    }
-                    Err(error) => return Err(error),
-                };
+            let mut inner = match Self::new_inner_connected(
+                config.clone(),
+                connect_electrum && usable,
+                self.headers_start,
+            ) {
+                Ok(inner) => inner,
+                Err(error) if connect_electrum && usable => {
+                    connection_error =
+                        Some(format!("Cannot connect; backend reopened offline: {error}"));
+                    Self::new_inner_connected(config.clone(), false, self.headers_start)?
+                }
+                Err(error) => return Err(error),
+            };
             // A startup failure has no cached store; use the freshly loaded state.
             inner.saved_psbts = self.closed_saved_psbts.take().unwrap_or(inner.saved_psbts);
             inner
@@ -521,6 +548,10 @@ impl MusigAccount {
             log::error!("start_electrum: endpoint changed, reopen the backend first");
             return false;
         }
+        if let Err(e) = inner.headers.connect() {
+            log::error!("start_electrum: {e}");
+            return false;
+        }
         inner.account.start_electrum();
         true
     }
@@ -528,6 +559,7 @@ impl MusigAccount {
     pub fn stop_electrum(&mut self) {
         if let Some(inner) = &mut self.inner {
             inner.account.stop_electrum();
+            inner.headers.disconnect();
         }
     }
 
@@ -579,13 +611,7 @@ impl MusigAccount {
         let Some(receiver) = &inner.receiver else {
             return Box::new(Poll::err("No notification receiver"));
         };
-        match receiver.try_recv() {
-            Ok(notif) => Box::new(Poll::ok(convert_notification(notif))),
-            Err(mpsc::TryRecvError::Empty) => Box::new(Poll::none()),
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Box::new(Poll::err("Notification channel disconnected"))
-            }
-        }
+        receiver.try_recv()
     }
 
     /// Take ownership of the notification receiver for use in a dedicated thread.
@@ -593,15 +619,13 @@ impl MusigAccount {
     pub fn take_receiver(&mut self) -> Box<NotificationReceiver> {
         let Some(inner) = self.inner.as_mut() else {
             log::error!("take_receiver: {NOT_INITIALIZED}");
-            let (_tx, rx) = mpsc::channel();
-            return Box::new(NotificationReceiver::new(rx));
+            return Box::new(NotificationReceiver::disconnected());
         };
         let Some(receiver) = inner.receiver.take() else {
             log::error!("take_receiver: Notification receiver already taken");
-            let (_tx, rx) = mpsc::channel();
-            return Box::new(NotificationReceiver::new(rx));
+            return Box::new(NotificationReceiver::disconnected());
         };
-        Box::new(NotificationReceiver::new(receiver))
+        Box::new(receiver)
     }
 
     pub fn balance(&self) -> u64 {
@@ -3678,12 +3702,13 @@ mod tests {
 
     fn offline_account(config: Config) -> MusigAccount {
         MusigAccount {
-            inner: Some(MusigAccount::new_inner_connected(config, false).expect("account")),
+            inner: Some(MusigAccount::new_inner_connected(config, false, 0).expect("account")),
             error: String::new(),
             failure: AccountLoadFailure::None,
             closed_saved_psbts: None,
             closed_name: None,
             pending_flush_error: String::new(),
+            headers_start: 0,
             active: Mutex::new(None),
             chain: Mutex::new(None),
         }

@@ -35,6 +35,7 @@ pub mod psbt_transfer;
 mod removal_process_tests;
 pub mod saved_psbt;
 mod services;
+mod shared_headers;
 mod signing_wallets;
 mod sp_psbts;
 mod sp_signing;

@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
-    sync::{mpsc, Arc, Mutex, MutexGuard},
+    sync::{atomic::AtomicBool, mpsc, Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -18,7 +18,7 @@ use bwk_address::backend::rust_bitcoin::SilentPaymentAddress;
 use bwk_sp::{
     account::{
         coin_store::SpCoinEntry, recipient::SpRecipientAddress, sp_coin_entry_to_coin,
-        Account as SpAccount, ScanMode,
+        Account as SpAccount, AccountError, ScanMode,
     },
     bwk::bwk_coin::CoinStatus,
     bwk::bwk_electrum::{
@@ -61,6 +61,7 @@ use crate::{
     },
     saved_psbt::{KnownTx, LockedStore, SavedPsbtStore},
     services::{self, Undelivered, FIRST_RECEIVE_INDEX, SEGWIT_KIND, SP_KIND, TAPROOT_KIND},
+    shared_headers::{concerns, HeaderLink},
     sp_signing,
     spending::{spenders, with_spender},
     tx_details::{batch_result, details_result, edit_scanner_label, TxServer, TxSnapshot},
@@ -73,10 +74,12 @@ const NOT_INITIALIZED: &str = "Account not initialized";
 /// Valid account state (created successfully).
 struct AccountInner {
     account: SpAccount,
+    /// None when no Electrum server proves its coins.
+    headers: Option<HeaderLink>,
     factory: Arc<Factory>,
     /// The account's name: bwk only knows its opaque directory name.
     name: String,
-    receiver: Option<mpsc::Receiver<BwkNotification>>,
+    receiver: Option<NotificationReceiver>,
     network: bitcoin::Network,
     electrum_url: String,
     verify_certificate: bool,
@@ -159,6 +162,8 @@ pub struct Account {
     /// outlives a reopened backend. Locked before the store.
     open_psbt: Mutex<Option<String>>,
     pending_flush_error: String,
+    /// The start() of the header link last closed.
+    headers_start: u64,
 }
 
 /// The script of a sub-account, read off its descriptor.
@@ -216,15 +221,20 @@ impl Account {
             closed_saved_psbts: None,
             open_psbt: Mutex::new(None),
             pending_flush_error: String::new(),
+            headers_start: 0,
         }
     }
 
     /// Create a new AccountInner from config.
     fn new_inner(config: Config) -> Result<AccountInner, OpenError> {
-        Self::new_inner_connected(config, true)
+        Self::new_inner_connected(config, true, 0)
     }
 
-    fn new_inner_connected(config: Config, connect: bool) -> Result<AccountInner, OpenError> {
+    fn new_inner_connected(
+        config: Config,
+        connect: bool,
+        headers_start: u64,
+    ) -> Result<AccountInner, OpenError> {
         let network = match config.network {
             crate::ffi::Network::Regtest => bitcoin::Network::Regtest,
             crate::ffi::Network::Signet => bitcoin::Network::Signet,
@@ -245,14 +255,26 @@ impl Account {
             !config.electrum_url.is_empty() && (connect || !sp_config.descriptors.is_empty());
         let factory = Factory::open(&config)?;
         let config_store = factory.config_store();
+        let mut headers = None;
+        if sp_config.header_scanner {
+            let mut link =
+                HeaderLink::open(&config, headers_start).map_err(AccountError::HeaderStart)?;
+            if connect {
+                link.connect().map_err(AccountError::HeaderStart)?;
+            }
+            headers = Some(link);
+        }
         let mut account = SpAccount::with_backend_factory(
             sp_config,
             factory.clone(),
             config_store,
-            None,
+            headers.as_ref().map(HeaderLink::store),
             Default::default(),
         )?;
-        let receiver = account.receiver();
+        let connected = headers.as_ref().map(HeaderLink::connected);
+        let receiver = account
+            .receiver()
+            .map(|receiver| NotificationReceiver::new(receiver, connected.unwrap_or_default()));
         let saved_psbts = Mutex::new(SavedPsbtStore::load_logical(
             AccountStorage::open(&config)?,
             factory.clone(),
@@ -260,6 +282,7 @@ impl Account {
 
         Ok(AccountInner {
             account,
+            headers,
             factory,
             name: config.account_name.clone(),
             receiver,
@@ -286,6 +309,9 @@ impl Account {
         };
         old.account.stop_scanner();
         old.account.stop_electrum();
+        if let Some(headers) = &mut old.headers {
+            headers.disconnect();
+        }
         let mut error = old
             .account
             .try_persist()
@@ -303,7 +329,7 @@ impl Account {
         old.factory.begin_shutdown();
         drop(old.account);
         if let Some(receiver) = old.receiver {
-            while receiver.recv().is_ok() {}
+            while receiver.recv().is_some() {}
         }
         old.factory.wait_for_backends();
         let late_error = old.factory.failure();
@@ -322,6 +348,10 @@ impl Account {
             self.closed_name = Some(old.name);
             old.account.stop_scanner();
             old.account.stop_electrum();
+            if let Some(headers) = &mut old.headers {
+                headers.disconnect();
+                self.headers_start = headers.start();
+            }
             if let Err(error) = old.account.try_persist() {
                 self.pending_flush_error = error.to_string();
             }
@@ -337,7 +367,7 @@ impl Account {
             old.factory.begin_shutdown();
             drop(old.account);
             if let Some(receiver) = old.receiver {
-                while receiver.recv().is_ok() {}
+                while receiver.recv().is_some() {}
             }
             old.factory.wait_for_backends();
             if self.pending_flush_error.is_empty() {
@@ -379,16 +409,19 @@ impl Account {
                 (Some(_), Some(_))
             );
             let mut connection_error = None;
-            let mut inner =
-                match Self::new_inner_connected(config.clone(), connect_electrum && usable) {
-                    Ok(inner) => inner,
-                    Err(error) if connect_electrum && usable => {
-                        connection_error =
-                            Some(format!("Cannot connect; backend reopened offline: {error}"));
-                        Self::new_inner_connected(config.clone(), false)?
-                    }
-                    Err(error) => return Err(error),
-                };
+            let mut inner = match Self::new_inner_connected(
+                config.clone(),
+                connect_electrum && usable,
+                self.headers_start,
+            ) {
+                Ok(inner) => inner,
+                Err(error) if connect_electrum && usable => {
+                    connection_error =
+                        Some(format!("Cannot connect; backend reopened offline: {error}"));
+                    Self::new_inner_connected(config.clone(), false, self.headers_start)?
+                }
+                Err(error) => return Err(error),
+            };
             // A startup failure has no cached store; use the freshly loaded state.
             inner.saved_psbts = self.closed_saved_psbts.take().unwrap_or(inner.saved_psbts);
             inner
@@ -490,10 +523,7 @@ impl Account {
         if inner.account.scanners().next().is_some() {
             inner.account.scanners().all(|scanner| scanner.online())
         } else {
-            inner
-                .account
-                .header_store()
-                .is_some_and(|headers| headers.running())
+            inner.headers.as_ref().is_some_and(HeaderLink::is_running)
         }
     }
 
@@ -528,6 +558,9 @@ impl Account {
     pub fn stop_electrum(&mut self) {
         if let Some(inner) = &mut self.inner {
             inner.account.stop_electrum();
+            if let Some(headers) = &mut inner.headers {
+                headers.disconnect();
+            }
         }
     }
 
@@ -552,6 +585,10 @@ impl Account {
             log::error!("start_electrum: endpoint changed, reopen the backend first");
             return false;
         }
+        if let Some(Err(e)) = inner.headers.as_mut().map(HeaderLink::connect) {
+            log::error!("start_electrum: {e}");
+            return false;
+        }
         inner.account.start_electrum();
         true
     }
@@ -561,19 +598,9 @@ impl Account {
         let Some(inner) = &mut self.inner else {
             return Box::new(Poll::err("Account not initialized"));
         };
-        if let Some(ref receiver) = inner.receiver {
-            match receiver.try_recv() {
-                Ok(notif) => {
-                    let notification = convert_notification(notif);
-                    Box::new(Poll::ok(notification))
-                }
-                Err(mpsc::TryRecvError::Empty) => Box::new(Poll::none()),
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    Box::new(Poll::err("Notification channel disconnected"))
-                }
-            }
-        } else {
-            Box::new(Poll::err("No notification receiver"))
+        match &inner.receiver {
+            Some(receiver) => receiver.try_recv(),
+            None => Box::new(Poll::err("No notification receiver")),
         }
     }
 
@@ -582,15 +609,13 @@ impl Account {
     pub fn take_receiver(&mut self) -> Box<NotificationReceiver> {
         let Some(inner) = self.inner.as_mut() else {
             log::error!("take_receiver: Account not initialized");
-            let (_tx, rx) = mpsc::channel();
-            return Box::new(NotificationReceiver { receiver: rx });
+            return Box::new(NotificationReceiver::disconnected());
         };
         let Some(receiver) = inner.receiver.take() else {
             log::error!("take_receiver: Notification receiver already taken");
-            let (_tx, rx) = mpsc::channel();
-            return Box::new(NotificationReceiver { receiver: rx });
+            return Box::new(NotificationReceiver::disconnected());
         };
-        Box::new(NotificationReceiver { receiver })
+        Box::new(receiver)
     }
 
     /// Get account name.
@@ -2410,7 +2435,7 @@ fn convert_electrum_notification(notif: TxListenerNotif) -> Notification {
 
 /// Open stored wallet state without starting network services.
 pub fn new_account_offline(config: &Config) -> Box<Account> {
-    match Account::new_inner_connected(config.clone(), false) {
+    match Account::new_inner_connected(config.clone(), false, 0) {
         Ok(inner) => Box::new(Account::opened(inner)),
         Err(error) => {
             log::error!("Failed to open account offline: {error}");
@@ -2447,22 +2472,49 @@ pub fn new_account(account_name: String) -> Box<Account> {
 /// Designed to be used from a dedicated thread with blocking recv().
 pub struct NotificationReceiver {
     receiver: mpsc::Receiver<BwkNotification>,
+    /// Whether the account is connected to its Electrum server.
+    connected: Arc<AtomicBool>,
 }
 
 impl NotificationReceiver {
-    pub(crate) fn new(receiver: mpsc::Receiver<BwkNotification>) -> Self {
-        NotificationReceiver { receiver }
+    pub(crate) fn new(
+        receiver: mpsc::Receiver<BwkNotification>,
+        connected: Arc<AtomicBool>,
+    ) -> Self {
+        NotificationReceiver {
+            receiver,
+            connected,
+        }
+    }
+
+    pub(crate) fn disconnected() -> Self {
+        let (_sender, receiver) = mpsc::channel();
+        Self::new(receiver, Arc::default())
+    }
+
+    /// The same, without waiting.
+    pub(crate) fn try_recv(&self) -> Box<Poll> {
+        loop {
+            match self.receiver.try_recv() {
+                Ok(notif) if !concerns(&self.connected, &notif) => (),
+                Ok(notif) => return Box::new(Poll::ok(convert_notification(notif))),
+                Err(mpsc::TryRecvError::Empty) => return Box::new(Poll::none()),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Box::new(Poll::err("Notification channel disconnected"));
+                }
+            }
+        }
     }
 
     /// Blocking receive — blocks until a notification arrives.
     /// Returns Poll::err when the channel disconnects (sender dropped).
     pub fn recv(&self) -> Box<Poll> {
-        match self.receiver.recv() {
-            Ok(notif) => {
-                let notification = convert_notification(notif);
-                Box::new(Poll::ok(notification))
+        loop {
+            match self.receiver.recv() {
+                Ok(notif) if !concerns(&self.connected, &notif) => (),
+                Ok(notif) => return Box::new(Poll::ok(convert_notification(notif))),
+                Err(_) => return Box::new(Poll::err("Notification channel disconnected")),
             }
-            Err(_) => Box::new(Poll::err("Notification channel disconnected")),
         }
     }
 }

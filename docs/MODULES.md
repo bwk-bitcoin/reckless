@@ -444,7 +444,7 @@ be reopened to recover its saved state before another deletion attempt.
 SP and MuSig now store their account files through the #60 engine, beneath their
 private `sp` and `musig` logical roots. Each account owns
 `accounts/<sha256 of stable account ID>/`: `config.json`, `backend-config.json`,
-wallet row stores, `saved_psbts.json` and account-owned header stores.
+wallet row stores and `saved_psbts.json`.
 SP's `sub-0`, `sub-1`, etc. keep the upstream descriptor indexes separate.
 Built-in creation reserves the global instance ID through an internal SP-context
 lifetime lease and refuses a config already present in either module; the module's
@@ -455,7 +455,13 @@ atomically replaces one complete logical store file under the storage engine's l
 Opaque row bytes are base64 strings, not expanded JSON integer arrays.
 The Rust config callbacks cannot overwrite Reckless's separate config file.
 
-Trusted built-in Rust workers have fixed caller contexts for those two roots. They
+The validated block headers belong to no account: the SP and MuSig accounts on the same
+network, server and certificate check share one chain (`reckless/src/shared_headers.rs`),
+kept in a directory of its own below the `headers` logical root. It follows the server from
+the first account connected to the last, and an account deleted leaves it. An account that
+lost its connection opens a new one for all of them, unless another just did.
+
+Trusted built-in Rust workers have fixed caller contexts for those three roots. They
 reuse #60 authorization, encryption, path checks, interprocess tree exclusion and
 durable publication. Private host-local logical lifetime leases preserve single-owner
 account use across processes; no physical path, native lock or encryption key is
