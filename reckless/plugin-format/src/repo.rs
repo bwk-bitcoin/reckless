@@ -40,15 +40,17 @@ fn write_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     fs::write(path, text).map_err(at(path))
 }
 
-/// The names in the folder `path`, sorted.
+/// The names in the folder `path`, sorted, without the hidden ones.
 fn names(path: &Path) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(path).map_err(at(path))? {
         let name = entry.map_err(at(path))?.file_name();
-        names.push(
-            name.into_string()
-                .map_err(|name| format!("{}: the name {name:?}", path.display()))?,
-        );
+        let name = name
+            .into_string()
+            .map_err(|name| format!("{}: the name {name:?}", path.display()))?;
+        if !name.starts_with('.') {
+            names.push(name);
+        }
     }
     names.sort();
     Ok(names)
@@ -80,12 +82,16 @@ fn read_plugin(folder: &Path, id: &str) -> Result<Plugin, String> {
     })
 }
 
-/// Reads and checks the repo in the folder `root`, but for the bundles.
+/// Reads and checks the repo in the folder `root`, but for the bundles. A plugin with no
+/// version yet is left out.
 pub fn read(root: &Path) -> Result<Index, String> {
     let folder = root.join(PLUGINS);
     let mut plugins = Vec::new();
     for id in names(&folder)? {
-        plugins.push(read_plugin(&folder.join(&id), &id)?);
+        let plugin = read_plugin(&folder.join(&id), &id)?;
+        if !plugin.versions.is_empty() {
+            plugins.push(plugin);
+        }
     }
     let index = Index { plugins };
     index.check(false)?;
@@ -115,6 +121,8 @@ fn category(contents: &Contents) -> Category {
         Category::Translation
     } else if has("account") {
         Category::Account
+    } else if has("blockchain") {
+        Category::Chain
     } else if has("feed") {
         Category::Feed
     } else if has("signer") {

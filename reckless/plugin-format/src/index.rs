@@ -1,10 +1,12 @@
-//! The list of plugins the store serves: what the plugin repo holds, in one document.
+//! The list of plugins the store serves: what the plugin repo holds, in one document, with
+//! the alerts of the store.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use bitcoin::{hashes::sha256, secp256k1::XOnlyPublicKey};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::{
     admission::Compatibility,
@@ -12,6 +14,9 @@ use crate::{
     manifest::{check_access, valid_name, Access},
     trusted::trusted_keys,
 };
+
+/// The version of the list: a change an older Reckless cannot read takes another.
+pub const LIST_VERSION: u32 = 1;
 
 const MAX_LINE_BYTES: usize = 4096;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
@@ -226,3 +231,84 @@ impl Index {
         Ok(())
     }
 }
+
+/// The store's answer, as Reckless reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct List {
+    pub plugins: Vec<Plugin>,
+    /// The ids of those with something this version of Reckless does not know: what it does
+    /// not find of them may still be listed.
+    pub partial: BTreeSet<String>,
+    /// Signatures by these keys count for nothing.
+    pub disabled_keys: BTreeSet<XOnlyPublicKey>,
+    /// The digests of the builds known to do harm.
+    pub malicious: BTreeSet<sha256::Hash>,
+}
+
+#[derive(Deserialize)]
+struct RawList {
+    version: u32,
+    plugins: Vec<Map<String, Value>>,
+    disabled_keys: BTreeSet<XOnlyPublicKey>,
+    malicious: BTreeSet<sha256::Hash>,
+}
+
+/// The versions of `plugin` that can be read, the others dropped. Whether one was.
+fn keep_known_versions(plugin: &mut Map<String, Value>, local: bool) -> bool {
+    let Some(Value::Array(versions)) = plugin.get_mut("versions") else {
+        return false;
+    };
+    let count = versions.len();
+    versions.retain(|version| {
+        serde_json::from_value::<Release>(version.clone())
+            .is_ok_and(|release| release.check(local).is_ok())
+    });
+    versions.len() < count
+}
+
+impl List {
+    /// Reads the store's answer. A plugin or a version a newer store describes otherwise is
+    /// left out: the alerts are still read.
+    pub fn parse(bytes: &[u8], local: bool) -> Result<Self, String> {
+        let raw: RawList =
+            serde_json::from_slice(bytes).map_err(|e| format!("invalid plugin list: {e}"))?;
+        if raw.version != LIST_VERSION {
+            return Err(format!(
+                "plugin list version {}, expected {LIST_VERSION}",
+                raw.version
+            ));
+        }
+        let mut list = List {
+            disabled_keys: raw.disabled_keys,
+            malicious: raw.malicious,
+            ..Default::default()
+        };
+        for mut entry in raw.plugins {
+            let id = entry.get("id").and_then(Value::as_str);
+            let id = id.unwrap_or_default().to_string();
+            let dropped = keep_known_versions(&mut entry, local);
+            let plugin = serde_json::from_value::<Plugin>(Value::Object(entry))
+                .map_err(|e| e.to_string())
+                .and_then(|plugin| plugin.check(local).map(|()| plugin));
+            match plugin {
+                Ok(plugin) if !list.plugins.iter().any(|other| other.id == plugin.id) => {
+                    list.plugins.push(plugin);
+                    if dropped {
+                        list.partial.insert(id);
+                    }
+                }
+                _ => {
+                    list.partial.insert(id);
+                }
+            }
+        }
+        Ok(list)
+    }
+
+    pub fn plugin(&self, id: &str) -> Option<&Plugin> {
+        self.plugins.iter().find(|plugin| plugin.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests;
