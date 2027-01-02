@@ -304,7 +304,8 @@ private:
 
     QList<backend::Coin> m_selected_coins{};
     QStringList m_auto_selected_outpoints;
-    backend::Balance m_last_balance{};
+    // The coins listed, as coinKeys() names them.
+    QStringList m_listed_coins;
 };
 
 } // namespace account::view

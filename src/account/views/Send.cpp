@@ -510,6 +510,17 @@ Send::Send(const Services &services, SendSigning *signing, IModule *caller)
     initializeFees();
 }
 
+// A coin and whether it is confirmed, sorted.
+static auto coinKeys(const QList<backend::Coin> &coins) -> QStringList {
+    QStringList keys;
+    for (const auto &coin : coins) {
+        keys.append(coin.height.has_value() ? coin.outpoint
+                                            : coin.outpoint + QStringLiteral(" unconfirmed"));
+    }
+    keys.sort();
+    return keys;
+}
+
 void Send::init() {
     qDebug() << "Send::init()";
     m_outputs_column = (new qontrol::Column);
@@ -519,7 +530,7 @@ void Send::init() {
     m_clear_outputs_btn = catalog::btnClear();
     m_signing->setParent(this);
     m_external->setParent(this);
-    m_last_balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
+    m_listed_coins = coinKeys(availableCoins());
 
     // Fee toggle: OFF = sats (absolute), ON = sats/vb (rate)
     m_fee_toggle = new Toggle;
@@ -1274,19 +1285,12 @@ void Send::onCoinsChanged() {
     if (m_locked) {
         return;
     }
-    // Published with the coins, so it counts them already.
-    auto balance = host::ask(m_services.blockchain, &backend::IBlockchain::balance);
-    qDebug() << "Send::onCoinsChanged() confirmed:" << balance.confirmedCount
-             << "unconfirmed:" << balance.unconfirmedCount;
-    // Only rebuild if coins actually changed
-    bool changed = (balance.confirmedCount != m_last_balance.confirmedCount ||
-                    balance.unconfirmedCount != m_last_balance.unconfirmedCount);
-
-    if (!changed) {
+    // Only rebuild if coins actually changed: as many may come as go.
+    auto coins = coinKeys(availableCoins());
+    if (coins == m_listed_coins) {
         return;
     }
-
-    m_last_balance = balance;
+    m_listed_coins = coins;
 
     // Rebuild the inputs view to show new/removed coins
     view();
@@ -1716,6 +1720,8 @@ void Send::onSigningLocked(bool locked) {
             updateCoinCheckboxes();
             applyInputsMode();
         }
+        // Those that came or went meanwhile.
+        onCoinsChanged();
     }
     applyLocked();
     if (!locked) {
