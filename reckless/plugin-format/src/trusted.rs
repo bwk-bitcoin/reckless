@@ -2,19 +2,19 @@
 
 use std::sync::LazyLock;
 
-use bitcoin::secp256k1::PublicKey;
+use bitcoin::secp256k1::XOnlyPublicKey;
 
-/// Public keys of signing devices, as `reckless-plugin pubkey` prints them.
+/// Keys of signing devices, hex, as the Plugin Signer plugin shows them.
 const TRUSTED_KEYS: &[&str] = &[];
 
-static KEYS: LazyLock<Vec<PublicKey>> = LazyLock::new(|| {
+static KEYS: LazyLock<Vec<XOnlyPublicKey>> = LazyLock::new(|| {
     TRUSTED_KEYS
         .iter()
         .filter_map(|key| key.parse().ok())
         .collect()
 });
 
-pub fn trusted_keys() -> &'static [PublicKey] {
+pub fn trusted_keys() -> &'static [XOnlyPublicKey] {
     &KEYS
 }
 

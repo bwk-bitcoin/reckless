@@ -4,7 +4,7 @@ use serde_json::json;
 use crate::{
     archive,
     bundle::{with_signatures, Contents},
-    signature::{author_text, review_text, tests::signed_text, Signatures},
+    signature::{tests::sign, Signatures, Statement},
 };
 
 /// The key whose secret is `number`.
@@ -46,7 +46,7 @@ pub(crate) fn signed(bytes: &[u8], author: u8) -> Vec<u8> {
         bytes,
         &Signatures::by_author(
             &contents.digest,
-            signed_text(&author_text(&contents.digest), &key(author)),
+            sign(&Statement::author(&contents.digest), &key(author)),
         )
         .expect("the signature of the author"),
     )
@@ -57,9 +57,9 @@ pub(crate) fn signed(bytes: &[u8], author: u8) -> Vec<u8> {
 pub(crate) fn reviewed(bytes: &[u8], reviewer: u8) -> Vec<u8> {
     let contents = Contents::read(bytes, None).expect("the bundle opens");
     let mut signatures = contents.signatures.expect("a signed bundle");
-    let text = review_text(&contents.digest, &signatures.author.key);
+    let statement = Statement::review(&contents.digest, &signatures.author.key);
     signatures
-        .review(&contents.digest, signed_text(&text, &key(reviewer)))
+        .review(&contents.digest, sign(&statement, &key(reviewer)))
         .expect("a first review");
     with_signatures(bytes, &signatures).expect("sign the bundle")
 }
@@ -75,7 +75,7 @@ fn a_signature_changes_the_file_and_not_the_build() {
     let contents = Contents::read(&by_author, None).expect("the signed bundle opens");
     assert_eq!(contents.digest, plain.digest);
     let signatures = contents.signatures.expect("it is signed");
-    assert_eq!(signatures.author.key, key(1).public_key());
+    assert_eq!(signatures.author.key, key(1).x_only_public_key().0);
     assert!(signatures.reviews.is_empty());
 
     let by_both = reviewed(&by_author, 2);
@@ -84,7 +84,7 @@ fn a_signature_changes_the_file_and_not_the_build() {
     assert_eq!(contents.digest, plain.digest);
     assert_eq!(
         contents.signatures.expect("it is signed").reviewers(),
-        [key(2).public_key()]
+        [key(2).x_only_public_key().0]
     );
 }
 

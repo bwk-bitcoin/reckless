@@ -1,30 +1,23 @@
-//! Signs plugin bundles and keeps the plugin repo.
+//! Keeps the plugin repo.
 
 use std::{
     fs,
-    io::stdin,
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
 use clap::{Parser, Subcommand};
 use reckless_plugin_format::{
-    bundle::{read_file, with_signatures, Contents},
+    bundle::{read_file, Contents},
     index::{Index, LIST_VERSION},
     repo,
-    signature::{author_text, review_text, Signatures, Signed},
+    signature::Statement,
     trusted::trusted_keys,
 };
 use serde_json::json;
 
-/// What is signed to tell a key.
-const KEY_TEXT: &str = "Reckless plugin key";
-
 #[derive(Parser)]
-#[command(
-    version,
-    about = "Signs Reckless plugin bundles and keeps the plugin repo"
-)]
+#[command(version, about = "Keeps the plugin repo of Reckless")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -32,23 +25,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Prints the public key of an address of your signing device, which signs to prove it
-    Pubkey,
-    /// Signs a bundle as its author
-    Sign {
-        bundle: PathBuf,
-        /// The signed bundle, in place of `bundle` when not given
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-    },
-    /// Signs a bundle as a reviewer, once its author signed it
-    Review {
-        bundle: PathBuf,
-        /// The signed bundle, in place of `bundle` when not given
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-    },
-    /// Prints what a bundle holds and who signed it
+    /// Prints what a bundle holds, who signed it and the address a device shows to sign it
     Inspect { bundle: PathBuf },
     /// Adds a signed bundle to the plugin repo
     Add {
@@ -81,21 +58,6 @@ enum Command {
     Trusted,
 }
 
-fn prompt(label: &str) -> Result<String, String> {
-    eprint!("{label}: ");
-    let mut line = String::new();
-    stdin().read_line(&mut line).map_err(|e| e.to_string())?;
-    Ok(line.trim().to_string())
-}
-
-/// Asks for the signature of `text`, made by a signing device: no key ever comes here.
-fn ask_signature(text: &str) -> Result<Signed, String> {
-    eprintln!(
-        "Sign this message with your signing device and a native SegWit address:\n\n{text}\n"
-    );
-    Signed::by_address(text, &prompt("Address")?, &prompt("Signature")?)
-}
-
 /// Writes `bytes` whole or not at all.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut name = path.as_os_str().to_os_string();
@@ -106,48 +68,6 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Signs the bundle at `path`: `sign` asks for the signature and answers all the bundle's.
-fn sign_bundle(
-    path: &Path,
-    output: Option<PathBuf>,
-    sign: fn(&Contents) -> Result<Signatures, String>,
-) -> Result<(), String> {
-    let bytes = read_file(path)?;
-    let contents = Contents::read(&bytes, None)?;
-    println!("{} {}", contents.manifest.id, contents.manifest.version);
-    println!("digest: {}", contents.digest);
-    let signed = with_signatures(&bytes, &sign(&contents)?)?;
-    // Read back: what is written opens, and is the bundle that was signed.
-    if Contents::read(&signed, None)?.digest != contents.digest {
-        return Err("the signed bundle differs from the one given".into());
-    }
-    let output = output.unwrap_or_else(|| path.to_path_buf());
-    write(&output, &signed)?;
-    println!("written: {}", output.display());
-    Ok(())
-}
-
-fn sign_as_author(contents: &Contents) -> Result<Signatures, String> {
-    if contents.signatures.is_some() {
-        return Err("the bundle is signed already: sign the one you built".into());
-    }
-    let signed = ask_signature(&author_text(&contents.digest))?;
-    println!("signed by: {}", signed.key);
-    Signatures::by_author(&contents.digest, signed)
-}
-
-fn sign_as_reviewer(contents: &Contents) -> Result<Signatures, String> {
-    let mut signatures = contents
-        .signatures
-        .clone()
-        .ok_or("the author signs the bundle first")?;
-    println!("author: {}", signatures.author.key);
-    let signed = ask_signature(&review_text(&contents.digest, &signatures.author.key))?;
-    println!("signed by: {}", signed.key);
-    signatures.review(&contents.digest, signed)?;
-    Ok(signatures)
-}
-
 fn inspect(path: &Path) -> Result<(), String> {
     let contents = Contents::read(&read_file(path)?, None)?;
     let manifest = serde_json::to_string_pretty(&contents.manifest).map_err(|e| e.to_string())?;
@@ -155,6 +75,8 @@ fn inspect(path: &Path) -> Result<(), String> {
     println!("digest: {}", contents.digest);
     let Some(signatures) = contents.signatures else {
         println!("not signed");
+        let statement = Statement::author(&contents.digest);
+        println!("address shown to sign it: {}", statement.address());
         return Ok(());
     };
     println!("author: {}", signatures.author.key);
@@ -166,14 +88,13 @@ fn inspect(path: &Path) -> Result<(), String> {
         };
         println!("reviewer: {key} ({trusted})");
     }
+    let statement = Statement::review(&contents.digest, &signatures.author.key);
+    println!("address shown to review it: {}", statement.address());
     Ok(())
 }
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::Pubkey => println!("{}", ask_signature(KEY_TEXT)?.key),
-        Command::Sign { bundle, output } => sign_bundle(&bundle, output, sign_as_author)?,
-        Command::Review { bundle, output } => sign_bundle(&bundle, output, sign_as_reviewer)?,
         Command::Inspect { bundle } => inspect(&bundle)?,
         Command::Add { bundle, url, repo } => {
             let path = repo::add(&repo, &read_file(&bundle)?, &url)?;

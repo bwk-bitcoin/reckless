@@ -15,7 +15,7 @@ doctest = false
 
 [features]
 # The `reckless-plugin` command and the plugin repo it checks. The wallet builds without.
-cli = ["download", "bitcoin/base64", "dep:clap", "dep:toml"]
+cli = ["download", "dep:clap", "dep:toml"]
 # The store's list and bundles.
 download = ["dep:ureq"]
 

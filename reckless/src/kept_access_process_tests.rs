@@ -1,14 +1,14 @@
 use bitcoin::hashes::{sha256, Hash};
 use reckless_plugin_format::{
     bundle::{with_signatures, Contents},
-    signature::{author_text, review_text, Signatures},
+    signature::{Signatures, Statement},
 };
 
 use crate::{
     app_state::{app_plugin_access_request, app_plugin_answers, app_set_plugin_access},
     ffi::{PluginAccess, PluginGrant},
     plugin_bundle::{self, plugin_library},
-    plugin_store::tests::{signed_text, REVIEWER},
+    plugin_store::tests::{sign, REVIEWER},
     removal_process_tests::{bundle_bytes, install, library, run_scenario, write_bundle, PLUGIN},
 };
 
@@ -41,13 +41,13 @@ fn import(
         let contents = Contents::read(&bytes, None).expect("read the unsigned bundle");
         let mut signatures = Signatures::by_author(
             &contents.digest,
-            signed_text(&author_text(&contents.digest), author),
+            sign(&Statement::author(&contents.digest), author),
         )
         .expect("sign as the author");
         if reviewed {
-            let text = review_text(&contents.digest, &signatures.author.key);
+            let statement = Statement::review(&contents.digest, &signatures.author.key);
             signatures
-                .review(&contents.digest, signed_text(&text, REVIEWER))
+                .review(&contents.digest, sign(&statement, REVIEWER))
                 .expect("review the bundle");
         }
         bytes = with_signatures(&bytes, &signatures).expect("sign the bundle");

@@ -25,7 +25,7 @@ use reckless_plugin_format::{
     manifest::{valid_name, Access, CATALOG_PREFIX, CATALOG_SUFFIX},
     sha256,
     signature::Signatures,
-    Hash, PublicKey,
+    Hash, XOnlyPublicKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -163,7 +163,7 @@ impl Bundle {
         Ok(sha256::Hash::hash(&library).to_string())
     }
 
-    fn author(&self) -> Option<PublicKey> {
+    fn author(&self) -> Option<XOnlyPublicKey> {
         self.signatures
             .as_ref()
             .map(|signatures| signatures.author.key)

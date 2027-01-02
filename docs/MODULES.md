@@ -190,12 +190,12 @@ disabling and enabling it; import itself never loads code.
 ### Signatures
 
 `signatures.json` holds the signatures: the author's, then any number of reviewers'. They are
-Bitcoin signed messages, made by signing devices: no private key is ever on the computer.
+BIP340 (Schnorr) signatures made by signing devices: no private key is ever on the computer.
 
 ```json
 {
-  "author": { "key": "<compressed public key>", "signature": "<DER, hex>" },
-  "reviews": [{ "key": "<compressed public key>", "signature": "<DER, hex>" }]
+  "author": { "key": "<x-only public key>", "signature": "<BIP340, hex>" },
+  "reviews": [{ "key": "<x-only public key>", "signature": "<BIP340, hex>" }]
 }
 ```
 
@@ -203,28 +203,23 @@ Bitcoin signed messages, made by signing devices: no private key is ever on the 
   every file but `signatures.json`, sorted by path: the length of the path (8 bytes,
   little endian), the path, the length of the content (the same way) and its SHA-256. It
   names a build whoever signed it: a review added later changes the file, not the digest.
-- The author signs the text `Reckless plugin author: <digest>`.
-- A reviewer signs the text `Reckless plugin review: <digest>, author <key>`: it holds the
-  author's key, so a reviewed bundle cannot be given another author.
+- The author's **statement** is the tagged hash `reckless/plugin/author` of the digest.
+- A reviewer's is the tagged hash `reckless/plugin/review` of the digest and the author's
+  key: a reviewed bundle cannot be given another author.
+- Devices sign transactions, so a statement is signed as one that can never be valid: version
+  2, locktime 0, one input spending output 0 of the transaction whose id is the statement
+  (internal byte order, final sequence), a Taproot coin of 1,000 sats of the signer's key, and
+  one output of 1,000 sats to the P2WSH address of the script `OP_RETURN <statement>`. No
+  transaction has that id, so there is nothing to spend.
+- The **key** is the output key of that Taproot coin, and the signature its key path
+  signature (BIP341, default sighash).
 - A bundle with a signature that is not valid is refused. Without `signatures.json` it is
   unsigned.
 
-`reckless-plugin` makes them, from `cargo build --release --manifest-path
-reckless/Cargo.toml -p reckless-plugin-format --features cli` or `nix build
-.#reckless-plugin`:
-
-```sh
-reckless-plugin pubkey                     # the public key of an address of your device
-reckless-plugin sign myplugin.reckless     # as the author
-reckless-plugin review myplugin.reckless   # as a reviewer, once the author signed
-reckless-plugin inspect myplugin.reckless
-```
-
-`pubkey`, `sign` and `review` print a text, then ask for the address that signed it and the
-signature, in base64. Sign it with the "sign message" of the device's app, of Sparrow with the
-device connected, or of the device itself from an SD card or a QR code. Use a native SegWit
-address, the kind every device signs with, always the same one, from an account that holds no
-coins. Compare the text on the device's screen with the one printed.
+The [Plugin Signer](https://github.com/bwk-bitcoin/reckless-signer) plugin makes them, with any
+signing device Reckless has in its Keys tab, over each way Reckless reaches it. The device shows
+the address of the output: compare it with the one the plugin shows, or with the one of
+`reckless-plugin inspect myplugin.reckless`.
 
 For a manual package, `zip -X -D myplugin.reckless manifest.json payload/libmyplugin.so
 i18n/reckless_en.lang` omits directory records. Prefer the producer's CMake bundle

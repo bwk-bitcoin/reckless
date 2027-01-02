@@ -5,7 +5,7 @@ use std::{cmp::Ordering, collections::BTreeSet};
 
 use bitcoin::{
     hashes::{sha256, Hash},
-    secp256k1::PublicKey,
+    secp256k1::XOnlyPublicKey,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -77,7 +77,7 @@ pub struct Release {
 /// What `<version>.toml` says of it, read from its bundles but for `changes`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseDetails {
-    pub author_key: PublicKey,
+    pub author_key: XOnlyPublicKey,
     pub access: Vec<Access>,
     /// What changed since the version before.
     #[serde(default)]
@@ -97,7 +97,7 @@ pub struct File {
     pub digest: sha256::Hash,
     /// Who reviewed it.
     #[serde(default)]
-    pub reviewers: Vec<PublicKey>,
+    pub reviewers: Vec<XOnlyPublicKey>,
     /// What it runs on, anything when missing: a plugin that only translates the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Compatibility>,
@@ -299,7 +299,7 @@ pub struct List {
     /// not find of them may still be listed.
     pub partial: BTreeSet<String>,
     /// Signatures by these keys count for nothing.
-    pub disabled_keys: BTreeSet<PublicKey>,
+    pub disabled_keys: BTreeSet<XOnlyPublicKey>,
     /// The digests of the builds known to do harm.
     pub malicious: BTreeSet<sha256::Hash>,
 }
@@ -308,7 +308,7 @@ pub struct List {
 struct RawList {
     version: u32,
     plugins: Vec<Map<String, Value>>,
-    disabled_keys: BTreeSet<PublicKey>,
+    disabled_keys: BTreeSet<XOnlyPublicKey>,
     malicious: BTreeSet<sha256::Hash>,
 }
 
