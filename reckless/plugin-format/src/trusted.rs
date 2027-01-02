@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use bitcoin::secp256k1::XOnlyPublicKey;
 
 /// Keys of signing devices, hex, as the Plugin Signer plugin shows them.
-const TRUSTED_KEYS: &[&str] = &[];
+const TRUSTED_KEYS: &[&str] = &["12843ee9739131cff1c1434adfb2c10035529b0923b8142492ce1081dfdb9efa"];
 
 static KEYS: LazyLock<Vec<XOnlyPublicKey>> = LazyLock::new(|| {
     TRUSTED_KEYS
