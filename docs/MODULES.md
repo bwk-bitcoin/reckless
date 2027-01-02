@@ -265,12 +265,12 @@ setting can make it at startup, or every 10 minutes. The last list is kept in th
 state, and a failed download changes nothing.
 
 Who signed a bundle decides what may be done with it. *Reviewed* is signed by a key built in
-Reckless (`TRUSTED_KEYS`, `plugin-format/src/trusted.rs`):
+Reckless (`TRUSTED_KEYS`, `plugin-format/src/trusted.rs`), as its author or as a reviewer:
 
 | Bundle | From the store | Dropped on Settings |
 |---|---|---|
 | Reviewed | installed | installed |
-| Signed by its author only | installed once the user is warned | needs **Allow unreviewed plugins**, then a warning |
+| Signed by no trusted key | installed once the user is warned | needs **Allow unreviewed plugins**, then a warning |
 | Unsigned | refused | needs **Allow unreviewed plugins**, then a warning |
 | Update signed by another author, not reviewed | refused | refused |
 | Reported as malicious | refused | refused |
@@ -282,7 +282,7 @@ Reckless (`TRUSTED_KEYS`, `plugin-format/src/trusted.rs`):
   and for this system. None is installed by itself.
 - A new plugin is added off. An update of one that runs is used once it is turned off and on.
 - A malicious build is stopped, and so is one whose review or author signature was made by a key
-  now disabled, unless another trusted key reviewed it. That happens when a list arrives, and at
+  now disabled, unless another trusted key signed it. That happens when a list arrives, and at
   startup before any plugin is loaded. Its data is kept. The user may run it all the same, after
   a warning: this holds for that build and that reason only.
 - A plugin from the store that it lists no more is marked, and keeps running.

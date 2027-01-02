@@ -192,11 +192,13 @@ impl Store {
         self.saved.disabled_keys.contains(key)
     }
 
-    /// A signature by a disabled key counts for nothing.
+    /// A signature by a disabled key counts for nothing. What a trusted key signs is reviewed,
+    /// as its author too.
     pub(crate) fn trust(&self, signers: &Signers) -> PluginTrust {
         let reviewed = signers
             .reviewers
             .iter()
+            .chain(&signers.author)
             .any(|key| self.trusted.contains(key) && !self.is_disabled(key));
         if reviewed {
             PluginTrust::Reviewed

@@ -231,6 +231,24 @@ fn only_a_review_lets_another_author_update_a_plugin() {
 }
 
 #[test]
+fn a_trusted_author_needs_no_other_review() {
+    let own = build("new", Some(REVIEWER), &[]);
+    let trusting = store(Saved::default());
+    assert_eq!(trusting.trust(&own.signers), PluginTrust::Reviewed);
+    for from_store in [true, false] {
+        assert_eq!(
+            trusting.admit(&own, None, from_store),
+            PluginAdmission::Install,
+            "from the store: {from_store}"
+        );
+    }
+
+    let disabling = store(with_list(list(vec![current("1.0.0")], &[REVIEWER], &[])));
+    assert_eq!(disabling.trust(&own.signers), PluginTrust::Unsigned);
+    assert_eq!(disabling.stop(&own), PluginStop::Key);
+}
+
+#[test]
 fn a_malicious_build_is_refused_and_stopped_until_the_flag_is_lifted() {
     let mut saved = with_list(list(vec![current("1.0.0")], &[], &["1.0.0"]));
     let flagged = build("1.0.0", Some(AUTHOR), &[REVIEWER]);

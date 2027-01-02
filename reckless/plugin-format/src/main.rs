@@ -6,6 +6,7 @@ use std::{
     process::ExitCode,
 };
 
+use bitcoin::secp256k1::XOnlyPublicKey;
 use clap::{Parser, Subcommand};
 use reckless_plugin_format::{
     bundle::{read_file, Contents},
@@ -68,6 +69,14 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn trust(key: &XOnlyPublicKey) -> &'static str {
+    if trusted_keys().contains(key) {
+        "trusted"
+    } else {
+        "not trusted"
+    }
+}
+
 fn inspect(path: &Path) -> Result<(), String> {
     let contents = Contents::read(&read_file(path)?, None)?;
     let manifest = serde_json::to_string_pretty(&contents.manifest).map_err(|e| e.to_string())?;
@@ -79,14 +88,10 @@ fn inspect(path: &Path) -> Result<(), String> {
         println!("address shown to sign it: {}", statement.address());
         return Ok(());
     };
-    println!("author: {}", signatures.author.key);
+    let author = signatures.author.key;
+    println!("author: {author} ({})", trust(&author));
     for key in signatures.reviewers() {
-        let trusted = if trusted_keys().contains(&key) {
-            "trusted"
-        } else {
-            "not trusted"
-        };
-        println!("reviewer: {key} ({trusted})");
+        println!("reviewer: {key} ({})", trust(&key));
     }
     let statement = Statement::review(&contents.digest, &signatures.author.key);
     println!("address shown to review it: {}", statement.address());

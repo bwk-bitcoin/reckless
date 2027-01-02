@@ -188,7 +188,7 @@ fn report_release(plugin: &Plugin, release: &Release, before: Option<&Release>) 
         let platform = file.target.as_ref().map_or("any platform".into(), |t| {
             format!("{} {}, {}", t.target_os, t.target_arch, t.iid)
         });
-        let reviewed = if file.is_reviewed() {
+        let reviewed = if file.is_reviewed(&details.author_key) {
             "reviewed"
         } else {
             "**not reviewed**"

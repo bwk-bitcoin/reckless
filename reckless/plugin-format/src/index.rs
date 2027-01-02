@@ -160,10 +160,12 @@ impl File {
         Ok(contents)
     }
 
-    /// A reviewer Reckless trusts stands for it, as far as the list says.
-    pub fn is_reviewed(&self) -> bool {
+    /// A key Reckless trusts signed it, as its `author` or as a reviewer, as far as the list
+    /// says.
+    pub fn is_reviewed(&self, author: &XOnlyPublicKey) -> bool {
         self.reviewers
             .iter()
+            .chain([author])
             .any(|key| trusted_keys().contains(key))
     }
 
