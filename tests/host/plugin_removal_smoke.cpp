@@ -8,7 +8,9 @@
 #include "catalog/feedback/Spinner.h"
 #include "catalog/inputs/Toggle.h"
 #include "host/HostWidgets.h"
+#include "host/PluginMetadata.h"
 #include "host/PluginRegistry.h"
+#include "host/PluginStore.h"
 #include "interfaces/host.h"
 #include "theme/Theme.h"
 #include "views/modals/AccessSettings.h"
@@ -378,6 +380,29 @@ auto hasVisibleAccessFailure(QWidget *page, const QString &error = QStringLitera
     return std::ranges::any_of(page->findChildren<QLabel *>(), [&error](auto *label) {
         return label->isVisible() && label->text().contains(error);
     });
+}
+
+// The window is made before initState(), as main() does: Settings has the store all the same.
+// On as the fixture left it, turned off, then on again for what follows.
+void allowUnreviewedToggle(modal::AppSettings *settings, const PluginStore *store) {
+    require(store != nullptr, "the store is there with the built-in plugins");
+    auto *toggle = settings->findChild<catalog::Toggle *>(QStringLiteral("allowUnreviewedPlugins"));
+    require(toggle != nullptr, "Settings has the unreviewed plugins toggle");
+    waitForCompletion([toggle] { return toggle->isEnabled(); },
+                      "the unreviewed plugins toggle is enabled once the store is read");
+    require(toggle->isChecked(), "the toggle shows the saved setting");
+    for (bool allowed : {false, true}) {
+        mouseClick(toggle);
+        require(toggle->isChecked() == allowed, "the toggle keeps the click while it is saved");
+        waitForCompletion(
+            [allowed] {
+                return ::plugin_store_view(pluginHost()).settings.allow_unreviewed == allowed;
+            },
+            "the setting is saved");
+        QCoreApplication::processEvents();
+        require(toggle->isChecked() == allowed && store->settingsError().isEmpty(),
+                "the toggle shows the setting saved");
+    }
 }
 
 // Dropping a bundle of a plugin already listed and off updates it without a caption;
@@ -882,6 +907,7 @@ void pluginAccessSettingsFailureSmoke(const QString &shots) {
     window.showTab(settings);
     QCoreApplication::processEvents();
     waitForRegistry(registry);
+    allowUnreviewedToggle(settings, controller->pluginStore());
     importCaptions(settings, registry, id, shots);
     staleSettingsGrant(settings, registry, id, bytes, false, shots);
     staleSettingsGrant(settings, registry, id, bytes, true, shots);

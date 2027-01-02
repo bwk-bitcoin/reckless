@@ -396,6 +396,7 @@ void AppSettings::initStore() {
     m_store_refresh->addItem(QString(), static_cast<int>(StoreRefresh::Startup));
     m_store_refresh->addItem(QString(), static_cast<int>(StoreRefresh::Periodic));
     m_store_unreviewed = new catalog::Toggle;
+    m_store_unreviewed->setObjectName(QStringLiteral("allowUnreviewedPlugins"));
     m_store_notice = new Notice(Notice::Tone::Error);
 }
 

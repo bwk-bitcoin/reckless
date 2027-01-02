@@ -41,14 +41,19 @@ auto AppController::pluginStore() const -> PluginStore * {
     return m_plugin_store.get();
 }
 
+void AppController::createPluginRegistry() {
+    if (!m_plugin_registry) {
+        m_plugin_registry = std::make_unique<PluginRegistry>();
+        m_plugin_store = std::make_unique<PluginStore>(m_plugin_registry.get());
+    }
+}
+
 auto AppController::registerBuiltinPlugin(std::unique_ptr<IPlugin> plugin) -> void {
     if (!plugin) {
         return;
     }
 
-    if (!m_plugin_registry) {
-        m_plugin_registry = std::make_unique<PluginRegistry>();
-    }
+    createPluginRegistry();
 
     auto *raw = plugin.get();
     m_builtin_plugins.push_back(std::move(plugin));
@@ -56,9 +61,7 @@ auto AppController::registerBuiltinPlugin(std::unique_ptr<IPlugin> plugin) -> vo
 }
 
 void AppController::initState() {
-    if (!m_plugin_registry) {
-        m_plugin_registry = std::make_unique<PluginRegistry>();
-    }
+    createPluginRegistry();
 
     m_host = Host::get();
     if (m_host != nullptr && m_host->events() != nullptr) {
@@ -74,9 +77,6 @@ void AppController::initState() {
             &AppController::onPluginRegistryChanged, qontrol::UNIQUE);
     connect(m_plugin_registry.get(), &PluginRegistry::pluginsFlagged, this,
             &AppController::onPluginsFlagged, qontrol::UNIQUE);
-    if (m_plugin_store == nullptr) {
-        m_plugin_store = std::make_unique<PluginStore>(m_plugin_registry.get());
-    }
 
     applyPersistedThemeAtStartup();
     listAccounts();

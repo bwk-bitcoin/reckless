@@ -40,7 +40,8 @@ public:
     [[nodiscard]] auto isAccountOpen(const QString &name) const -> bool;
     [[nodiscard]] auto regtestDefaults() const -> std::optional<RegtestDefaultsInfo>;
     [[nodiscard]] auto pluginRegistry() const -> PluginRegistry *;
-    // Null before initState().
+    // Null before the first registerBuiltinPlugin() or initState(): the main window, built
+    // between the two, takes it.
     [[nodiscard]] auto pluginStore() const -> PluginStore *;
     auto registerBuiltinPlugin(std::unique_ptr<IPlugin> plugin) -> void;
 
@@ -68,6 +69,7 @@ public slots:
     void onConfigsListed();
 
 protected:
+    void createPluginRegistry();
     void requestConfigs();
     void finalizeListAccounts();
 

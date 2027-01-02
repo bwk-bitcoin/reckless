@@ -60,8 +60,12 @@ void PluginStore::refresh() {
 }
 
 void PluginStore::setSettings(StoreRefresh refresh, bool allow_unreviewed) {
-    add({.kind = Kind::Settings,
-         .settings = {.refresh = refresh, .allow_unreviewed = allow_unreviewed}});
+    StoreSettings settings{.refresh = refresh, .allow_unreviewed = allow_unreviewed};
+    // Shown while it is saved. The answer tells what was.
+    if (m_view.has_value()) {
+        m_view->settings = settings;
+    }
+    add({.kind = Kind::Settings, .settings = settings});
 }
 
 void PluginStore::install(const QString &plugin_id, const QString &version,
@@ -134,6 +138,11 @@ void PluginStore::onRequestFinished() {
     auto answer = std::exchange(m_answer, nullptr);
     auto request = m_requests.takeFirst();
     m_view = std::move(answer->view);
+    for (const auto &waiting : std::as_const(m_requests)) {
+        if (waiting.kind == Kind::Settings) {
+            m_view->settings = waiting.settings;
+        }
+    }
     if (request.kind == Kind::Refresh) {
         m_error = answer->error;
     } else if (request.kind == Kind::Settings) {
