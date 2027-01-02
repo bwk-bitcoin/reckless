@@ -13,6 +13,7 @@
 #include "catalog/form/FieldNote.h"
 #include "catalog/inputs/ComboBox.h"
 #include "catalog/inputs/Input.h"
+#include "host/Host.h"
 #include "host/PluginGuard.h"
 #include "i18n/Tr.h"
 #include "interfaces/backend/account.h"
@@ -145,18 +146,41 @@ void RestoreBackend::onBackendPicked(int index) {
     closeSettings();
     auto moduleId = m_picker->itemData(index).toString();
     choose(QJsonValue());
+    showNotice(QString());
     auto *registry = AppController::get()->pluginRegistry();
     if (moduleId.isEmpty() || registry == nullptr) {
         return;
     }
     for (const auto &backend : registry->blockchainBackends()) {
         if (backend.moduleId == moduleId) {
+            if (!askAccess(backend)) {
+                return;
+            }
             choose(QJsonObject{{QStringLiteral("moduleId"), moduleId},
                                {QStringLiteral("pluginId"), backend.pluginId}});
             openSettings(backend.module, moduleId);
             return;
         }
     }
+}
+
+auto RestoreBackend::askAccess(const PluginRegistry::BlockchainBackend &backend) -> bool {
+    auto *registry = AppController::get()->pluginRegistry();
+    auto declared = registry->pluginAccess(backend.pluginId);
+    auto self = QPointer<RestoreBackend>(this);
+    auto granted = Host::get()->requestAccess(backend.module, declared);
+    // The question runs an event loop.
+    if (self == nullptr || m_picker->currentData().toString() != backend.moduleId) {
+        return false;
+    }
+    auto isOn =
+        std::ranges::any_of(registry->blockchainBackends(), [&backend](const auto &candidate) {
+            return candidate.module == backend.module;
+        });
+    if (isOn && declared.state && !granted.state) {
+        showNotice(TR("musig-restore-backend-no-saved-data").arg(backend.name));
+    }
+    return isOn;
 }
 
 void RestoreBackend::openSettings(IModule *module, const QString &module_id) {

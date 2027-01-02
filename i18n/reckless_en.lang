@@ -1153,7 +1153,7 @@ settings-disable-account-one-text
 settings-disable-accounts-text
 => "%1 come from this plugin and will close. Enable the plugin again to reopen them.";;
 
-settings-disable-no-account => "No open account uses this plugin."
+settings-disable-no-account => "No open account comes from this plugin."
 
 settings-disable-themes
 => "Its themes (%1) are removed. If one is in use, Reckless switches to Light.";;
@@ -2132,6 +2132,9 @@ backup-warning-registrations
 
 musig-restore-backend-off
 => "This account used %1. Turn the %1 plugin on, then pick it in the account's Settings.";;
+
+musig-restore-backend-no-saved-data
+=> "%1 may not save its settings. Turn on Saved Data in Settings > %1 > Access before you restore.";;
 
 musig-restore-backend-not-installed
 => "This account used %1 (plugin %2). Install it, then pick it in the account's Settings.";;

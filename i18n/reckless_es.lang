@@ -1345,6 +1345,9 @@ musig-rescan-placeholder => "Block height" => "Altura de bloque"
 musig-rescan-started
 => "The blockchain backend scans again from block %1."
 => "El backend de blockchain escanea de nuevo desde el bloque %1.";;
+musig-restore-backend-no-saved-data
+=> "%1 may not save its settings. Turn on Saved Data in Settings > %1 > Access before you restore."
+=> "%1 no puede guardar sus ajustes. Permítale guardar datos en Ajustes > %1 > Acceso antes de restaurar.";;
 musig-restore-backend-not-installed
 => "This account used %1 (plugin %2). Install it, then pick it in the account's Settings."
 => "Esta cuenta usaba %1 (plugin %2). Instálelo y elíjalo después en los ajustes de la cuenta.";;
@@ -2027,8 +2030,8 @@ settings-disable-accounts-text
 => "%1 come from this plugin and will close. Enable the plugin again to reopen them."
 => "%1 proceden de este plugin y se cerrarán. Active de nuevo el plugin para reabrirlas.";;
 settings-disable-no-account
-=> "No open account uses this plugin."
-=> "Ninguna cuenta abierta usa este plugin.";;
+=> "No open account comes from this plugin."
+=> "Ninguna cuenta abierta proviene de este plugin.";;
 settings-disable-question
 => "Disable “%1” (%2)? Reckless stops the plugin and all of its modules."
 => "¿Desactivar «%1» (%2)? Reckless detiene el plugin y todos sus módulos.";;

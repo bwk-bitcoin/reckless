@@ -92,6 +92,9 @@ private:
         bool edited = false;
     };
 
+    // Asks what its plugin was not asked yet, and tells when it may not save its settings.
+    // False when the backend, or this, went meanwhile.
+    auto askAccess(const PluginRegistry::BlockchainBackend &backend) -> bool;
     void test(Row &row);
     auto rowOfRequest(backend::RequestId request_id) -> Row *;
 
