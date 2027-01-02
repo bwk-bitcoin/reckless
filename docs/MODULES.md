@@ -212,7 +212,8 @@ BIP340 (Schnorr) signatures made by signing devices: no private key is ever on t
   one output of 1,000 sats to the P2WSH address of the script `OP_RETURN <statement>`. No
   transaction has that id, so there is nothing to spend.
 - The **key** is the output key of that Taproot coin, and the signature its key path
-  signature (BIP341, default sighash).
+  signature (BIP341, default sighash). The Plugin Signer uses the first address of
+  `tr()` at `m/45'/1936225652'/1'`, under the path of Reckless's own keys.
 - A bundle with a signature that is not valid is refused. Without `signatures.json` it is
   unsigned.
 
