@@ -16,11 +16,12 @@ use bitcoin::{
 use clap::{Parser, Subcommand};
 use reckless_plugin_format::{
     bundle::{read_file, with_signatures, Contents},
-    index::Index,
+    index::{Index, LIST_VERSION},
     repo,
     signature::Signatures,
     trusted::trusted_keys,
 };
+use serde_json::json;
 
 /// The key's own path ("PLUG"), which no wallet uses.
 const KEY_PATH: &str = "m/1347179847'/0'";
@@ -86,6 +87,8 @@ enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Prints the keys Reckless trusts to review a plugin
+    Trusted,
 }
 
 fn keypair(words: &Mnemonic) -> Result<Keypair, String> {
@@ -215,10 +218,17 @@ fn run(command: Command) -> Result<(), String> {
             }
         }
         Command::Index { repo, output } => {
-            let text = serde_json::to_string(&repo::read(&repo)?).map_err(|e| e.to_string())?;
+            let index = repo::read(&repo)?;
+            let list = json!({ "version": LIST_VERSION, "plugins": index.plugins });
+            let text = list.to_string();
             match output {
                 Some(output) => write(&output, text.as_bytes())?,
                 None => println!("{text}"),
+            }
+        }
+        Command::Trusted => {
+            for key in trusted_keys() {
+                println!("{key}");
             }
         }
     }
