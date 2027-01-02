@@ -37,6 +37,14 @@ without its `v`.
 The scripts enter the `release` dev shell by themselves. macOS needs the Xcode 12.2 SDK in the
 Nix store, see the README of [qt_static](https://github.com/pythcoiner/qt_static/tree/6.6.3).
 
+## Plugin interface
+
+A plugin runs only on the plugin interface version it was built for, the one in
+`RECKLESS_IPlugin_IID` (`src/interfaces/module.h`). Once the first release is out, every change
+to `src/interfaces/` gets a new version: two releases with the same one must have the same
+interface, or a plugin could crash Reckless. Plugins are then built again and added to the
+plugin repo, which keeps their versions for the earlier releases.
+
 ## Linux
 
 `just install` builds the same package and installs it. On Arch, that is

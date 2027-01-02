@@ -249,6 +249,53 @@ under the root IID of the previous snapshot. Each `plugin_abi<N>_fixture` declar
 `dev.reckless.IPlugin/<N>.0`. The compiled-fixture Rust
 tests expect `RECKLESS_ABI_FIXTURE_PATH` to point to `libplugin_abi1_fixture.so`.
 
+### Plugin store
+
+The plugins of the [plugin repo](https://github.com/bwk-bitcoin/reckless-plugins) are listed on
+bwk-bitcoin.com and by **Get Plugins**, in the Plugin Manager of Settings. To submit one or a
+new version of it, open a pull request there: its `README.md` says how.
+
+`GET https://bwk-bitcoin.com/plugins/api/list` answers the plugins, the keys disabled because
+they may be stolen and the digests of the malicious builds. Reckless asks for the whole list and
+sends nothing about itself. It downloads it when the user presses **Update Plugins List**; a
+setting can make it at startup, or every 10 minutes. The last list is kept in the encrypted
+state, and a failed download changes nothing.
+
+Who signed a bundle decides what may be done with it. *Reviewed* is signed by a key built in
+Reckless (`TRUSTED_KEYS`, `plugin-format/src/trusted.rs`):
+
+| Bundle | From the store | Dropped on Settings |
+|---|---|---|
+| Reviewed | installed | installed |
+| Signed by its author only | installed once the user is warned | needs **Allow unreviewed plugins**, then a warning |
+| Unsigned | refused | needs **Allow unreviewed plugins**, then a warning |
+| Update signed by another author, not reviewed | refused | refused |
+| Reported as malicious | refused | refused |
+
+- A signature by a disabled key counts for nothing. A key once disabled stays so, whatever a
+  later list says.
+- A bundle downloaded must have the size, SHA-256, digest, id, version and author the list
+  gives. A version is installed only when it was built for exactly this plugin interface version
+  and for this system. None is installed by itself.
+- A new plugin is added off. An update of one that runs is used once it is turned off and on.
+- A malicious build is stopped, and so is one whose review or author signature was made by a key
+  now disabled, unless another trusted key reviewed it. That happens when a list arrives, and at
+  startup before any plugin is loaded. Its data is kept. The user may run it all the same, after
+  a warning: this holds for that build and that reason only.
+- A plugin from the store that it lists no more is marked, and keeps running.
+- A plugin not reviewed has a warning icon on its button and its tab while it runs.
+
+The rules are in `reckless/src/plugin_store.rs`, `PluginStore` runs them off the GUI thread and
+`PluginRegistry` stops the plugins.
+
+To try a store of your own, run `just run` in `bwk-plugins` and start Reckless with:
+
+```sh
+RECKLESS_LOCAL_STORE=http://127.0.0.1:8092/plugins/api/list just run
+```
+
+Only an `http://127.0.0.1:` address is taken.
+
 ### Out-of-tree Plugin Repo Pattern
 
 Plugin projects live in their own repositories and build against a pinned snapshot
