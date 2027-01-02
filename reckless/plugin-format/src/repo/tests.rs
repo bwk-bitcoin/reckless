@@ -87,6 +87,38 @@ fn a_signed_bundle_is_added_and_listed_newest_first() {
 }
 
 #[test]
+fn what_has_no_address_is_in_the_repo_and_not_listed() {
+    let dir = TempDir::new().expect("repo dir");
+    let root = dir.path();
+    let bundle = signed(&unsigned("1.0.0"), 1);
+    let release = root.join("plugins/dutch/1.0.0.toml");
+    add(root, &bundle, "").expect("add a version with no address");
+    complete(root);
+    let index = read(root).expect("the repo is valid");
+    assert_eq!(index.plugins[0].versions.len(), 1);
+    assert_eq!(index.listed(), Index::default());
+
+    let text = fs::read_to_string(&release).expect("read the version");
+    assert!(!text.contains("url"), "{text}");
+    fs::remove_file(&release).expect("remove the version");
+    let index = read(root).expect("a plugin with no version is valid");
+    assert_eq!(index.plugins.len(), 1);
+    assert_eq!(index.listed(), Index::default());
+
+    add(root, &bundle, URL).expect("release the version");
+    add(root, &signed(&unsigned("2.0.0"), 1), "").expect("add the next one");
+    let index = read(root).expect("the repo is valid");
+    assert_eq!(index.plugins[0].versions.len(), 2);
+    let listed = index.listed();
+    let versions: Vec<_> = listed.plugins[0]
+        .versions
+        .iter()
+        .map(|v| v.version.as_str())
+        .collect();
+    assert_eq!(versions, ["1.0.0"], "the released one only");
+}
+
+#[test]
 fn a_repo_that_says_something_wrong_is_refused() {
     for (file, from, to, fragment) in [
         ("plugin.toml", "name = ", "title = ", "missing field `name`"),

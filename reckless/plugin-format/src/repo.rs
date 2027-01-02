@@ -79,19 +79,16 @@ fn read_plugin(folder: &Path, id: &str) -> Result<Plugin, String> {
     })
 }
 
-/// Reads and checks the repo in the folder `root`, but for the bundles. A plugin with no
-/// version yet is left out.
+/// Reads and checks the repo in the folder `root`, but for the bundles, with what is not
+/// released yet.
 pub fn read(root: &Path) -> Result<Index, String> {
     let folder = root.join(PLUGINS);
     let mut plugins = Vec::new();
     for id in names(&folder)? {
-        let plugin = read_plugin(&folder.join(&id), &id)?;
-        if !plugin.versions.is_empty() {
-            plugins.push(plugin);
-        }
+        plugins.push(read_plugin(&folder.join(&id), &id)?);
     }
     let index = Index { plugins };
-    index.check(false)?;
+    index.check()?;
     Ok(index)
 }
 
@@ -116,9 +113,11 @@ fn category(contents: &Contents) -> Category {
 }
 
 /// Adds the bundle `bytes`, to be downloaded from `url`, to the repo in the folder `root`.
-/// It replaces the one of the same version and platform. Answers the file written.
+/// With an empty `url`, it is not listed yet. It replaces the one of the same version and platform. Answers the file written.
 pub fn add(root: &Path, bytes: &[u8], url: &str) -> Result<PathBuf, String> {
-    check_url(url, false)?;
+    if !url.is_empty() {
+        check_url(url, false)?;
+    }
     let contents = Contents::read(bytes, None)?;
     let manifest = &contents.manifest;
     let file = File::of(bytes, &contents, url)?;
@@ -193,7 +192,12 @@ fn report_release(plugin: &Plugin, release: &Release, before: Option<&Release>) 
         } else {
             "**not reviewed**"
         };
-        lines.push(format!("- {platform}: {reviewed}, {}", file.url));
+        let address = if file.url.is_empty() {
+            "**no address: not listed**"
+        } else {
+            &file.url
+        };
+        lines.push(format!("- {platform}: {reviewed}, {address}"));
     }
     lines.push(format!("- access: {}", access_list(&details.access)));
     let Some(before) = before.map(|before| &before.details) else {
@@ -237,6 +241,9 @@ pub fn check_changes(index: &Index, base: &Index) -> Result<String, String> {
         if known.is_some_and(|known| known.about != plugin.about) {
             lines.push(format!("### {}: its description changed", plugin.id));
         }
+        if known.is_none() && plugin.versions.is_empty() {
+            lines.push(format!("### {}: new, no version: not listed", plugin.id));
+        }
         for release in &plugin.versions {
             let same = known.and_then(|known| {
                 known
@@ -248,6 +255,9 @@ pub fn check_changes(index: &Index, base: &Index) -> Result<String, String> {
                 continue;
             }
             for file in &release.details.files {
+                if file.url.is_empty() {
+                    continue;
+                }
                 let bytes = download::get(&file.url, MAX_ARCHIVE_BYTES, false)?;
                 file.open(plugin, release, &bytes, None)?;
             }

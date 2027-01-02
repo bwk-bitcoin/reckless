@@ -98,6 +98,14 @@ fn a_plugin_listed_wrongly_is_left_out() {
     refused(&|p| p["name"] = json!("two\nlines"));
     refused(&|p| p["repository"] = json!("javascript:alert(1)"));
     refused(&|p| p["versions"] = json!([]));
+    refused(&|p| {
+        for index in 0..2 {
+            p["versions"][index]["files"][0]
+                .as_object_mut()
+                .expect("a file")
+                .remove("url");
+        }
+    });
     refused(&|p| p["versions"] = json!([version("1.0.0"), version("2.0.0")]));
     refused(&|p| {
         for index in 0..2 {

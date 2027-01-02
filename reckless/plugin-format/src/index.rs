@@ -24,6 +24,16 @@ pub const LIST_VERSION: u32 = 1;
 const MAX_LINE_BYTES: usize = 4096;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 
+/// Where a list comes from, and so what it may say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// The plugin repo, with what is not released yet.
+    Repo,
+    Store,
+    /// A store on this machine, which may give its files.
+    LocalStore,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
     pub plugins: Vec<Plugin>,
@@ -36,7 +46,7 @@ pub struct Plugin {
     pub about: About,
     /// Markdown.
     pub description: String,
-    /// Newest first, at least one.
+    /// Newest first. At least one once listed.
     pub versions: Vec<Release>,
 }
 
@@ -89,6 +99,9 @@ pub struct ReleaseDetails {
 /// One bundle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct File {
+    /// Where Reckless downloads it. None in the plugin repo until it is released: it is not
+    /// listed before.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// Of the whole file, signatures included.
     pub sha256: sha256::Hash,
@@ -175,8 +188,10 @@ impl File {
             .map(|target| (target.target_os.as_str(), target.target_arch.as_str()))
     }
 
-    fn check(&self, local: bool) -> Result<(), String> {
-        check_url(&self.url, local)?;
+    fn check(&self, origin: Origin) -> Result<(), String> {
+        if origin != Origin::Repo || !self.url.is_empty() {
+            check_url(&self.url, origin == Origin::LocalStore)?;
+        }
         if self.size == 0 || self.size > MAX_ARCHIVE_BYTES {
             return Err(format!("the size {} of '{}'", self.size, self.url));
         }
@@ -215,7 +230,7 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
 }
 
 impl Release {
-    fn check(&self, local: bool) -> Result<(), String> {
+    fn check(&self, origin: Origin) -> Result<(), String> {
         Version::parse(&self.version).map_err(|e| format!("version '{}': {e}", self.version))?;
         let details = &self.details;
         check_access(&details.access)?;
@@ -224,7 +239,7 @@ impl Release {
             return Err("no file".into());
         }
         for (index, file) in details.files.iter().enumerate() {
-            file.check(local)?;
+            file.check(origin)?;
             if details.files[..index]
                 .iter()
                 .any(|other| other.platform() == file.platform())
@@ -237,7 +252,7 @@ impl Release {
 }
 
 impl Plugin {
-    fn check(&self, local: bool) -> Result<(), String> {
+    fn check(&self, origin: Origin) -> Result<(), String> {
         if !valid_name(&self.id) {
             return Err("invalid id".into());
         }
@@ -255,12 +270,12 @@ impl Plugin {
         }
         check_url(&about.repository, false)?;
         check_text("description", &self.description, MAX_TEXT_BYTES, true)?;
-        if self.versions.is_empty() {
+        if self.versions.is_empty() && origin != Origin::Repo {
             return Err("no version".into());
         }
         for release in &self.versions {
             release
-                .check(local)
+                .check(origin)
                 .map_err(|e| format!("{}: {e}", release.version))?;
         }
         for pair in self.versions.windows(2) {
@@ -276,11 +291,24 @@ impl Plugin {
 }
 
 impl Index {
-    /// Checks all it says but the bundles themselves. `local` allows files of this machine.
-    pub fn check(&self, local: bool) -> Result<(), String> {
+    /// What is released: each file with an address, and the versions and the plugins that have
+    /// one.
+    pub fn listed(mut self) -> Self {
+        for plugin in &mut self.plugins {
+            for release in &mut plugin.versions {
+                release.details.files.retain(|file| !file.url.is_empty());
+            }
+            plugin.versions.retain(|r| !r.details.files.is_empty());
+        }
+        self.plugins.retain(|plugin| !plugin.versions.is_empty());
+        self
+    }
+
+    /// Checks all the plugin repo says but the bundles themselves.
+    pub fn check(&self) -> Result<(), String> {
         for (index, plugin) in self.plugins.iter().enumerate() {
             plugin
-                .check(local)
+                .check(Origin::Repo)
                 .map_err(|e| format!("plugin '{}': {e}", plugin.id))?;
             if self.plugins[..index]
                 .iter()
@@ -315,14 +343,14 @@ struct RawList {
 }
 
 /// The versions of `plugin` that can be read, the others dropped. Whether one was.
-fn keep_known_versions(plugin: &mut Map<String, Value>, local: bool) -> bool {
+fn keep_known_versions(plugin: &mut Map<String, Value>, origin: Origin) -> bool {
     let Some(Value::Array(versions)) = plugin.get_mut("versions") else {
         return false;
     };
     let count = versions.len();
     versions.retain(|version| {
         serde_json::from_value::<Release>(version.clone())
-            .is_ok_and(|release| release.check(local).is_ok())
+            .is_ok_and(|release| release.check(origin).is_ok())
     });
     versions.len() < count
 }
@@ -331,6 +359,11 @@ impl List {
     /// Reads the store's answer. A plugin or a version a newer store describes otherwise is
     /// left out: the alerts are still read.
     pub fn parse(bytes: &[u8], local: bool) -> Result<Self, String> {
+        let origin = if local {
+            Origin::LocalStore
+        } else {
+            Origin::Store
+        };
         let raw: RawList =
             serde_json::from_slice(bytes).map_err(|e| format!("invalid plugin list: {e}"))?;
         if raw.version != LIST_VERSION {
@@ -347,10 +380,10 @@ impl List {
         for mut entry in raw.plugins {
             let id = entry.get("id").and_then(Value::as_str);
             let id = id.unwrap_or_default().to_string();
-            let dropped = keep_known_versions(&mut entry, local);
+            let dropped = keep_known_versions(&mut entry, origin);
             let plugin = serde_json::from_value::<Plugin>(Value::Object(entry))
                 .map_err(|e| e.to_string())
-                .and_then(|plugin| plugin.check(local).map(|()| plugin));
+                .and_then(|plugin| plugin.check(origin).map(|()| plugin));
             match plugin {
                 Ok(plugin) if !list.plugins.iter().any(|other| other.id == plugin.id) => {
                     list.plugins.push(plugin);

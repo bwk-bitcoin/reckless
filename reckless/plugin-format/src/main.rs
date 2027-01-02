@@ -31,8 +31,9 @@ enum Command {
     /// Adds a signed bundle to the plugin repo
     Add {
         bundle: PathBuf,
-        /// Where Reckless downloads it
-        url: String,
+        /// Where Reckless downloads it. Without it, the plugin repo has the version but it is
+        /// not listed
+        url: Option<String>,
         #[arg(long, default_value = ".")]
         repo: PathBuf,
     },
@@ -54,6 +55,9 @@ enum Command {
         /// Standard output when not given
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// What is not released too, for the preview of the site: never for Reckless
+        #[arg(long)]
+        all: bool,
     },
     /// Prints the keys Reckless trusts to review a plugin
     Trusted,
@@ -102,7 +106,11 @@ fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Inspect { bundle } => inspect(&bundle)?,
         Command::Add { bundle, url, repo } => {
-            let path = repo::add(&repo, &read_file(&bundle)?, &url)?;
+            let path = repo::add(
+                &repo,
+                &read_file(&bundle)?,
+                url.as_deref().unwrap_or_default(),
+            )?;
             println!("written: {}", path.display());
         }
         Command::Check {
@@ -119,8 +127,9 @@ fn run(command: Command) -> Result<(), String> {
                 println!("{}", repo::check_changes(&index, &base)?);
             }
         }
-        Command::Index { repo, output } => {
+        Command::Index { repo, output, all } => {
             let index = repo::read(&repo)?;
+            let index = if all { index } else { index.listed() };
             let list = json!({ "version": LIST_VERSION, "plugins": index.plugins });
             let text = list.to_string();
             match output {
