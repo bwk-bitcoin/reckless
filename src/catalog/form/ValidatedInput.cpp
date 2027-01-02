@@ -3,7 +3,6 @@
 #include "theme/Palette.h"
 
 #include <QEvent>
-#include <QStyle>
 #include <Qontrol>
 #include <common.h>
 
@@ -42,13 +41,7 @@ void ValidatedInput::setWidth(Size s) {
 }
 
 void ValidatedInput::setState(ValidationMark::State state) {
-    if (m_mark->state() == state) {
-        return;
-    }
     m_mark->setState(state);
-    m_mark->style()->unpolish(m_mark);
-    m_mark->style()->polish(m_mark);
-    m_mark->update();
 }
 
 void ValidatedInput::setValid(bool valid) {

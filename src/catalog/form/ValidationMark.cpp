@@ -2,6 +2,8 @@
 
 #include "theme/Theme.h"
 
+#include <QStyle>
+
 namespace catalog {
 
 ValidationMark::ValidationMark(QWidget *parent) : QLabel(parent) {
@@ -45,6 +47,9 @@ void ValidationMark::applyState() {
     markFont.setPointSize(font.size);
     markFont.setWeight(QFont::Bold);
     setFont(markFont);
+
+    style()->unpolish(this);
+    style()->polish(this);
 }
 
 auto ValidationMark::qss(const Palette &p) -> QString {
