@@ -344,6 +344,44 @@ public upstream repository is:
 https://github.com/pythcoiner/silent-plugin
 ```
 
+#### Release assets
+
+Every plugin repo builds its release the same way, whatever it is made with: `just build-all`
+leaves one bundle per platform in `release_assets/`, at the root of the repo. The Plugin Signer
+takes the repo and signs them together, and refuses a folder laid out otherwise.
+
+```text
+my-plugin-repo/
+  release_assets/
+    reckless-myplugin-1.2.0-x86_64-linux-gnu.reckless
+    reckless-myplugin-1.2.0-x86_64-windows.reckless
+    reckless-myplugin-1.2.0-aarch64-macos.reckless
+    reckless-myplugin-1.2.0-x86_64-macos.reckless
+    reckless-myplugin-1.2.0-shasums.txt           # written once they are signed
+    LICENSE                                       # optional
+```
+
+- A bundle is named `reckless-<id>-<version>-<platform>.reckless`: the `id` and the `version` of
+  its manifest, then the platform as Reckless names its own releases, `x86_64-linux-gnu`,
+  `x86_64-windows`, `aarch64-macos` or `x86_64-macos`. A bundle with no library, which only
+  translates the app, ends with `any`.
+- All are the same version, with the same access, one per platform. A plugin may leave a platform
+  out.
+- Nothing else in the folder ends with `.reckless`.
+- `just build` builds for Linux alone, to try the plugin: what it makes is not a release.
+
+The steps of a release:
+
+1. Set the version, commit, and tag the commit `v<version>`.
+2. `just build-all`.
+3. In the Plugin Signer, choose the repo, then **Sign as Author**.
+4. `just shasums`: the signature changes the files, so the hashes come last.
+5. Publish `release_assets/`, then add the bundles to the
+   [plugin repo](https://github.com/bwk-bitcoin/reckless-plugins#add-a-plugin).
+
+`contrib/release/` of the [Plugin Signer](https://github.com/bwk-bitcoin/reckless-signer) has the
+scripts to copy: `release.sh`, `version.sh` and `shasums.sh`.
+
 #### External plugin repo layout
 
 An out-of-tree plugin repo follows this baseline:
@@ -358,7 +396,8 @@ An out-of-tree plugin repo follows this baseline:
   snapshot too. Compile them only for export-symbol discovery, not into the plugin.
 - i18n: author `.lang` sources; do not treat JSON as the source of truth. When JSON
   is needed it is generated at build / pre-compile time. See [I18N.md](I18N.md).
-- Build: provide a reproducible Nix build target whose naming aligns with Reckless's.
+- Build: provide a reproducible Nix build target whose naming aligns with Reckless's, and the
+  [release assets](#release-assets).
 
 The host **reads the installed manifest metadata before the library is ever loaded.** This
 read-before-load ordering is the load-time boundary: a disabled plugin is
