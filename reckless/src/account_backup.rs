@@ -366,6 +366,14 @@ fn tip_kind(descriptor: &str) -> String {
     }
 }
 
+/// Whether `descriptor` is a wsh(), whose tip is kept under the Taproot kind as any Multikey one.
+fn is_wsh(descriptor: &str) -> bool {
+    matches!(
+        Descriptor::<DescriptorPublicKey>::from_str(descriptor),
+        Ok(Descriptor::Wsh(_))
+    )
+}
+
 /// How many addresses a branch handed out, the first at index `first` and the last at `last`.
 fn handed_out(first: u32, last: Option<u32>) -> u32 {
     last.map_or(0, |index| index.saturating_add(1).saturating_sub(first))
@@ -1314,7 +1322,11 @@ fn contents(restorable: &Restorable) -> BackupContents {
             .tips
             .iter()
             .map(|tip| BackupTip {
-                kind: tip.kind.clone(),
+                kind: if is_wsh(&restorable.descriptor) {
+                    SEGWIT_KIND.into()
+                } else {
+                    tip.kind.clone()
+                },
                 receive: handed_out(FIRST_RECEIVE_INDEX, tip.receive),
                 change: handed_out(0, tip.change),
             })

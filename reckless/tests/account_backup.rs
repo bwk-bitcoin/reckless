@@ -562,8 +562,8 @@ fn a_multikey_backup_restores_its_indexes_and_labels() {
     assert_eq!(labels_of(account.labels()), labels, "the labels came back");
     assert_eq!(
         (config.birthday_time, config.birthday_height),
-        (None, None),
-        "a backup with no birth block restores no birthday"
+        (None, Some(0)),
+        "the genesis block the backup names"
     );
     assert_eq!(
         config.get_path_names(),
@@ -992,6 +992,8 @@ fn a_plain_bip139_document_restores_what_it_carries() {
 #[test]
 fn a_plain_descriptor_restores_the_account_alone() {
     let name = test_account_name();
+    // An account another test made left its server.
+    app_set_last_endpoint(BackendServer::Electrum, Network::Signet, String::new());
     let restored = restore_account_backup(
         MUSIG_PLUGIN_ID,
         format!("  {}\n", multikey_descriptor()).as_bytes(),
@@ -1573,6 +1575,12 @@ fn a_liana_export_restores_with_its_registrations() {
         (contents.transactions, contents.psbts, contents.devices),
         (3, 1, 4),
         "its confirmed transactions, its PSBT and the devices of its signers"
+    );
+    let kinds: Vec<_> = contents.tips.iter().map(|tip| tip.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["segwit"],
+        "the addresses of a wsh() are segwit ones"
     );
     let dropped = &contents.dropped;
     assert!(

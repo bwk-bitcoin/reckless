@@ -764,6 +764,17 @@ mod tests {
         assert_eq!(details.fee, 10_000, "PSBT funding fee");
     }
 
+    /// Answers the handshake every connection starts with.
+    fn answer_version(reader: &mut impl BufRead, stream: &mut impl Write) {
+        let mut request = String::new();
+        reader.read_line(&mut request).expect("handshake request");
+        let request: serde_json::Value = serde_json::from_str(&request).expect("JSON request");
+        assert_eq!(request["method"], "server.version", "the first request");
+        let response =
+            serde_json::json!({"jsonrpc": "2.0", "id": request["id"], "result": ["test", "1.4"]});
+        writeln!(stream, "{response}").expect("send the version");
+    }
+
     fn prevout_server(wrong_tx: bool) -> (String, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("isolated local server");
         let endpoint = listener.local_addr().expect("server address").to_string();
@@ -772,10 +783,10 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("read timeout");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone socket"));
+            answer_version(&mut reader, &mut stream);
             let mut request = String::new();
-            BufReader::new(stream.try_clone().expect("clone socket"))
-                .read_line(&mut request)
-                .expect("get_tx request");
+            reader.read_line(&mut request).expect("get_tx request");
             let request: serde_json::Value = serde_json::from_str(&request).expect("JSON request");
             assert_eq!(
                 request["method"], "blockchain.transaction.get",
@@ -827,7 +838,9 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("read timeout");
-            let mut lines = BufReader::new(stream.try_clone().expect("clone socket")).lines();
+            let mut reader = BufReader::new(stream.try_clone().expect("clone socket"));
+            answer_version(&mut reader, &mut stream);
+            let mut lines = reader.lines();
             for _ in 0..requests {
                 let line = lines.next().expect("a request").expect("read request");
                 let request: serde_json::Value = serde_json::from_str(&line).expect("JSON request");
