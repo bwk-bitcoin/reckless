@@ -15,7 +15,7 @@ doctest = false
 
 [features]
 # The `reckless-plugin` command and the plugin repo it checks. The wallet builds without.
-cli = ["download", "dep:bip39", "dep:clap", "dep:getrandom", "dep:rpassword", "dep:toml"]
+cli = ["download", "bitcoin/base64", "dep:clap", "dep:toml"]
 # The store's list and bundles.
 download = ["dep:ureq"]
 
@@ -30,10 +30,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_cbor = { version = "0.11", features = ["tags"] }
 serde_json = "1.0"
 
-bip39 = { version = "2.2", optional = true }
 clap = { version = "4.5", features = ["derive"], optional = true }
-getrandom = { version = "0.2", optional = true }
-rpassword = { version = "7.4", optional = true }
 toml = { version = "0.9", optional = true }
 ureq = { version = "3.3", default-features = false, features = ["gzip", "native-tls"], optional = true }
 

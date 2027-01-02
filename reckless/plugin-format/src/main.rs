@@ -2,31 +2,23 @@
 
 use std::{
     fs,
-    io::{stdin, IsTerminal},
+    io::stdin,
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-use bip39::Mnemonic;
-use bitcoin::{
-    bip32::{DerivationPath, Xpriv},
-    secp256k1::{Keypair, Secp256k1},
-    NetworkKind,
-};
 use clap::{Parser, Subcommand};
 use reckless_plugin_format::{
     bundle::{read_file, with_signatures, Contents},
     index::{Index, LIST_VERSION},
     repo,
-    signature::Signatures,
+    signature::{author_text, review_text, Signatures, Signed},
     trusted::trusted_keys,
 };
 use serde_json::json;
 
-/// The key's own path ("PLUG"), which no wallet uses.
-const KEY_PATH: &str = "m/1347179847'/0'";
-/// 24 words.
-const ENTROPY_BYTES: usize = 32;
+/// What is signed to tell a key.
+const KEY_TEXT: &str = "Reckless plugin key";
 
 #[derive(Parser)]
 #[command(
@@ -40,9 +32,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Makes a signing key: prints its 24 words and its public key, and keeps nothing
-    Keygen,
-    /// Prints the public key of the words it asks for
+    /// Prints the public key of an address of your signing device, which signs to prove it
     Pubkey,
     /// Signs a bundle as its author
     Sign {
@@ -91,28 +81,19 @@ enum Command {
     Trusted,
 }
 
-fn keypair(words: &Mnemonic) -> Result<Keypair, String> {
-    let secp = Secp256k1::new();
-    let path: DerivationPath = KEY_PATH
-        .parse()
-        .map_err(|e| format!("the key's path: {e}"))?;
-    Xpriv::new_master(NetworkKind::Main, &words.to_seed(""))
-        .and_then(|master| master.derive_priv(&secp, &path))
-        .map(|key| key.to_keypair(&secp))
-        .map_err(|e| format!("the key of these words: {e}"))
+fn prompt(label: &str) -> Result<String, String> {
+    eprint!("{label}: ");
+    let mut line = String::new();
+    stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+    Ok(line.trim().to_string())
 }
 
-/// Asks for the words of the signing key, hidden, or reads them from a pipe.
-fn ask_key() -> Result<Keypair, String> {
-    let text = if stdin().is_terminal() {
-        rpassword::prompt_password("Words of the signing key: ").map_err(|e| e.to_string())?
-    } else {
-        let mut text = String::new();
-        stdin().read_line(&mut text).map_err(|e| e.to_string())?;
-        text
-    };
-    let words = Mnemonic::parse(text.trim()).map_err(|e| format!("the words: {e}"))?;
-    keypair(&words)
+/// Asks for the signature of `text`, made by a signing device: no key ever comes here.
+fn ask_signature(text: &str) -> Result<Signed, String> {
+    eprintln!(
+        "Sign this message with your signing device and a native SegWit address:\n\n{text}\n"
+    );
+    Signed::by_address(text, &prompt("Address")?, &prompt("Signature")?)
 }
 
 /// Writes `bytes` whole or not at all.
@@ -125,42 +106,45 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Signs the bundle at `path` with what `sign` makes of it and of the key asked for.
+/// Signs the bundle at `path`: `sign` asks for the signature and answers all the bundle's.
 fn sign_bundle(
     path: &Path,
     output: Option<PathBuf>,
-    sign: fn(&Contents, &Keypair) -> Result<Signatures, String>,
+    sign: fn(&Contents) -> Result<Signatures, String>,
 ) -> Result<(), String> {
     let bytes = read_file(path)?;
     let contents = Contents::read(&bytes, None)?;
     println!("{} {}", contents.manifest.id, contents.manifest.version);
     println!("digest: {}", contents.digest);
-    let key = ask_key()?;
-    let signed = with_signatures(&bytes, &sign(&contents, &key)?)?;
+    let signed = with_signatures(&bytes, &sign(&contents)?)?;
     // Read back: what is written opens, and is the bundle that was signed.
     if Contents::read(&signed, None)?.digest != contents.digest {
         return Err("the signed bundle differs from the one given".into());
     }
     let output = output.unwrap_or_else(|| path.to_path_buf());
     write(&output, &signed)?;
-    println!("signed by: {}", key.x_only_public_key().0);
     println!("written: {}", output.display());
     Ok(())
 }
 
-fn sign_as_author(contents: &Contents, key: &Keypair) -> Result<Signatures, String> {
+fn sign_as_author(contents: &Contents) -> Result<Signatures, String> {
     if contents.signatures.is_some() {
         return Err("the bundle is signed already: sign the one you built".into());
     }
-    Ok(Signatures::by_author(&contents.digest, key))
+    let signed = ask_signature(&author_text(&contents.digest))?;
+    println!("signed by: {}", signed.key);
+    Signatures::by_author(&contents.digest, signed)
 }
 
-fn sign_as_reviewer(contents: &Contents, key: &Keypair) -> Result<Signatures, String> {
+fn sign_as_reviewer(contents: &Contents) -> Result<Signatures, String> {
     let mut signatures = contents
         .signatures
         .clone()
         .ok_or("the author signs the bundle first")?;
-    signatures.review(&contents.digest, key)?;
+    println!("author: {}", signatures.author.key);
+    let signed = ask_signature(&review_text(&contents.digest, &signatures.author.key))?;
+    println!("signed by: {}", signed.key);
+    signatures.review(&contents.digest, signed)?;
     Ok(signatures)
 }
 
@@ -187,15 +171,7 @@ fn inspect(path: &Path) -> Result<(), String> {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::Keygen => {
-            let mut entropy = [0; ENTROPY_BYTES];
-            getrandom::getrandom(&mut entropy).map_err(|e| e.to_string())?;
-            let words = Mnemonic::from_entropy(&entropy).map_err(|e| e.to_string())?;
-            println!("words: {words}");
-            println!("public key: {}", keypair(&words)?.x_only_public_key().0);
-            println!("Write the words down: nothing is kept. Never use them for a wallet.");
-        }
-        Command::Pubkey => println!("{}", ask_key()?.x_only_public_key().0),
+        Command::Pubkey => println!("{}", ask_signature(KEY_TEXT)?.key),
         Command::Sign { bundle, output } => sign_bundle(&bundle, output, sign_as_author)?,
         Command::Review { bundle, output } => sign_bundle(&bundle, output, sign_as_reviewer)?,
         Command::Inspect { bundle } => inspect(&bundle)?,

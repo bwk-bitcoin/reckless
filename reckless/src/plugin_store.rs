@@ -19,7 +19,7 @@ use reckless_plugin_format::{
     sha256,
     signature::Signatures,
     trusted::trusted_keys,
-    XOnlyPublicKey,
+    PublicKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -68,15 +68,15 @@ struct Saved {
     /// The last list, as the store sent it.
     list: String,
     /// Every key a list ever disabled.
-    disabled_keys: BTreeSet<XOnlyPublicKey>,
+    disabled_keys: BTreeSet<PublicKey>,
     /// The builds the user runs all the same, each for one reason.
     accepted: BTreeSet<(sha256::Hash, Reason)>,
 }
 
 /// Who signed a build: what a bundle proves, or what the list says of one.
 pub(crate) struct Signers {
-    author: Option<XOnlyPublicKey>,
-    reviewers: Vec<XOnlyPublicKey>,
+    author: Option<PublicKey>,
+    reviewers: Vec<PublicKey>,
 }
 
 /// One build of a plugin.
@@ -99,14 +99,14 @@ impl Signers {
 pub(crate) struct Store {
     saved: Saved,
     list: List,
-    trusted: Vec<XOnlyPublicKey>,
+    trusted: Vec<PublicKey>,
 }
 
 fn path() -> PathBuf {
     datadir().join("store.bip138")
 }
 
-fn trusted() -> Vec<XOnlyPublicKey> {
+fn trusted() -> Vec<PublicKey> {
     let keys = trusted_keys().to_vec();
     // The crate's own tests have a reviewer too.
     #[cfg(test)]
@@ -171,7 +171,7 @@ impl Store {
         Ok(Self::of(Saved::load()?, trusted()))
     }
 
-    fn of(saved: Saved, trusted: Vec<XOnlyPublicKey>) -> Self {
+    fn of(saved: Saved, trusted: Vec<PublicKey>) -> Self {
         let list = if saved.list.is_empty() {
             List::default()
         } else {
@@ -188,7 +188,7 @@ impl Store {
         }
     }
 
-    fn is_disabled(&self, key: &XOnlyPublicKey) -> bool {
+    fn is_disabled(&self, key: &PublicKey) -> bool {
         self.saved.disabled_keys.contains(key)
     }
 

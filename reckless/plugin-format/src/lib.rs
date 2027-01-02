@@ -17,5 +17,5 @@ pub mod trusted;
 
 pub use bitcoin::{
     hashes::{sha256, Hash},
-    secp256k1::{self, XOnlyPublicKey},
+    secp256k1::{self, PublicKey},
 };

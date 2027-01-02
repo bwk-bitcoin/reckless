@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 
+use bitcoin::sign_message::signed_msg_hash;
 use reckless_plugin_format::{
     admission::Compatibility,
     index::List,
-    secp256k1::{Keypair, Secp256k1},
-    sha256, Hash, XOnlyPublicKey,
+    secp256k1::{Message, Secp256k1, SecretKey},
+    sha256,
+    signature::Signed,
+    Hash, PublicKey,
 };
 use serde_json::{json, Value};
 
@@ -19,14 +22,23 @@ const SECOND_REVIEWER: u8 = 8;
 const AUTHOR: u8 = 1;
 const OTHER_AUTHOR: u8 = 2;
 
-pub(crate) fn pair(seed: u8) -> Keypair {
+fn secret(seed: u8) -> SecretKey {
     let mut secret = [0; 32];
     secret[31] = seed;
-    Keypair::from_seckey_slice(&Secp256k1::new(), &secret).expect("a test key")
+    SecretKey::from_slice(&secret).expect("a test key")
 }
 
-pub(crate) fn key(seed: u8) -> XOnlyPublicKey {
-    pair(seed).x_only_public_key().0
+pub(crate) fn key(seed: u8) -> PublicKey {
+    secret(seed).public_key(&Secp256k1::new())
+}
+
+/// What a signing device that holds the key of `seed` answers for `text`.
+pub(crate) fn signed_text(text: &str, seed: u8) -> Signed {
+    let message = Message::from_digest(signed_msg_hash(text).to_byte_array());
+    Signed {
+        key: key(seed),
+        signature: Secp256k1::signing_only().sign_ecdsa(&message, &secret(seed)),
+    }
 }
 
 fn digest(name: &str) -> sha256::Hash {

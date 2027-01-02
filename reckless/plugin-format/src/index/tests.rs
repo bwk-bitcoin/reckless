@@ -10,7 +10,7 @@ const DIGEST: &str = "50259551df2b3f50178ddc0080e348b173e280756309ee9d94e1de8c14
 fn version(number: &str) -> Value {
     json!({
         "version": number,
-        "author_key": key(1).x_only_public_key().0,
+        "author_key": key(1).public_key(),
         "access": ["accounts"],
         "changes": "",
         "files": [{
@@ -49,7 +49,7 @@ fn list(plugins: Vec<Value>) -> Value {
     json!({
         "version": 1,
         "plugins": plugins,
-        "disabled_keys": [key(2).x_only_public_key().0],
+        "disabled_keys": [key(2).public_key()],
         "malicious": [DIGEST],
     })
 }
@@ -82,7 +82,7 @@ fn what_a_newer_store_lists_hides_neither_the_rest_nor_the_alerts() {
         ["newer", "partly"],
         "what is missing of them is not known"
     );
-    assert!(read.disabled_keys.contains(&key(2).x_only_public_key().0));
+    assert!(read.disabled_keys.contains(&key(2).public_key()));
     assert_eq!(read.malicious.len(), 1);
 }
 

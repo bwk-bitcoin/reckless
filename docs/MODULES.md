@@ -189,12 +189,13 @@ disabling and enabling it; import itself never loads code.
 
 ### Signatures
 
-`signatures.json` holds BIP340 signatures: the author's, then any number of reviewers'.
+`signatures.json` holds the signatures: the author's, then any number of reviewers'. They are
+Bitcoin signed messages, made by signing devices: no private key is ever on the computer.
 
 ```json
 {
-  "author": { "key": "<x-only public key>", "signature": "<signature>" },
-  "reviews": [{ "key": "<x-only public key>", "signature": "<signature>" }]
+  "author": { "key": "<compressed public key>", "signature": "<DER, hex>" },
+  "reviews": [{ "key": "<compressed public key>", "signature": "<DER, hex>" }]
 }
 ```
 
@@ -202,9 +203,9 @@ disabling and enabling it; import itself never loads code.
   every file but `signatures.json`, sorted by path: the length of the path (8 bytes,
   little endian), the path, the length of the content (the same way) and its SHA-256. It
   names a build whoever signed it: a review added later changes the file, not the digest.
-- The author signs the tagged hash `reckless/plugin/author` of the digest.
-- A reviewer signs the tagged hash `reckless/plugin/review` of the digest and the author's
-  key, so a reviewed bundle cannot be given another author.
+- The author signs the text `Reckless plugin author: <digest>`.
+- A reviewer signs the text `Reckless plugin review: <digest>, author <key>`: it holds the
+  author's key, so a reviewed bundle cannot be given another author.
 - A bundle with a signature that is not valid is refused. Without `signatures.json` it is
   unsigned.
 
@@ -213,11 +214,17 @@ reckless/Cargo.toml -p reckless-plugin-format --features cli` or `nix build
 .#reckless-plugin`:
 
 ```sh
-reckless-plugin keygen                     # 24 words and a public key, nothing is kept
-reckless-plugin sign myplugin.reckless     # as the author, asks for the words
+reckless-plugin pubkey                     # the public key of an address of your device
+reckless-plugin sign myplugin.reckless     # as the author
 reckless-plugin review myplugin.reckless   # as a reviewer, once the author signed
 reckless-plugin inspect myplugin.reckless
 ```
+
+`pubkey`, `sign` and `review` print a text, then ask for the address that signed it and the
+signature, in base64. Sign it with the "sign message" of the device's app, of Sparrow with the
+device connected, or of the device itself from an SD card or a QR code. Use a native SegWit
+address, the kind every device signs with, always the same one, from an account that holds no
+coins. Compare the text on the device's screen with the one printed.
 
 For a manual package, `zip -X -D myplugin.reckless manifest.json payload/libmyplugin.so
 i18n/reckless_en.lang` omits directory records. Prefer the producer's CMake bundle

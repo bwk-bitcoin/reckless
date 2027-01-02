@@ -56,7 +56,7 @@ fn a_signed_bundle_is_added_and_listed_newest_first() {
     assert_eq!(versions, ["1.10.0", "1.9.0"], "by version, not by name");
     assert_eq!(
         plugin.versions[0].details.files[0].reviewers,
-        [key(2).x_only_public_key().0]
+        [key(2).public_key()]
     );
     for (release, bundle) in plugin.versions.iter().zip([&second, &first]) {
         release.details.files[0]
@@ -117,8 +117,8 @@ fn a_repo_that_says_something_wrong_is_refused() {
         ),
         (
             "1.0.0.toml",
-            "author_key = \"79",
-            "author_key = \"7",
+            "author_key = \"0279",
+            "author_key = \"027",
             "author_key",
         ),
     ] {
@@ -155,7 +155,7 @@ fn a_bundle_of_another_plugin_or_key_is_not_the_one_listed() {
     assert!(error(&|i| i.plugins[0].id = "fake".into()).contains("its id is 'dutch'"));
     assert!(error(&|i| i.plugins[0].about.author = "Me".into()).contains("its author is"));
     assert!(error(&|i| {
-        i.plugins[0].versions[0].details.author_key = key(3).x_only_public_key().0;
+        i.plugins[0].versions[0].details.author_key = key(3).public_key();
     })
     .contains("signed by another author key"));
     assert!(file.open(plugin, release, &bundle, None).is_ok());
