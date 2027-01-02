@@ -1,10 +1,10 @@
 #include "HostWidgets.h"
 
-#include "catalog/Button.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/ModalActions.h"
-#include "catalog/display/Label.h"
+#include "catalog/display/CopyField.h"
 #include "catalog/display/WizardSteps.h"
+#include "catalog/feedback/Notice.h"
 #include "catalog/feedback/ScanProgress.h"
 #include "i18n/Tr.h"
 #include "modules/keys/flow/QrSettings.h"
@@ -30,7 +30,51 @@ auto column(QWidget *owner) -> QVBoxLayout * {
     return layout;
 }
 
+auto noticeTone(plugin::NoticeTone tone) -> catalog::Notice::Tone {
+    switch (tone) {
+    case plugin::NoticeTone::Info:
+        break;
+    case plugin::NoticeTone::Success:
+        return catalog::Notice::Tone::Success;
+    case plugin::NoticeTone::Warning:
+        return catalog::Notice::Tone::Warning;
+    case plugin::NoticeTone::Error:
+        return catalog::Notice::Tone::Error;
+    }
+    return catalog::Notice::Tone::Info;
+}
+
 } // namespace
+
+auto labelRole(plugin::TextRole role) -> catalog::LabelRole {
+    switch (role) {
+    case plugin::TextRole::Body:
+        break;
+    case plugin::TextRole::Title:
+        return catalog::LabelRole::Title;
+    case plugin::TextRole::Heading:
+        return catalog::LabelRole::Heading;
+    case plugin::TextRole::Caption:
+        return catalog::LabelRole::Caption;
+    case plugin::TextRole::Name:
+        return catalog::LabelRole::InfoLabel;
+    case plugin::TextRole::Mono:
+        return catalog::LabelRole::Mono;
+    }
+    return catalog::LabelRole::Body;
+}
+
+auto buttonRole(plugin::ButtonRole role) -> catalog::ButtonRole {
+    switch (role) {
+    case plugin::ButtonRole::Default:
+        break;
+    case plugin::ButtonRole::Primary:
+        return catalog::ButtonRole::Primary;
+    case plugin::ButtonRole::Destructive:
+        return catalog::ButtonRole::Destructive;
+    }
+    return catalog::ButtonRole::Default;
+}
 
 // ===== QR display =====
 
@@ -122,6 +166,32 @@ void HostStepTrail::rebuild() {
     }
     m_trail->setCurrent(m_current);
     m_layout->addWidget(m_trail);
+}
+
+// ===== Notice =====
+
+HostNotice::HostNotice(QWidget *parent) : INoticeWidget(parent) {
+    m_notice = new catalog::Notice(catalog::Notice::Tone::Info, this);
+    column(this)->addWidget(m_notice);
+}
+
+void HostNotice::setMessage(plugin::NoticeTone tone, const QString &text) {
+    m_notice->setTone(noticeTone(tone));
+    m_notice->setText(text);
+}
+
+// ===== Copy field =====
+
+HostCopyField::HostCopyField(QWidget *parent) : ICopyFieldWidget(parent) {
+    m_field = new catalog::CopyField(QString(), this);
+    column(this)->addWidget(m_field);
+}
+
+void HostCopyField::setValue(const QString &value) {
+    // The clipboard may outlive the plugin, whose QStringLiteral points into its library.
+    auto copy = value;
+    copy.detach();
+    m_field->setValue(copy);
 }
 
 // ===== Confirmation modal =====

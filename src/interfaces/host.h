@@ -9,14 +9,21 @@
 
 #include <interfaces/types.h>
 
+class QComboBox;
 class QDialog;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QScrollArea;
 class QWidget;
+class ICopyFieldWidget;
 class IInstance;
 class IQrDisplayWidget;
 class IScanProgressWidget;
 class IStepTrailWidget;
 class IKeys;
 class IModule;
+class INoticeWidget;
 class IStorage;
 class ITransactions;
 
@@ -238,4 +245,21 @@ public:
     // well without the Accounts grant, which this never asks for. GUI thread only, a cached
     // read.
     [[nodiscard]] virtual auto accountIds(IModule *caller) -> std::optional<QStringList> = 0;
+
+    // Reckless's own components, for a plugin's page to look like Reckless's: as
+    // createQrDisplay(), drawn in the live theme, GUI thread only, owned by the caller.
+    // A label shows plain text only.
+    [[nodiscard]] virtual auto createLabel(plugin::TextRole role, QWidget *parent = nullptr)
+        -> QLabel * = 0;
+    [[nodiscard]] virtual auto createButton(plugin::ButtonRole role, QWidget *parent = nullptr)
+        -> QPushButton * = 0;
+    [[nodiscard]] virtual auto createInput(QWidget *parent = nullptr) -> QLineEdit * = 0;
+    [[nodiscard]] virtual auto createComboBox(QWidget *parent = nullptr) -> QComboBox * = 0;
+    // A framed block around `content`, which it takes.
+    [[nodiscard]] virtual auto createCard(QWidget *content, QWidget *parent = nullptr)
+        -> QWidget * = 0;
+    // Give it its content with setWidget().
+    [[nodiscard]] virtual auto createScrollArea(QWidget *parent = nullptr) -> QScrollArea * = 0;
+    [[nodiscard]] virtual auto createNotice(QWidget *parent = nullptr) -> INoticeWidget * = 0;
+    [[nodiscard]] virtual auto createCopyField(QWidget *parent = nullptr) -> ICopyFieldWidget * = 0;
 };

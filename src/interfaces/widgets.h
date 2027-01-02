@@ -9,9 +9,9 @@
 // the plugin hands data in, the host draws them in its live theme, so a plugin's QR
 // codes and flows look like Reckless's and follow theme changes. Each is a plain
 // QWidget the plugin places in its layouts and owns like any child it creates; create
-// them with Host::createQrDisplay(), createScanProgress() and createStepTrail(), on the
-// GUI thread. Reckless's confirmation modal is a QDialog from
-// Host::createConfirmModal() (ws-plaude/silent#127).
+// them with Host's create functions, on the GUI thread. Labels, buttons, inputs, cards and
+// scroll areas come as their Qt class, in Reckless's look. Reckless's confirmation modal is a
+// QDialog from Host::createConfirmModal() (ws-plaude/silent#127).
 
 // An animated multi-part QR code with Reckless's "Part m / n" count under it.
 class IQrDisplayWidget : public QWidget {
@@ -70,4 +70,31 @@ public:
     // follows the current index. The current step keeps its accent ring whatever its
     // state. setSteps() and setStepCount() keep the states of the steps they keep.
     virtual void setStepState(int index, plugin::StepState state) = 0;
+};
+
+// Reckless's message block: an icon and a background by tone, over wrapped plain text.
+class INoticeWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    ~INoticeWidget() override = default;
+    INoticeWidget(const INoticeWidget &) = delete;
+    auto operator=(const INoticeWidget &) -> INoticeWidget & = delete;
+    INoticeWidget(INoticeWidget &&) = delete;
+    auto operator=(INoticeWidget &&) -> INoticeWidget & = delete;
+
+    virtual void setMessage(plugin::NoticeTone tone, const QString &text) = 0;
+};
+
+// A read-only key, path or digest in a box, with Reckless's copy button. It is cut when
+// there is no room, with the whole value as tooltip: never use it for a value to compare.
+class ICopyFieldWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    ~ICopyFieldWidget() override = default;
+    ICopyFieldWidget(const ICopyFieldWidget &) = delete;
+    auto operator=(const ICopyFieldWidget &) -> ICopyFieldWidget & = delete;
+    ICopyFieldWidget(ICopyFieldWidget &&) = delete;
+    auto operator=(ICopyFieldWidget &&) -> ICopyFieldWidget & = delete;
+
+    virtual void setValue(const QString &value) = 0;
 };

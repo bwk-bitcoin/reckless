@@ -55,6 +55,15 @@ public:
     [[nodiscard]] auto createStepTrail(QWidget *parent) -> IStepTrailWidget * override;
     [[nodiscard]] auto createConfirmModal(QWidget *over, const plugin::Confirmation &request)
         -> QDialog * override;
+    [[nodiscard]] auto createLabel(plugin::TextRole role, QWidget *parent) -> QLabel * override;
+    [[nodiscard]] auto createButton(plugin::ButtonRole role, QWidget *parent)
+        -> QPushButton * override;
+    [[nodiscard]] auto createInput(QWidget *parent) -> QLineEdit * override;
+    [[nodiscard]] auto createComboBox(QWidget *parent) -> QComboBox * override;
+    [[nodiscard]] auto createCard(QWidget *content, QWidget *parent) -> QWidget * override;
+    [[nodiscard]] auto createScrollArea(QWidget *parent) -> QScrollArea * override;
+    [[nodiscard]] auto createNotice(QWidget *parent) -> INoticeWidget * override;
+    [[nodiscard]] auto createCopyField(QWidget *parent) -> ICopyFieldWidget * override;
     // A plugin the user disables or removes takes the fee provider it serves with it
     // (ws-plaude/silent#109): a saved provider of that plugin goes back to none, Manual.
     void forgetFeeProvider(const QString &plugin_id);

@@ -1,12 +1,14 @@
 #pragma once
 
+#include "catalog/Button.h"
 #include "catalog/containers/Modal.h"
+#include "catalog/display/Label.h"
 #include "interfaces/types.h"
 #include "interfaces/widgets.h"
 
 namespace catalog {
-class Button;
-class Label;
+class CopyField;
+class Notice;
 class ScanProgress;
 class WizardSteps;
 } // namespace catalog
@@ -22,6 +24,10 @@ class QVBoxLayout;
 // The host's widgets behind interfaces/widgets.h (ws-plaude/silent#121): Reckless's own
 // QR display, scan progress and step trail, wrapped for plugins, and its confirmation
 // modal (#127).
+
+// An unknown role, from a plugin built for another version, is the plain one.
+[[nodiscard]] auto labelRole(plugin::TextRole role) -> catalog::LabelRole;
+[[nodiscard]] auto buttonRole(plugin::ButtonRole role) -> catalog::ButtonRole;
 
 class HostQrDisplay final : public IQrDisplayWidget {
 public:
@@ -80,6 +86,36 @@ private:
     QStringList m_names;
     QList<plugin::StepState> m_states;
     int m_current = 0;
+};
+
+class HostNotice final : public INoticeWidget {
+public:
+    explicit HostNotice(QWidget *parent = nullptr);
+    ~HostNotice() override = default;
+    HostNotice(const HostNotice &) = delete;
+    auto operator=(const HostNotice &) -> HostNotice & = delete;
+    HostNotice(HostNotice &&) = delete;
+    auto operator=(HostNotice &&) -> HostNotice & = delete;
+
+    void setMessage(plugin::NoticeTone tone, const QString &text) override;
+
+private:
+    catalog::Notice *m_notice = nullptr;
+};
+
+class HostCopyField final : public ICopyFieldWidget {
+public:
+    explicit HostCopyField(QWidget *parent = nullptr);
+    ~HostCopyField() override = default;
+    HostCopyField(const HostCopyField &) = delete;
+    auto operator=(const HostCopyField &) -> HostCopyField & = delete;
+    HostCopyField(HostCopyField &&) = delete;
+    auto operator=(HostCopyField &&) -> HostCopyField & = delete;
+
+    void setValue(const QString &value) override;
+
+private:
+    catalog::CopyField *m_field = nullptr;
 };
 
 // Reckless's confirmation, laid out like RemovePlugin and DisablePlugin

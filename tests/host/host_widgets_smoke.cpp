@@ -2,22 +2,34 @@
 // step trail through the plugin interface (interfaces/widgets.h), made by Host and
 // drawn in the live theme; #127 its confirmation modal (Host::createConfirmModal).
 #include "catalog/Button.h"
+#include "catalog/CopyButton.h"
+#include "catalog/containers/Card.h"
 #include "catalog/containers/Modal.h"
+#include "catalog/containers/ScrollArea.h"
+#include "catalog/display/Label.h"
 #include "catalog/display/WizardSteps.h"
+#include "catalog/feedback/Notice.h"
 #include "catalog/feedback/ScanProgress.h"
+#include "catalog/inputs/ComboBox.h"
+#include "catalog/inputs/Input.h"
 #include "interfaces/host.h"
 #include "interfaces/widgets.h"
 #include "qr/QrDisplay.h"
 #include "theme/Theme.h"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QObject>
 #include <QPointer>
+#include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QThread>
 #include <QWidget>
 
@@ -168,6 +180,45 @@ void confirmModal() {
     }
 }
 
+// The components of a page are Reckless's own, in the role asked.
+void components(QWidget *page) {
+    auto *host = Host::get();
+    auto *label = qobject_cast<catalog::Label *>(host->createLabel(plugin::TextRole::Mono, page));
+    require(label != nullptr && label->role() == catalog::LabelRole::Mono &&
+                label->textFormat() == Qt::PlainText,
+            "a label is Reckless's, in its role, and never reads rich text");
+    auto *button =
+        qobject_cast<catalog::Button *>(host->createButton(plugin::ButtonRole::Destructive, page));
+    require(button != nullptr && button->role() == catalog::ButtonRole::Destructive,
+            "a button is Reckless's, in its role");
+    auto *unknown =
+        qobject_cast<catalog::Button *>(host->createButton(static_cast<plugin::ButtonRole>(99)));
+    require(unknown != nullptr && unknown->role() == catalog::ButtonRole::Default,
+            "an unknown role gives the plain button");
+    delete unknown;
+    require(qobject_cast<catalog::Input *>(host->createInput(page)) != nullptr &&
+                qobject_cast<catalog::ComboBox *>(host->createComboBox(page)) != nullptr &&
+                qobject_cast<catalog::ScrollArea *>(host->createScrollArea(page)) != nullptr,
+            "inputs, combo boxes and scroll areas are Reckless's");
+    auto *content = new QWidget;
+    auto *card = host->createCard(content, page);
+    require(qobject_cast<catalog::Card *>(card) != nullptr && card->isAncestorOf(content),
+            "a card is Reckless's and takes its content");
+    auto *notice = host->createNotice(page);
+    notice->setMessage(plugin::NoticeTone::Error, QStringLiteral("It failed"));
+    auto *block = notice->findChild<catalog::Notice *>();
+    require(block != nullptr && hasLabel(notice, QStringLiteral("It failed")) &&
+                block->property("tone").toString() == QStringLiteral("error"),
+            "a notice is Reckless's, with the tone and the text given");
+    auto *field = host->createCopyField(page);
+    field->setValue(QStringLiteral("abcd"));
+    auto *copy = field->findChild<catalog::CopyButton *>();
+    require(copy != nullptr, "a copy field has Reckless's copy button");
+    copy->click();
+    require(QApplication::clipboard()->text() == QStringLiteral("abcd"),
+            "the button copies the value");
+}
+
 } // namespace
 
 void hostWidgetsSmoke() {
@@ -189,11 +240,10 @@ void hostWidgetsSmoke() {
         pump(1500);
         static const QRegularExpression part(QStringLiteral("^Part \\d+ / \\d+$"));
         auto labels = display->findChildren<QLabel *>();
-        require(std::ranges::any_of(labels,
-                                    [](const QLabel *label) {
-                                        return part.match(label->text()).hasMatch();
-                                    }),
-                "a multi-part payload shows Reckless's part count");
+        require(
+            std::ranges::any_of(
+                labels, [](const QLabel *label) { return part.match(label->text()).hasMatch(); }),
+            "a multi-part payload shows Reckless's part count");
         display->stop();
 
         // The scan progress: Reckless's ScanProgress and its caption.
@@ -229,6 +279,8 @@ void hostWidgetsSmoke() {
         trail->setStepCount(4);
         pump(50);
         require(dots(trail) == 4, "a count without names numbers its steps");
+
+        components(page.get());
 
         page.reset();
         require(display.isNull(), "the plugin's widget owns what the host made for it");

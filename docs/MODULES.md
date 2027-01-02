@@ -598,6 +598,16 @@ public:
     // "Which accounts exist"). Needs the Accounts grant. GUI thread only, a cached read.
     std::optional<QStringList> accountIds(IModule *caller);
 
+    // Reckless's own components (see "The look of a page"). GUI thread only.
+    QLabel           *createLabel(plugin::TextRole role, QWidget *parent = nullptr);
+    QPushButton      *createButton(plugin::ButtonRole role, QWidget *parent = nullptr);
+    QLineEdit        *createInput(QWidget *parent = nullptr);
+    QComboBox        *createComboBox(QWidget *parent = nullptr);
+    QWidget          *createCard(QWidget *content, QWidget *parent = nullptr);
+    QScrollArea      *createScrollArea(QWidget *parent = nullptr);
+    INoticeWidget    *createNotice(QWidget *parent = nullptr);
+    ICopyFieldWidget *createCopyField(QWidget *parent = nullptr);
+
     // UI is PUSHED by the instance: it supplies a widget + itself, gets back an id,
     // and later updates or removes the widget by that id. The host owns the
     // id -> widget map. All of an instance's UI is removed on its teardown.
@@ -644,6 +654,20 @@ signals:
     void selectedPriceChanged();     // selection, rate or availability changed
 };
 ```
+
+### The look of a page
+
+A plain Qt widget in a plugin's page does not look like Reckless: the style sheet only
+covers Reckless's own components. Make them with the host's create functions:
+
+- `createLabel()`, `createButton()`, `createInput()`, `createComboBox()`, `createCard()` and
+  `createScrollArea()` give the component as its Qt class;
+- `createNotice()` and `createCopyField()`, with `createQrDisplay()`, `createScanProgress()`
+  and `createStepTrail()`, give the classes of `interfaces/widgets.h`;
+- `createConfirmModal()` gives the confirmation modal.
+
+They follow the theme. The plugin owns them, as any child of its page, and sets their texts
+again when the language changes. `theme/Palette.h` has the spacings: `resolve(Spacing::M)`.
 
 ### Which accounts exist
 

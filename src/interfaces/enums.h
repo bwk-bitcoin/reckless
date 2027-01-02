@@ -69,6 +69,19 @@ enum class StepState : std::uint32_t { Pending = 0, Passed = 1, Failed = 2, Skip
 // Which way a keys call's message went (IKeys::exchange, ws-plaude/silent#134).
 enum class ExchangeDirection : std::uint32_t { Request = 0, Reply = 1 };
 
+// The looks of the host's components (Host::createLabel(), createButton(), INoticeWidget).
+// Name goes beside a value, Mono is for keys, addresses and digests.
+enum class TextRole : std::uint32_t {
+    Body = 0,
+    Title = 1,
+    Heading = 2,
+    Caption = 3,
+    Name = 4,
+    Mono = 5
+};
+enum class ButtonRole : std::uint32_t { Default = 0, Primary = 1, Destructive = 2 };
+enum class NoticeTone : std::uint32_t { Info = 0, Success = 1, Warning = 2, Error = 3 };
+
 // The device's BIP-377 codes a DeviceRefused error carries (ENCODING.md): 0x01 to 0x0F,
 // 0xFF for a vendor error. Only the ones Reckless itself acts on are named.
 inline constexpr std::uint8_t DEVICE_USER_DECLINED = 0x01;

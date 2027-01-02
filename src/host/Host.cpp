@@ -3,8 +3,14 @@
 
 #include "AppController.h"
 #include "MainWindow.h"
+#include "catalog/Button.h"
+#include "catalog/containers/Card.h"
 #include "catalog/containers/Modal.h"
+#include "catalog/containers/ScrollArea.h"
+#include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
+#include "catalog/inputs/ComboBox.h"
+#include "catalog/inputs/Input.h"
 #include "host/PluginAccess.h"
 #include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
@@ -1468,6 +1474,51 @@ auto HostImpl::createStepTrail(QWidget *parent) -> IStepTrailWidget * {
 auto HostImpl::createConfirmModal(QWidget *over, const plugin::Confirmation &request) -> QDialog * {
     assertGuiThread();
     return new HostConfirmModal(over, request);
+}
+
+auto HostImpl::createLabel(plugin::TextRole role, QWidget *parent) -> QLabel * {
+    assertGuiThread();
+    auto *label = new catalog::Label(labelRole(role), parent);
+    // A plugin's texts may come from anywhere: never read as rich text.
+    label->setTextFormat(Qt::PlainText);
+    return label;
+}
+
+auto HostImpl::createButton(plugin::ButtonRole role, QWidget *parent) -> QPushButton * {
+    assertGuiThread();
+    return new catalog::Button(buttonRole(role), parent);
+}
+
+auto HostImpl::createInput(QWidget *parent) -> QLineEdit * {
+    assertGuiThread();
+    return new catalog::Input(catalog::InputRole::Default, parent);
+}
+
+auto HostImpl::createComboBox(QWidget *parent) -> QComboBox * {
+    assertGuiThread();
+    return new catalog::ComboBox(catalog::ComboBoxRole::Default, parent);
+}
+
+auto HostImpl::createCard(QWidget *content, QWidget *parent) -> QWidget * {
+    assertGuiThread();
+    auto *card = new catalog::Card(catalog::Card::Role::Default, parent);
+    card->setContent(content);
+    return card;
+}
+
+auto HostImpl::createScrollArea(QWidget *parent) -> QScrollArea * {
+    assertGuiThread();
+    return new catalog::ScrollArea(parent);
+}
+
+auto HostImpl::createNotice(QWidget *parent) -> INoticeWidget * {
+    assertGuiThread();
+    return new HostNotice(parent);
+}
+
+auto HostImpl::createCopyField(QWidget *parent) -> ICopyFieldWidget * {
+    assertGuiThread();
+    return new HostCopyField(parent);
 }
 
 void HostImpl::dispatchFeeWrite() {
