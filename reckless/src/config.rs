@@ -1249,6 +1249,9 @@ fn discovered(plugin_id: Option<&str>) -> Listing {
             }
         }
     }
+    // The storage lists them by their hashed names.
+    out.configs
+        .sort_by_cached_key(|config| config.account_name.to_lowercase());
     out
 }
 
