@@ -92,6 +92,9 @@ pub struct ReleaseDetails {
     /// What changed since the version before.
     #[serde(default)]
     pub changes: String,
+    /// Shown, and not installed from the store.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frozen: bool,
     /// One per platform.
     pub files: Vec<File>,
 }

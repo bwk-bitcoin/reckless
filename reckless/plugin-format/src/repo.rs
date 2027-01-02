@@ -149,6 +149,7 @@ pub fn add(root: &Path, bytes: &[u8], url: &str) -> Result<PathBuf, String> {
             author_key,
             access: manifest.access.clone(),
             changes: String::new(),
+            frozen: false,
             files: Vec::new(),
         }
     };
@@ -198,6 +199,9 @@ fn report_release(plugin: &Plugin, release: &Release, before: Option<&Release>) 
             &file.url
         };
         lines.push(format!("- {platform}: {reviewed}, {address}"));
+    }
+    if details.frozen {
+        lines.push("- **frozen**: shown, not installed from the store".into());
     }
     lines.push(format!("- access: {}", access_list(&details.access)));
     let Some(before) = before.map(|before| &before.details) else {

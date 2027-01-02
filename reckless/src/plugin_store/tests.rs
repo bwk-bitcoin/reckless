@@ -374,6 +374,38 @@ fn an_update_is_the_newest_that_runs_here_and_may_be_installed() {
 }
 
 #[test]
+fn a_frozen_version_is_shown_and_neither_installed_nor_an_update() {
+    let mut frozen = current("2.0.0");
+    frozen["frozen"] = json!(true);
+    let store = store(with_list(list(vec![frozen, current("1.0.0")], &[], &[])));
+    let installed = build("1.0.0", Some(AUTHOR), &[]);
+    let mark = store.mark(&installed, None, true, &host());
+    assert_eq!(mark.update, "", "a frozen version is no update");
+
+    let plugin = store.list.plugin("example").expect("the plugin is listed");
+    let fits: Vec<_> = plugin
+        .versions
+        .iter()
+        .map(|release| {
+            let view = store.version_view(plugin, release, None, &host());
+            (view.version, view.fit)
+        })
+        .collect();
+    assert_eq!(
+        fits,
+        [
+            ("2.0.0".to_string(), StoreFit::Frozen),
+            ("1.0.0".to_string(), StoreFit::Fits),
+        ]
+    );
+
+    let running = build("2.0.0", Some(AUTHOR), &[]);
+    let mark = store.mark(&running, None, true, &host());
+    assert!(!mark.is_unlisted, "a frozen version is still listed");
+    assert_eq!(store.check_runs(&running), Ok(()));
+}
+
+#[test]
 fn only_a_plugin_of_the_store_is_said_to_be_no_longer_listed() {
     let dropped = build("0.9.0", Some(AUTHOR), &[]);
     let never_read = store(Saved::default());

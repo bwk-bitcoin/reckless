@@ -284,6 +284,8 @@ Reckless (`TRUSTED_KEYS`, `plugin-format/src/trusted.rs`), as its author or as a
 - A bundle downloaded must have the size, SHA-256, digest, id, version and author the list
   gives. A version is installed only when it was built for exactly this plugin interface version
   and for this system. None is installed by itself.
+- A version with `frozen = true` in the plugin repo is shown and not installed from the store, nor
+  offered as an update. It keeps running where it is installed.
 - A new plugin is added off. An update of one that runs is used once it is turned off and on.
 - A malicious build is stopped, and so is one whose review or author signature was made by a key
   now disabled, unless another trusted key signed it. That happens when a list arrives, and at

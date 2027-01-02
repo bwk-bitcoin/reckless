@@ -119,6 +119,26 @@ fn what_has_no_address_is_in_the_repo_and_not_listed() {
 }
 
 #[test]
+fn a_frozen_version_stays_listed_and_frozen() {
+    let dir = TempDir::new().expect("repo dir");
+    let root = dir.path();
+    let bundle = signed(&unsigned("1.0.0"), 1);
+    add(root, &bundle, URL).expect("add a version");
+    complete(root);
+    let index = read(root).expect("the repo is valid");
+    assert!(!index.plugins[0].versions[0].details.frozen);
+    replace(
+        root,
+        "1.0.0.toml",
+        "access = []",
+        "access = []\nfrozen = true",
+    );
+    add(root, &reviewed(&bundle, 2), URL).expect("add its review");
+    let listed = read(root).expect("the repo is valid").listed();
+    assert!(listed.plugins[0].versions[0].details.frozen);
+}
+
+#[test]
 fn a_repo_that_says_something_wrong_is_refused() {
     for (file, from, to, fragment) in [
         ("plugin.toml", "name = ", "title = ", "missing field `name`"),

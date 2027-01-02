@@ -2324,6 +2324,9 @@ store-read-failed
 store-reason-installed
 => "This version is installed."
 => "Esta versión está instalada.";;
+store-reason-frozen
+=> "This version is frozen: it can no longer be installed from the store."
+=> "Esta versión está congelada: ya no se puede instalar desde la tienda.";;
 store-reason-interface
 => "This version was built for another version of Reckless."
 => "Esta versión se hizo para otra versión de Reckless.";;
@@ -2342,6 +2345,7 @@ store-updated-at => "Last updated: %1" => "Última actualización: %1"
 store-updating => "Updating the plugins list…" => "Actualizando la lista de plugins…"
 store-version => "Version" => "Versión"
 store-version-installed => "%1 (installed)" => "%1 (instalada)"
+store-version-frozen => "%1 (frozen)" => "%1 (congelada)"
 store-version-interface
 => "%1 (for another version of Reckless)"
 => "%1 (para otra versión de Reckless)";;

@@ -2357,9 +2357,14 @@ store-version => "Version"
 
 store-version-installed => "%1 (installed)"
 
+store-version-frozen => "%1 (frozen)"
+
 store-version-interface => "%1 (for another version of Reckless)"
 
 store-version-platform => "%1 (not for this system)"
+
+store-reason-frozen
+=> "This version is frozen: it can no longer be installed from the store.";;
 
 store-reason-interface => "This version was built for another version of Reckless."
 

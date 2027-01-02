@@ -1883,12 +1883,14 @@ mod ffi {
         Translation,
     }
 
-    /// Whether a version runs on this Reckless.
+    /// Whether the store can install a version on this Reckless.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum StoreFit {
         Fits,
         OtherInterface,
         OtherPlatform,
+        /// Its author or the store does not let it be installed any more.
+        Frozen,
     }
 
     /// One version of a listed plugin.

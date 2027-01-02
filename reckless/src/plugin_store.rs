@@ -290,7 +290,8 @@ impl Store {
     fn update(&self, installed: &Build, host: &Compatibility) -> Option<&Release> {
         let plugin = self.list.plugin(installed.id)?;
         plugin.versions.iter().find(|release| {
-            compare_versions(&release.version, installed.version).is_gt()
+            !release.details.frozen
+                && compare_versions(&release.version, installed.version).is_gt()
                 && matches!(file_for(release, host), Ok(file) if matches!(
                     self.admit(&listed(plugin, release, file), Some(installed), true),
                     PluginAdmission::Install | PluginAdmission::Confirm
@@ -392,6 +393,9 @@ fn install(
         .iter()
         .find(|release| release.version == version)
         .ok_or("the version is not listed")?;
+    if release.details.frozen {
+        return Err("this version is frozen: it cannot be installed from the store".into());
+    }
     let file =
         file_for(release, host).map_err(|_| "this version is not built for this Reckless")?;
     let (_, local) = list_url();
@@ -473,7 +477,11 @@ impl Store {
             author_key: release.details.author_key.to_string(),
             access: granted(&release.details.access.iter().copied().collect()),
             changes: release.details.changes.clone(),
-            fit: found.err().unwrap_or(StoreFit::Fits),
+            fit: match found {
+                _ if release.details.frozen => StoreFit::Frozen,
+                Ok(_) => StoreFit::Fits,
+                Err(misfit) => misfit,
+            },
             iid: file
                 .and_then(|file| file.target.as_ref())
                 .map(|target| target.iid.clone())

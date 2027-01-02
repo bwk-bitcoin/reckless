@@ -74,6 +74,11 @@ auto versionName(const StoreVersion &version) -> QString {
         return TR("store-version-interface").arg(name);
     case StoreFit::OtherPlatform:
         return TR("store-version-platform").arg(name);
+    case StoreFit::Frozen:
+        if (!version.is_installed) {
+            return TR("store-version-frozen").arg(name);
+        }
+        break;
     case StoreFit::Fits:
         break;
     }
@@ -424,6 +429,8 @@ auto StoreFlow::refusal(const StoreVersion &version) const -> QString {
         return TR("store-reason-interface");
     case StoreFit::OtherPlatform:
         return TR("store-reason-platform");
+    case StoreFit::Frozen:
+        return TR("store-reason-frozen");
     case StoreFit::Fits:
         break;
     }
