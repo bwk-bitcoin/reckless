@@ -14,6 +14,7 @@
 #include <QPair>
 #include <QPluginLoader>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtLogging>
@@ -70,7 +71,8 @@ inline auto libraryCompatibility(const QByteArray &library) -> BundleCompatibili
 }
 
 inline auto bundleManifest(const QString &id, const QString &name, const QString &library,
-                           const BundleCompatibility &compatibility) -> QByteArray {
+                           const BundleCompatibility &compatibility, const QStringList &access = {})
+    -> QByteArray {
     QJsonObject declared{{QStringLiteral("iid"), compatibility.iid},
                          {QStringLiteral("target_os"), QLatin1String(BUNDLE_TARGET_OS)},
                          {QStringLiteral("target_arch"), QLatin1String(BUNDLE_TARGET_ARCH)},
@@ -87,7 +89,7 @@ inline auto bundleManifest(const QString &id, const QString &name, const QString
                          {QStringLiteral("description"), name},
                          {QStringLiteral("author"), QStringLiteral("Reckless tests")},
                          {QStringLiteral("capabilities"), QJsonArray()},
-                         {QStringLiteral("access"), QJsonArray()},
+                         {QStringLiteral("access"), QJsonArray::fromStringList(access)},
                          {QStringLiteral("entry"), entry},
                          {QStringLiteral("translations"), QJsonArray()},
                          {QStringLiteral("app_translations"), QJsonArray()}};
@@ -166,13 +168,14 @@ inline auto storedZip(const QList<QPair<QString, QByteArray>> &entries) -> QByte
     return archive;
 }
 
-// Imports `library` as the plugin `id`, its manifest declaring `compatibility`.
-inline auto installBundle(const QString &id, const QString &name, const QByteArray &library,
-                          const BundleCompatibility &compatibility) -> PluginInstallResult {
+// Imports `library` as the plugin `id`, its manifest declaring `compatibility` and `access`.
+inline auto installDeclared(const QString &id, const QString &name, const QByteArray &library,
+                            const BundleCompatibility &compatibility,
+                            const QStringList &access = {}) -> PluginInstallResult {
     auto payload = QStringLiteral("payload/lib%1.so").arg(id);
-    auto archive = storedZip(
-        {{QStringLiteral("manifest.json"), bundleManifest(id, name, payload, compatibility)},
-         {payload, library}});
+    auto archive = storedZip({{QStringLiteral("manifest.json"),
+                               bundleManifest(id, name, payload, compatibility, access)},
+                              {payload, library}});
     QTemporaryDir directory;
     QFile bundle(directory.filePath(QStringLiteral("bundle.zip")));
     if (!directory.isValid() || !bundle.open(QIODevice::WriteOnly) ||
@@ -184,9 +187,9 @@ inline auto installBundle(const QString &id, const QString &name, const QByteArr
 }
 
 // Imports `library` as the plugin `id`, its manifest declaring what the library does.
-inline auto installBundle(const QString &id, const QString &name, const QByteArray &library)
-    -> PluginInstallResult {
-    return installBundle(id, name, library, libraryCompatibility(library));
+inline auto installBundle(const QString &id, const QString &name, const QByteArray &library,
+                          const QStringList &access = {}) -> PluginInstallResult {
+    return installDeclared(id, name, library, libraryCompatibility(library), access);
 }
 
 } // namespace smoke

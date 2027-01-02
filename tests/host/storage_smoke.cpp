@@ -285,7 +285,8 @@ auto sha256(const QByteArray &bytes) -> QString {
 }
 
 void installFixture(const QString &plugin_id, const QByteArray &library) {
-    auto installed = installBundle(plugin_id, QStringLiteral("Storage fixture"), library);
+    auto installed = installBundle(plugin_id, QStringLiteral("Storage fixture"), library,
+                                   {QStringLiteral("saved_data")});
     if (!installed.is_ok) {
         qFatal("storage smoke: fixture install failed: %s", installed.error.c_str());
     }
@@ -453,18 +454,18 @@ void externalUpgrade(HostImpl *host, PluginRegistry *registry, const QByteArray 
     require(stateGrant(hash) == PluginGrant::Unasked,
             "a new library version inherits no Saved Data grant");
     rescanPluginsAndWait(registry);
-    require(enablePluginAndWait(registry, FIXTURE_ID) && registry->pluginHash(FIXTURE_ID) == hash,
-            "the upgraded fixture loads under its new hash");
-    auto *module = fixtureModule(registry, QStringLiteral("storage.first"));
 
-    // The host asks on the first acquisition: the prompt is denied.
+    // The host asks when the plugin is enabled: the prompt is denied.
     StoragePrompts prompts;
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &prompts, &StoragePrompts::onTick,
                      Qt::UniqueConnection);
     timer.start(10);
-    ExternalStorageConsumer after(host, module, QStringLiteral("external-upgraded"));
+    require(enablePluginAndWait(registry, FIXTURE_ID) && registry->pluginHash(FIXTURE_ID) == hash,
+            "the upgraded fixture loads under its new hash");
     timer.stop();
+    auto *module = fixtureModule(registry, QStringLiteral("storage.first"));
+    ExternalStorageConsumer after(host, module, QStringLiteral("external-upgraded"));
     require(stateGrant(hash) == PluginGrant::Denied, "the denied prompt is saved for the new hash");
     require(discovery(after) == QStringLiteral("denied"),
             "the upgraded library is refused until its own grant is allowed");

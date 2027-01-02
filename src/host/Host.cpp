@@ -472,6 +472,11 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
         return plugin::Access{
             .account = true, .labels = true, .psbts = true, .keys = true, .state = true};
     }
+    auto declared = registry->pluginAccess(known->pluginId);
+    if (!pluginaccess::isEmpty(pluginaccess::missing(wanted, declared))) {
+        qWarning() << "plugin access not declared by the manifest of" << known->pluginId;
+    }
+    wanted = pluginaccess::common(wanted, declared);
     auto revision = m_caller_revisions.value(caller);
     // Read once: the save below is refused if the plugin was removed since.
     auto request = readGrantRequest(caller, *known);
@@ -497,8 +502,7 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
                        .psbts = wanted.psbts && answers.psbts == PluginGrant::Unasked,
                        .keys = wanted.keys && answers.keys == PluginGrant::Unasked,
                        .state = wanted.state && answers.state == PluginGrant::Unasked};
-    if ((ask.account || ask.labels || ask.psbts || ask.keys || ask.state) &&
-        m_access_modal == nullptr) {
+    if (!pluginaccess::isEmpty(ask) && m_access_modal == nullptr) {
         auto asked = askAccess(caller, *known, *request, ask);
         if (self == nullptr || !asked.has_value() || !callerCurrent(caller, *known, revision)) {
             return {};
@@ -510,11 +514,7 @@ auto HostImpl::requestAccessChecked(IModule *caller, plugin::Access wanted)
     if (request->grant_revision != ::app_plugin_access_revision()) {
         return {};
     }
-    return plugin::Access{.account = answers.account == PluginGrant::Allowed,
-                          .labels = answers.labels == PluginGrant::Allowed,
-                          .psbts = answers.psbts == PluginGrant::Allowed,
-                          .keys = answers.keys == PluginGrant::Allowed,
-                          .state = answers.state == PluginGrant::Allowed};
+    return pluginaccess::common(pluginaccess::allowed(answers), declared);
 }
 
 auto HostImpl::storedAccess(IModule *caller) -> std::optional<plugin::Access> {
@@ -536,11 +536,8 @@ auto HostImpl::storedAccess(IModule *caller) -> std::optional<plugin::Access> {
     if (request.grant_revision != ::app_plugin_access_revision()) {
         return {};
     }
-    return plugin::Access{.account = request.access.account == PluginGrant::Allowed,
-                          .labels = request.access.labels == PluginGrant::Allowed,
-                          .psbts = request.access.psbts == PluginGrant::Allowed,
-                          .keys = request.access.keys == PluginGrant::Allowed,
-                          .state = request.access.state == PluginGrant::Allowed};
+    return pluginaccess::common(pluginaccess::allowed(request.access),
+                                registry->pluginAccess(known->pluginId));
 }
 
 auto HostImpl::askAccess(IModule *caller, const plugin::Caller &known,
@@ -551,9 +548,15 @@ auto HostImpl::askAccess(IModule *caller, const plugin::Caller &known,
     }
     auto self = QPointer<HostImpl>(this);
     auto *registry = AppController::get()->pluginRegistry();
+    modal::PluginAccessPrompt::Changes changes;
+    if (auto answered = registry->answeredAccess(known.pluginId); answered.has_value()) {
+        changes = {.added = pluginaccess::missing(ask, *answered),
+                   .removed =
+                       pluginaccess::missing(*answered, registry->pluginAccess(known.pluginId))};
+    }
     auto *prompt = new modal::PluginAccessPrompt(
         registry->pluginName(known.pluginId), registry->pluginVersion(known.pluginId),
-        request.access, request.storage_epoch, request.grant_version, ask);
+        request.access, request.storage_epoch, request.grant_version, ask, changes);
     execAccessModal(caller, prompt);
     auto savedAnswer = prompt->saved();
     auto error = prompt->error();
@@ -691,6 +694,10 @@ auto HostImpl::storage(IModule *caller) -> IStorage * {
             self->m_active_calls.remove(caller);
         }
     });
+    if (!registry->pluginAccess(known->pluginId).state) {
+        qWarning() << "Host: saved data not declared by the manifest of" << known->pluginId;
+        return nullptr;
+    }
     auto revision = m_caller_revisions.value(caller);
     // Asked here; the Rust session checks the answer on every request.
     if (!requestAccessChecked(caller, {.state = true}).has_value()) {

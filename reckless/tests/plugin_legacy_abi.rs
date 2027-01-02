@@ -37,6 +37,8 @@ fn legacy_bundles_of_incompatible_abis_never_enable() {
             "app_catalogs": [],
             "digest": "00".repeat(32),
             "signatures": null,
+            "access": ["saved_data"],
+            "answered_access": null,
         });
         let path = data.join(plugin_bundle::PLUGINS_DIR).join(format!(
             "{}.{}",

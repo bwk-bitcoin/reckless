@@ -11,7 +11,7 @@
 //! opens, the ones it hashes.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -21,9 +21,10 @@ use base64::Engine;
 use reckless_plugin_format::{
     admission::Compatibility,
     bundle::{read_file, Contents},
-    manifest::{valid_name, CATALOG_PREFIX, CATALOG_SUFFIX},
+    manifest::{valid_name, Access, CATALOG_PREFIX, CATALOG_SUFFIX},
     sha256,
     signature::Signatures,
+    Hash, XOnlyPublicKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,8 +32,9 @@ use crate::{
     app_state::{self, RemovalPhase},
     config::datadir,
     ffi::{
-        AppCatalogEntry, PluginAppCatalog, PluginCatalog, PluginDescription, PluginInstallResult,
-        PluginLibraryResult, PluginMetadata, PluginMetadataField, PluginMetadataKind,
+        AppCatalogEntry, PluginAppCatalog, PluginCatalog, PluginDescription, PluginGrantedAccess,
+        PluginInstallResult, PluginLibraryResult, PluginMetadata, PluginMetadataField,
+        PluginMetadataKind,
     },
     lang_catalog,
     state_crypt::{self, SEALED_EXTENSION},
@@ -65,6 +67,11 @@ struct Bundle {
     digest: sha256::Hash,
     /// Checked when the bundle was installed. Nothing for an unsigned one.
     signatures: Option<Signatures>,
+    /// What the plugin may ask the user for.
+    access: BTreeSet<Access>,
+    /// What the version the user answered last may ask, when they are asked again for it
+    /// declares something else.
+    answered_access: Option<BTreeSet<Access>>,
 }
 
 /// A translation of the app itself, as the plugin ships it.
@@ -84,6 +91,8 @@ pub struct Opened {
     pub library: Vec<u8>,
     pub catalogs: Vec<(String, String)>,
     pub app_catalogs: Vec<AppCatalog>,
+    pub access: BTreeSet<Access>,
+    pub answered_access: Option<BTreeSet<Access>>,
 }
 
 fn bundle_path(id: &str) -> Result<PathBuf, String> {
@@ -131,7 +140,43 @@ fn sealed(contents: Contents) -> Result<Bundle, String> {
         app_catalogs,
         digest: contents.digest,
         signatures: contents.signatures,
+        access: contents.manifest.access.into_iter().collect(),
+        answered_access: None,
     })
+}
+
+impl Bundle {
+    /// The library's sha256, hex, which the access answers are kept by.
+    fn library_hash(&self) -> Result<String, String> {
+        let library = BASE64_STANDARD
+            .decode(self.library.as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(sha256::Hash::hash(&library).to_string())
+    }
+
+    fn author(&self) -> Option<XOnlyPublicKey> {
+        self.signatures
+            .as_ref()
+            .map(|signatures| signatures.author.key)
+    }
+}
+
+/// Keeps in `bundle` what the user last answered for, to show what changes, when it
+/// replaces `installed`. Answers the library whose answers it takes: the one replaced, when
+/// its author and its access are the same.
+fn replace_access(bundle: &mut Bundle, installed: &Bundle) -> Result<Option<String>, String> {
+    let hash = installed.library_hash()?;
+    let answered = app_state::has_plugin_answers(&hash);
+    let previous = if answered {
+        Some(&installed.access)
+    } else {
+        installed.answered_access.as_ref()
+    };
+    bundle.answered_access = previous.filter(|access| **access != bundle.access).cloned();
+    let same = bundle.access == installed.access
+        && bundle.author().is_some()
+        && bundle.author() == installed.author();
+    Ok((answered && same).then_some(hash))
 }
 
 /// Seals the plugin bundle at `path` into the state once its library is admitted for
@@ -142,16 +187,37 @@ pub fn install(path: &Path, host: &Compatibility) -> Result<String, String> {
     let in_bundle = |e: String| format!("{}: {e}", path.display());
     let contents = Contents::read(&bytes, Some(host)).map_err(in_bundle)?;
     let id = contents.manifest.id.clone();
+    let hash = sha256::Hash::hash(&contents.library).to_string();
     let bundle = sealed(contents).map_err(in_bundle)?;
-    let text = serde_json::to_string(&bundle).map_err(|e| e.to_string())?;
+    if let Some(answered) = publish(&id, bundle)? {
+        // Without them the user is only asked again.
+        if let Err(error) = app_state::keep_plugin_answers(&id, &answered, &hash) {
+            log::error!("the access answers of plugin '{id}' were not kept: {error}");
+        }
+    }
+    Ok(id)
+}
+
+/// Seals `bundle` as the plugin `id`. Answers the library whose access answers it takes.
+fn publish(id: &str, mut bundle: Bundle) -> Result<Option<String>, String> {
     let _publication = state_crypt::publication_guard();
     let _state = crate::storage::app_state_lock(&datadir())?;
-    if crate::app_state::plugin_removal_pending(&id)? {
+    if crate::app_state::plugin_removal_pending(id)? {
         return Err("plugin removal must be completed before reinstalling".into());
     }
+    let path = bundle_path(id)?;
+    let mut answered = None;
+    if path.exists() {
+        match read_bundle(&path).and_then(|installed| replace_access(&mut bundle, &installed)) {
+            Ok(hash) => answered = hash,
+            // It is replaced all the same, as a new plugin.
+            Err(error) => log::error!("plugin bundle: {error}"),
+        }
+    }
+    let text = serde_json::to_string(&bundle).map_err(|e| e.to_string())?;
     fs::create_dir_all(datadir().join(PLUGINS_DIR)).map_err(|error| error.to_string())?;
-    state_crypt::write_state_durable(&bundle_path(&id)?, &text)?;
-    Ok(id)
+    state_crypt::write_state_durable(&path, &text)?;
+    Ok(answered)
 }
 
 fn read_bundle(path: &Path) -> Result<Bundle, String> {
@@ -302,7 +368,19 @@ pub fn open(id: &str) -> Result<Opened, String> {
         library,
         catalogs: bundle.catalogs.into_iter().collect(),
         app_catalogs: bundle.app_catalogs,
+        access: bundle.access,
+        answered_access: bundle.answered_access,
     })
+}
+
+fn granted(access: &BTreeSet<Access>) -> PluginGrantedAccess {
+    PluginGrantedAccess {
+        account: access.contains(&Access::Accounts),
+        labels: access.contains(&Access::Labels),
+        psbts: access.contains(&Access::Psbts),
+        keys: access.contains(&Access::Keys),
+        state: access.contains(&Access::SavedData),
+    }
 }
 
 /// Checked again: this version of the app may have other texts than the one that
@@ -393,6 +471,9 @@ pub fn plugin_library(plugin_id: String) -> PluginLibraryResult {
             is_ok: true,
             library_name: opened.library_name,
             library: opened.library,
+            access: granted(&opened.access),
+            has_answered_access: opened.answered_access.is_some(),
+            answered_access: granted(&opened.answered_access.unwrap_or_default()),
             catalogs: opened
                 .catalogs
                 .into_iter()
@@ -405,6 +486,9 @@ pub fn plugin_library(plugin_id: String) -> PluginLibraryResult {
             is_ok: false,
             library_name: String::new(),
             library: Vec::new(),
+            access: granted(&BTreeSet::new()),
+            has_answered_access: false,
+            answered_access: granted(&BTreeSet::new()),
             catalogs: Vec::new(),
             app_catalogs: Vec::new(),
             error,

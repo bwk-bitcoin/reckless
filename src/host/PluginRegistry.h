@@ -17,6 +17,7 @@
 #include "host/PluginStateJob.h"
 #include "i18n/I18nManager.h"
 #include "interfaces/module.h"
+#include "interfaces/types.h"
 
 class PluginLibrary;
 class QEventLoop;
@@ -111,6 +112,13 @@ public:
     // The sha256 (hex) of the external plugin's library as it was last loaded, empty
     // for a built-in plugin or one never loaded.
     [[nodiscard]] auto pluginHash(const QString &plugin_id) const -> QString;
+    // What the plugin's manifest declares, everything for a built-in one. Nothing for an
+    // external plugin never loaded.
+    [[nodiscard]] auto pluginAccess(const QString &plugin_id) const -> plugin::Access;
+    // What the version the user answered last declared, when the plugin declares something
+    // else and the user is asked again.
+    [[nodiscard]] auto answeredAccess(const QString &plugin_id) const
+        -> std::optional<plugin::Access>;
     [[nodiscard]] auto pluginVersion(const QString &plugin_id) const -> QString;
     // Who `module` is, as the host stamps it on its IAccount and IKeys calls. Empty for
     // a module no active plugin owns.
@@ -199,6 +207,9 @@ private:
         QString load_error;
         // The library's sha256, taken before it was loaded.
         QString plugin_hash;
+        // What the manifest of that library declares.
+        plugin::Access access;
+        std::optional<plugin::Access> answered_access;
         QMap<QString, QString> meta;
         // The description its own catalogs give, by locale.
         QHash<QString, QString> descriptions;

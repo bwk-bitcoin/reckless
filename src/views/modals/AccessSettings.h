@@ -6,6 +6,7 @@
 #include <reckless.h>
 
 #include "catalog/containers/Modal.h"
+#include "interfaces/types.h"
 
 namespace catalog {
 class Button;
@@ -22,8 +23,8 @@ class QWidget;
 namespace modal {
 
 // What an external plugin may use, in a modal over the Settings tab
-// (ws-plaude/silent#128): one row per library version answered, its Accounts and Keys
-// grants changed at once, and Forget, after which the plugin is asked again on its next
+// (ws-plaude/silent#128): one row per library version answered, the grants it declares or
+// has an answer for changed at once, and Forget, after which the plugin is asked again on its next
 // use. The answers are read with the plugin's storage epoch when the modal opens; a
 // change refused because the plugin was removed since, or any other failed read or
 // save, shows the error and disables the rows until Try Again reads them anew. Reads and
@@ -64,6 +65,8 @@ protected:
     void save(const PluginAccess &entry);
     void resetToggles(const QString &hash);
     [[nodiscard]] auto rowSub(const PluginAccess &entry) const -> QString;
+    // What the library `hash` declares, nothing for an earlier version: it is not known.
+    [[nodiscard]] auto declared(const QString &hash) const -> plugin::Access;
     void setBusy(bool busy);
     void showFailure(const QString &error);
 

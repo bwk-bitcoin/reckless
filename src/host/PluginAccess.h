@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <reckless.h>
 
+#include "interfaces/types.h"
+
 class QThread;
 
 // The user's answers to external plugin libraries, kept in the app state by library
@@ -22,6 +24,17 @@ auto history(const QString &plugin_id) -> PluginAccessHistory;
 // Saves `access` against the epoch its request or history was read with: the error,
 // empty once saved.
 auto save(const PluginAccess &access, uint64_t expected_epoch) -> QString;
+
+[[nodiscard]] auto access(const PluginGrantedAccess &granted) -> plugin::Access;
+// What the user allowed.
+[[nodiscard]] auto allowed(const PluginAccess &answers) -> plugin::Access;
+// What both give.
+[[nodiscard]] auto common(const plugin::Access &left, const plugin::Access &right)
+    -> plugin::Access;
+// What `left` gives and `right` does not.
+[[nodiscard]] auto missing(const plugin::Access &left, const plugin::Access &right)
+    -> plugin::Access;
+[[nodiscard]] auto isEmpty(const plugin::Access &access) -> bool;
 
 // Runs one read, save or storage session open on its own thread, from values copied
 // when it starts, and answers on the GUI thread with the `revision` it was given. It

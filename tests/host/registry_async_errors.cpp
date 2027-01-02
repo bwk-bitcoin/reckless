@@ -510,6 +510,9 @@ void registryAccountIdsSmoke() {
             "the accounts are known once it answered, its creator entry left out");
     require(!registry.accountIds(&module).has_value(), "a plugin without the grant is not told");
     registry.m_account_grants.insert({id, hash});
+    require(!registry.accountIds(&module).has_value(),
+            "nor one whose manifest does not declare it");
+    registry.m_records[id].access.account = true;
     require(registry.accountIds(&module) == registry.m_account_ids, "one with the grant is");
 
     registry.requestModuleInstances(&module);

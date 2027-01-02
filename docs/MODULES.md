@@ -158,7 +158,8 @@ or OS sandbox is implemented here.
 `app_translations` is for a bundle that translates the app, see
 [Translating the app](#translating-the-app).
 
-`access` lists what the plugin may ask the user for, each once: `accounts`, `labels`
+`access` lists what the plugin asks the user for, each once, see
+[Callers and access](#callers-and-access): `accounts`, `labels`
 and `psbts` (both only with `accounts`), `keys`, `saved_data`.
 
 Import reads the manifest and library without loading plugin code. Native admission
@@ -609,8 +610,8 @@ keep everything. That is the answer:
   all;
 - while the state is locked or the plugins are not loaded yet;
 - without the Accounts grant, which `accountIds()` never asks the user for: use
-  `requestAccess()` or `IPlugin::wantedAccess()`. `accountIdsChanged` also follows a change
-  of that grant.
+  `requestAccess()` or declare it in the manifest's `access`. `accountIdsChanged` also
+  follows a change of that grant.
 
 ### Callers and access
 
@@ -639,11 +640,12 @@ separate grants, kept in `~/.reckless/app.json` per library hash: **Accounts** (
 on every account), **Labels** (`IAccount::setLabel()`) and **PSBTs**
 (`IAccount::savedPsbts()`, `savedPsbt()`, `addPsbt()`, `updatePsbt()`, `setPsbtTemplate()`,
 `openSpendPsbt()`, and the `spendSaved()` and `spendClosed()` of `openSpend()`), which both
-need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The plugin names those it needs in
-`IPlugin::wantedAccess()`: the host asks the user for them in one prompt (Allow / Deny) when
-the plugin is enabled, before its modules start, and keeps the answer. A grant without an
-answer, one not named or whose prompt was closed, is asked on the first call needing it; a
-denied grant is not asked again. A refused request answers `error()` (IKeys) or returns `0` and
+need Accounts too, **Keys** (`IKeys`) and **Saved Data** (`storage()`). The manifest's `access` declares those it needs: the host asks the user for them in one prompt
+(Allow / Deny) when the plugin is enabled, before its modules start, and keeps the answer. A
+grant whose prompt was closed is asked again on the first call needing it; a denied grant is
+not. One the manifest does not declare is refused, never asked. An update signed by the same
+author and declaring the same access keeps the answers; any other is asked again, the prompt
+marking what was added and removed since the version the user answered last. A refused request answers `error()` (IKeys) or returns `0` and
 answers `error(std::nullopt, ...)` (IAccount). A plugin can ask up front, at a moment it
 picks, with `requestAccess()`. The user changes or forgets the answers in global
 Settings, Plugin Manager, Access, per library hash.
@@ -747,9 +749,9 @@ the op does not take, an unknown op or a malformed message answers `invalid_requ
   root handle is used for loading and publication, so a second process cannot
   overwrite a newer tree or publish another process's partial temp.
   The storage stays across plugin updates, while the
-  Saved Data grant stays per library hash: an update is asked again, and a rollback to
-  a version allowed before finds its data again.
-- **Grant.** `storage()` asks for the Saved Data grant when the library has no answer
+  Saved Data grant stays per library hash: an update is asked again, unless its author and
+  its access are the same, and a rollback to a version allowed before finds its data again.
+- **Grant.** `storage()` answers null unless the manifest declares `saved_data`. It asks for the Saved Data grant when the library has no answer
   yet; every request checks it again and answers `denied` without it, or `locked` while
   the app state is locked. An answer computed before the grant was withdrawn or the
   state locked is delivered as that error, never with its data.
@@ -882,7 +884,6 @@ public:
     virtual ~IPlugin() = default;
     virtual QMap<QString,QString> meta() const = 0;     // plugin id, name, version...
     virtual QList<IModule*> modules() const = 0;        // one or more
-    virtual plugin::Access wantedAccess() const;        // asked when enabled; default none
 };
 
 // A module: a unit of functionality inside a plugin. Owns its instances and their

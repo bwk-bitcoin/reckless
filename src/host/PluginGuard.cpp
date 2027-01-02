@@ -33,11 +33,6 @@ auto pluginMeta(const IPlugin *plugin) -> QMap<QString, QString> {
     return guarded(dynamic_cast<const QObject *>(plugin), [plugin] { return plugin->meta(); });
 }
 
-auto pluginWantedAccess(const IPlugin *plugin) -> plugin::Access {
-    return guarded(dynamic_cast<const QObject *>(plugin),
-                   [plugin] { return plugin->wantedAccess(); });
-}
-
 auto refusedRequest() -> ReqId {
     static ReqId next = std::numeric_limits<ReqId>::max();
     return next--;

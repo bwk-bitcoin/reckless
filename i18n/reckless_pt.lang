@@ -1575,6 +1575,7 @@ plugin-access-accounts => "Accounts" => "Contas"
 plugin-access-accounts-sub
 => "The name, coins, balance, addresses and descriptor of every account."
 => "O nome, as moedas, o saldo, os endereços e o descritor de cada conta.";;
+plugin-access-added => "New" => "Novo"
 plugin-access-current => "The version loaded now." => "A versão carregada agora."
 plugin-access-earlier => "An earlier version." => "Uma versão anterior."
 plugin-access-flow-failed
@@ -1607,12 +1608,15 @@ plugin-access-no-keys
 plugin-access-none
 => "No answer kept: Reckless asks on the plugin's next use."
 => "Nenhuma resposta mantida: o Reckless pergunta no próximo uso do plugin.";;
+plugin-access-prompt-changed
+=> "%1 (%2  v%3) asks for other access than the version you answered last:"
+=> "%1 (%2  v%3) pede acessos diferentes da versão que você respondeu por último:";;
 plugin-access-prompt-intro
 => "%1 (%2  v%3) asks to use:"
 => "%1 (%2  v%3) pede para usar:";;
 plugin-access-prompt-note
-=> "Plugins run inside Reckless: allow only one you trust. The answer is kept for this version of the plugin, an update asks again. Change it in Settings, Plugin Manager, Access."
-=> "Os plugins são executados dentro do Reckless: permita apenas os que você confia. A resposta é mantida para esta versão do plugin, uma atualização pergunta novamente. Altere-a em Configurações, Gerenciador de plugins, Acesso.";;
+=> "Plugins run inside Reckless: allow only one you trust. An update asks again only when its author or what it asks changes. Change the answer in Settings, Plugin Manager, Access."
+=> "Os plugins são executados dentro do Reckless: permita apenas os que você confia. Uma atualização só pergunta novamente se o autor ou o que ela pede mudar. Altere a resposta em Configurações, Gerenciador de plugins, Acesso.";;
 plugin-access-prompt-title
 => "Allow Plugin Access?"
 => "Permitir o acesso do plugin?";;
@@ -1638,6 +1642,7 @@ plugin-access-refused-labels
 plugin-access-refused-psbts
 => "This plugin may not use your PSBTs. Allow it in Settings, Plugin Manager, Access."
 => "Este plugin não pode usar seus PSBTs. Permita em Configurações, Gerenciador de plugins, Acesso.";;
+plugin-access-removed => "No longer asked" => "Não é mais pedido"
 plugin-access-save-failed
 => "Could not confirm access answers"
 => "Não foi possível confirmar as respostas de acesso";;
@@ -1646,8 +1651,8 @@ plugin-access-save-failed-text
 => "Não foi possível confirmar que o acesso de %1 foi salvo: %2. Este pedido foi recusado. Repita o pedido para ler as respostas salvas.";;
 plugin-access-state => "Saved Data" => "Dados salvos"
 plugin-access-state-sub
-=> "Its own data, kept encrypted with Reckless's. A new version of the plugin asks again."
-=> "Seus próprios dados, mantidos criptografados com os do Reckless. Uma nova versão do plugin pergunta novamente.";;
+=> "Its own data, kept encrypted with Reckless's."
+=> "Seus próprios dados, mantidos criptografados com os do Reckless.";;
 plugin-access-unasked => "Not asked yet: %1." => "Ainda não perguntado: %1."
 plugins-tab-closing-title => "Plugin Closing" => "Fechando o plugin"
 psbt-attempt-active => "Attempt %1, active" => "Tentativa %1, ativa"

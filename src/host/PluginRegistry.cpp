@@ -1,5 +1,6 @@
 #include "PluginRegistry.h"
 #include "Host.h"
+#include "PluginAccess.h"
 #include "PluginGuard.h"
 #include "PluginLibrary.h"
 #include "i18n/Tr.h"
@@ -521,6 +522,23 @@ auto PluginRegistry::pluginHash(const QString &plugin_id) const -> QString {
         return {};
     }
     return it->plugin_hash;
+}
+
+auto PluginRegistry::pluginAccess(const QString &plugin_id) const -> plugin::Access {
+    auto it = m_records.constFind(plugin_id);
+    if (it == m_records.constEnd()) {
+        return {};
+    }
+    if (it->builtin) {
+        return {.account = true, .labels = true, .psbts = true, .keys = true, .state = true};
+    }
+    return it->access;
+}
+
+auto PluginRegistry::answeredAccess(const QString &plugin_id) const
+    -> std::optional<plugin::Access> {
+    auto it = m_records.constFind(plugin_id);
+    return it == m_records.constEnd() ? std::nullopt : it->answered_access;
 }
 
 auto PluginRegistry::pluginVersion(const QString &plugin_id) const -> QString {
@@ -1106,6 +1124,11 @@ bool PluginRegistry::enablePlugin(const QString &plugin_id, const PluginLibraryR
                      static_cast<qsizetype>(opened.library.size()));
     record.plugin_hash =
         QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    record.access = pluginaccess::access(opened.access);
+    record.answered_access.reset();
+    if (opened.has_answered_access) {
+        record.answered_access = pluginaccess::access(opened.answered_access);
+    }
     record.catalogs.clear();
     for (const auto &catalog : opened.catalogs) {
         record.catalogs.insert(QString::fromStdString(std::string(catalog.name)),
@@ -1652,9 +1675,8 @@ void PluginRegistry::activateModule(IModule *module, const QString &plugin_id) {
     // Asked once for the whole plugin, through its first module, before any of them starts.
     if (record->external && host != nullptr && record->plugin != nullptr &&
         module == record->modules.value(0)) {
-        auto wanted = host::pluginWantedAccess(record->plugin);
-        if (wanted.account || wanted.labels || wanted.psbts || wanted.keys || wanted.state) {
-            host->requestAccess(module, wanted);
+        if (!pluginaccess::isEmpty(record->access)) {
+            host->requestAccess(module, record->access);
             // The plugin may have been stopped while the user was asked.
             if (alive == nullptr || m_stops.contains(plugin_id)) {
                 return;
@@ -1782,7 +1804,8 @@ auto PluginRegistry::readAccountIds() const -> std::optional<QStringList> {
 auto PluginRegistry::accountIds(IModule *module) const -> std::optional<QStringList> {
     auto known = caller(module);
     if (!known.has_value() ||
-        (known->external && !m_account_grants.contains({known->pluginId, known->pluginHash}))) {
+        (known->external && (!pluginAccess(known->pluginId).account ||
+                             !m_account_grants.contains({known->pluginId, known->pluginHash})))) {
         return std::nullopt;
     }
     return m_account_ids;

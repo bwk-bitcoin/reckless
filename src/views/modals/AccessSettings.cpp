@@ -167,15 +167,23 @@ void AccessSettings::showRows(const PluginAccessHistory &history) {
     for (const auto &entry : history.entries) {
         QString hash = toQString(entry.hash);
 
+        auto known = declared(hash);
+
         // Two columns: all of them on one line leave no room for the title.
         auto *left = new qontrol::Column;
         auto *right = new qontrol::Column;
-        for (const auto &[column, grant, which, label] :
-             {std::tuple{left, entry.account, GRANT_ACCOUNT, TR("plugin-access-accounts")},
-              std::tuple{left, entry.labels, GRANT_LABELS, TR("plugin-access-labels")},
-              std::tuple{left, entry.psbts, GRANT_PSBTS, TR("plugin-access-psbts")},
-              std::tuple{right, entry.keys, GRANT_KEYS, TR("plugin-access-keys")},
-              std::tuple{right, entry.state, GRANT_STATE, TR("plugin-access-state")}}) {
+        for (const auto &[column, declares, grant, which, label] :
+             {std::tuple{left, known.account, entry.account, GRANT_ACCOUNT,
+                         TR("plugin-access-accounts")},
+              std::tuple{left, known.labels, entry.labels, GRANT_LABELS,
+                         TR("plugin-access-labels")},
+              std::tuple{left, known.psbts, entry.psbts, GRANT_PSBTS, TR("plugin-access-psbts")},
+              std::tuple{right, known.keys, entry.keys, GRANT_KEYS, TR("plugin-access-keys")},
+              std::tuple{right, known.state, entry.state, GRANT_STATE,
+                         TR("plugin-access-state")}}) {
+            if (!declares && grant == PluginGrant::Unasked) {
+                continue;
+            }
             auto *toggle = grantToggle(grant, hash, which);
             connect(toggle, &QCheckBox::clicked, this, &AccessSettings::onGrantClicked,
                     qontrol::UNIQUE);
@@ -253,12 +261,14 @@ auto AccessSettings::rowSub(const PluginAccess &entry) const -> QString {
     QString sub = hash == m_plugin_registry->pluginHash(m_id) ? TR("plugin-access-current")
                                                               : TR("plugin-access-earlier");
     QStringList unasked;
-    for (const auto &[grant, label] : {std::pair{entry.account, TR("plugin-access-accounts")},
-                                       std::pair{entry.labels, TR("plugin-access-labels")},
-                                       std::pair{entry.psbts, TR("plugin-access-psbts")},
-                                       std::pair{entry.keys, TR("plugin-access-keys")},
-                                       std::pair{entry.state, TR("plugin-access-state")}}) {
-        if (grant == PluginGrant::Unasked) {
+    auto known = declared(hash);
+    for (const auto &[declares, grant, label] :
+         {std::tuple{known.account, entry.account, TR("plugin-access-accounts")},
+          std::tuple{known.labels, entry.labels, TR("plugin-access-labels")},
+          std::tuple{known.psbts, entry.psbts, TR("plugin-access-psbts")},
+          std::tuple{known.keys, entry.keys, TR("plugin-access-keys")},
+          std::tuple{known.state, entry.state, TR("plugin-access-state")}}) {
+        if (declares && grant == PluginGrant::Unasked) {
             unasked.append(label);
         }
     }
@@ -267,6 +277,11 @@ auto AccessSettings::rowSub(const PluginAccess &entry) const -> QString {
             QLatin1Char(' ') + TR("plugin-access-unasked").arg(unasked.join(QStringLiteral(", ")));
     }
     return sub;
+}
+
+auto AccessSettings::declared(const QString &hash) const -> plugin::Access {
+    return hash == m_plugin_registry->pluginHash(m_id) ? m_plugin_registry->pluginAccess(m_id)
+                                                       : plugin::Access{};
 }
 
 // While a read or save runs, Try Again and the rows wait disabled, the spinner shown.

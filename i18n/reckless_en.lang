@@ -1206,7 +1206,7 @@ plugin-access-keys => "Keys"
 plugin-access-state => "Saved Data"
 
 plugin-access-state-sub
-=> "Its own data, kept encrypted with Reckless's. A new version of the plugin asks again.";;
+=> "Its own data, kept encrypted with Reckless's.";;
 
 plugin-access-keys-sub
 => "Your registered keys: signing requests, xpubs and address checks.";;
@@ -1214,7 +1214,7 @@ plugin-access-keys-sub
 plugin-access-library => "Library %1…"
 
 plugin-access-prompt-note
-=> "Plugins run inside Reckless: allow only one you trust. The answer is kept for this version of the plugin, an update asks again. Change it in Settings, Plugin Manager, Access.";;
+=> "Plugins run inside Reckless: allow only one you trust. An update asks again only when its author or what it asks changes. Change the answer in Settings, Plugin Manager, Access.";;
 
 plugin-access-flow-title => "%1 Access"
 
@@ -2234,3 +2234,10 @@ send-replace-message
 => "The plugin %1 opens another transaction. The payment you are entering would be lost.";;
 
 send-replace-confirm => "Replace"
+
+plugin-access-prompt-changed
+=> "%1 (%2  v%3) asks for other access than the version you answered last:";;
+
+plugin-access-added => "New"
+
+plugin-access-removed => "No longer asked"

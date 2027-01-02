@@ -152,9 +152,10 @@ public:
     [[nodiscard]] virtual auto transactions(IModule *caller) -> ITransactions * = 0;
     // What the calling module may use. For an external plugin, asks the user for each
     // grant in `wanted` its library has no answer for yet, and saves the answer; a grant
-    // already refused is not asked again (the user changes it in Settings). The host
-    // also asks on a plugin's first IAccount or IKeys call, so asking here first is
-    // only needed to ask at a moment the plugin picks. GUI thread only.
+    // already refused is not asked again (the user changes it in Settings), one its
+    // manifest does not declare is refused without asking. The host asks for the declared
+    // ones when the plugin is enabled, and again on a call needing one left unanswered, so
+    // asking here is only needed to ask at a moment the plugin picks. GUI thread only.
     virtual auto requestAccess(IModule *caller, plugin::Access wanted) -> plugin::Access = 0;
 
     // The calling module's storage (see interfaces/storage.h): the private storage of its
@@ -162,7 +163,8 @@ public:
     // for every call of one module, bound to the caller the host knows, so no request
     // names who sends it. For an external plugin, asks the user for the Saved Data grant
     // when its library has no answer yet; every request checks the grant. Null when the
-    // caller is no active module or the storage is unavailable. GUI thread only.
+    // caller is no active module, its manifest does not declare `saved_data` or the storage
+    // is unavailable. GUI thread only.
     [[nodiscard]] virtual auto storage(IModule *caller) -> IStorage * = 0;
 
     // A module states whether it currently needs signing devices polled. The host keeps
@@ -207,12 +209,10 @@ public:
     // Reckless's own widgets for a plugin's views (interfaces/widgets.h,
     // ws-plaude/silent#121), drawn in the live theme. GUI thread only. Each is a child of
     // `parent` when one is given; the caller owns it like any widget it creates.
-    [[nodiscard]] virtual auto createQrDisplay(QWidget *parent = nullptr)
-        -> IQrDisplayWidget * = 0;
+    [[nodiscard]] virtual auto createQrDisplay(QWidget *parent = nullptr) -> IQrDisplayWidget * = 0;
     [[nodiscard]] virtual auto createScanProgress(QWidget *parent = nullptr)
         -> IScanProgressWidget * = 0;
-    [[nodiscard]] virtual auto createStepTrail(QWidget *parent = nullptr)
-        -> IStepTrailWidget * = 0;
+    [[nodiscard]] virtual auto createStepTrail(QWidget *parent = nullptr) -> IStepTrailWidget * = 0;
     // Reckless's confirmation modal (ws-plaude/silent#127): `request`'s title, message and
     // confirm button, with Cancel, window-modal over the window holding `over` (the
     // plugin's tab). Open it with open() and connect QDialog::accepted (confirmed) and

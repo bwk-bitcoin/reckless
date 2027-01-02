@@ -37,6 +37,42 @@ auto save(const PluginAccess &access, uint64_t expected_epoch) -> QString {
     return QString::fromStdString(std::string(::app_set_plugin_access(access, expected_epoch)));
 }
 
+auto access(const PluginGrantedAccess &granted) -> plugin::Access {
+    return {.account = granted.account,
+            .labels = granted.labels,
+            .psbts = granted.psbts,
+            .keys = granted.keys,
+            .state = granted.state};
+}
+
+auto allowed(const PluginAccess &answers) -> plugin::Access {
+    return {.account = answers.account == PluginGrant::Allowed,
+            .labels = answers.labels == PluginGrant::Allowed,
+            .psbts = answers.psbts == PluginGrant::Allowed,
+            .keys = answers.keys == PluginGrant::Allowed,
+            .state = answers.state == PluginGrant::Allowed};
+}
+
+auto common(const plugin::Access &left, const plugin::Access &right) -> plugin::Access {
+    return {.account = left.account && right.account,
+            .labels = left.labels && right.labels,
+            .psbts = left.psbts && right.psbts,
+            .keys = left.keys && right.keys,
+            .state = left.state && right.state};
+}
+
+auto missing(const plugin::Access &left, const plugin::Access &right) -> plugin::Access {
+    return {.account = left.account && !right.account,
+            .labels = left.labels && !right.labels,
+            .psbts = left.psbts && !right.psbts,
+            .keys = left.keys && !right.keys,
+            .state = left.state && !right.state};
+}
+
+auto isEmpty(const plugin::Access &access) -> bool {
+    return !access.account && !access.labels && !access.psbts && !access.keys && !access.state;
+}
+
 // The thread captures the job, which it outlives, and copies of the values only.
 void Job::request(uint64_t revision, const QString &plugin_id, const QString &hash) {
     start(QThread::create([this, revision, plugin_id, hash] {

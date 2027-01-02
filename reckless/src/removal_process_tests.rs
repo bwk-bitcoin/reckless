@@ -34,6 +34,9 @@ use crate::{
 
 #[path = "grant_version_process_tests.rs"]
 mod grant_version;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "kept_access_process_tests.rs"]
+mod kept_access;
 
 const ROLE: &str = "RECKLESS_REMOVAL_PROCESS_ROLE";
 const DATADIR: &str = "RECKLESS_REMOVAL_PROCESS_DATADIR";
@@ -188,6 +191,8 @@ fn process_role() {
         "pending-removal-install" => pending_removal_refuses_install_from_another_process(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         "stale-grant" => held_grant_reads_cannot_save_across_removal_and_same_hash_reinstall(),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        "kept-access" => kept_access::run(),
         other => panic!("unknown child role '{other}'"),
     }
 }
@@ -693,8 +698,13 @@ fn stale_snapshot_setter_keeps_private_data_phase() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn bundle(version: &str) -> PathBuf {
-    let library = library();
-    let found = inspect(&library, &host(), None).expect("fixture admission");
+    write_bundle(version, &bundle_bytes(version, &library(), &[]))
+}
+
+/// The bundle of `library`, asking for `access`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn bundle_bytes(version: &str, library: &[u8], access: &[&str]) -> Vec<u8> {
+    let found = inspect(library, &host(), None).expect("fixture admission");
     let manifest = json!({
         "format_version": 1,
         "id": PLUGIN,
@@ -703,7 +713,7 @@ fn bundle(version: &str) -> PathBuf {
         "description": "A plugin removed while another process runs",
         "author": "Reckless",
         "capabilities": [],
-        "access": [],
+        "access": access,
         "entry": {
             "kind": "native",
             "library": format!("payload/{LIBRARY}"),
@@ -712,16 +722,20 @@ fn bundle(version: &str) -> PathBuf {
         "translations": [],
         "app_translations": [],
     });
-    let archive = zip(&[
+    zip(&[
         ("manifest.json", manifest.to_string().as_bytes()),
-        (&format!("payload/{LIBRARY}"), &library),
-    ]);
+        (&format!("payload/{LIBRARY}"), library),
+    ])
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn write_bundle(name: &str, archive: &[u8]) -> PathBuf {
     let dir = datadir()
         .parent()
         .expect("scenario directory")
         .join("bundles");
     std::fs::create_dir_all(&dir).expect("bundle directory");
-    let path = dir.join(version);
+    let path = dir.join(name);
     std::fs::write(&path, archive).expect("write bundle fixture");
     path
 }

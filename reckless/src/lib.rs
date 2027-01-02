@@ -1820,6 +1820,12 @@ mod ffi {
         /// translates the app.
         pub library_name: String,
         pub library: Vec<u8>,
+        /// What the manifest declares: anything else is refused, never asked.
+        pub access: PluginGrantedAccess,
+        /// Whether `answered_access` is set: the user last answered for a version that
+        /// declares something else.
+        pub has_answered_access: bool,
+        pub answered_access: PluginGrantedAccess,
         pub catalogs: Vec<PluginCatalog>,
         pub app_catalogs: Vec<PluginAppCatalog>,
         pub error: String,

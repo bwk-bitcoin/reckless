@@ -828,6 +828,8 @@ fn a_refused_bundle_leaves_installed_plugins_untouched() {
         "app_catalogs": [],
         "digest": "00".repeat(32),
         "signatures": null,
+        "access": ["saved_data"],
+        "answered_access": null,
     });
     let path = state.join(plugin_bundle::PLUGINS_DIR).join(format!(
         "{}.bip138",

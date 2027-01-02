@@ -1,24 +1,5 @@
 #include "access_async_smoke.h"
 
-#include "AppController.h"
-#include "MainWindow.h"
-#include "PluginBundleFixture.h"
-#include "access_history_refresh_smoke.h"
-#include "account/AccountModule.h"
-#include "authorization_lifetime_smoke.h"
-#include "grant_freshness_smoke.h"
-#include "host/Host.h"
-#include "host/PluginAccess.h"
-#include "host/PluginRegistry.h"
-#include "interfaces/module.h"
-#include "listing_reentrancy_smoke.h"
-#include "modules/keys/KeysModule.h"
-#include "modules/multikey/MusigPlugin.h"
-#include "modules/sp/SpPlugin.h"
-#include "registry_async_errors.h"
-#include "views/modals/AccessSettings.h"
-#include "views/modals/PluginAccessPrompt.h"
-
 #include <QApplication>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -36,6 +17,34 @@
 #include <memory>
 #include <reckless.h>
 #include <sys/file.h>
+#include <utility>
+
+// The declared access and the prompt's rows, no library declares another set.
+#define private public
+#define protected public
+#include "host/PluginRegistry.h"
+#include "views/modals/PluginAccessPrompt.h"
+#undef protected
+#undef private
+
+#include "AppController.h"
+#include "MainWindow.h"
+#include "PluginBundleFixture.h"
+#include "access_history_refresh_smoke.h"
+#include "account/AccountModule.h"
+#include "authorization_lifetime_smoke.h"
+#include "catalog/SelectRow.h"
+#include "catalog/display/Badge.h"
+#include "grant_freshness_smoke.h"
+#include "host/Host.h"
+#include "host/PluginAccess.h"
+#include "interfaces/module.h"
+#include "listing_reentrancy_smoke.h"
+#include "modules/keys/KeysModule.h"
+#include "modules/multikey/MusigPlugin.h"
+#include "modules/sp/SpPlugin.h"
+#include "registry_async_errors.h"
+#include "views/modals/AccessSettings.h"
 
 namespace smoke {
 namespace {
@@ -113,7 +122,11 @@ auto prepareFixture(MainWindow *window) -> IModule * {
     auto id = QStringLiteral("removal.fixture");
     auto hash =
         QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
+    require(installBundle(id, QStringLiteral("Removal fixture"), bytes,
+                          {QStringLiteral("accounts"), QStringLiteral("labels"),
+                           QStringLiteral("psbts"), QStringLiteral("keys"),
+                           QStringLiteral("saved_data")})
+                .is_ok,
             "the native fixture installs");
     saveStateAnswer(id, hash, PluginGrant::Allowed);
     auto *controller = AppController::get();
@@ -125,8 +138,7 @@ auto prepareFixture(MainWindow *window) -> IModule * {
     window->show();
     auto *registry = controller->pluginRegistry();
     waitForScan(registry);
-    // The fixture names the Accounts, Labels and Saved Data grants: the last one is answered.
-    qputenv("RECKLESS_REMOVAL_WANTS_LABELS", "1");
+    // The fixture declares every grant: Saved Data is answered already.
     PromptDenier denier;
     RegistryJobLifetimeProbe lifetime(registry);
     lifetime.arm();
@@ -145,14 +157,13 @@ auto prepareFixture(MainWindow *window) -> IModule * {
             "native enable safely consumes a destroyed state job's owned result");
     require(registry->pluginHash(id) == hash,
             "destroying the state job preserves the exact loaded library payload hash");
-    qunsetenv("RECKLESS_REMOVAL_WANTS_LABELS");
     auto answers =
         ::app_plugin_answers(rust::String(id.toStdString()), rust::String(hash.toStdString()));
     require(denier.denied() == 1 && answers.account == PluginGrant::Denied &&
-                answers.labels == PluginGrant::Denied,
-            "enabling the plugin asks once for the grants it names, the refusal kept");
-    require(answers.state == PluginGrant::Allowed && answers.psbts == PluginGrant::Unasked,
-            "neither a grant already answered nor one it does not name is asked");
+                answers.labels == PluginGrant::Denied && answers.psbts == PluginGrant::Denied &&
+                answers.keys == PluginGrant::Denied,
+            "enabling the plugin asks once for the grants it declares, the refusal kept");
+    require(answers.state == PluginGrant::Allowed, "a grant already answered is not asked");
     std::fprintf(stdout, "State job deleted inside native grant wait; rescan serialized: OK\n");
     settle();
     return fixtureModule(registry);
@@ -340,6 +351,43 @@ void AccessDriver::onTick() {
     }
 }
 
+// A call needing a grant the manifest does not declare is refused, never asked, even when
+// the library has an answer for it.
+void undeclaredAccessRefused(PluginRegistry *registry, HostImpl *host, IModule *module) {
+    auto &record = registry->m_records[QStringLiteral("removal.fixture")];
+    auto declared = std::exchange(record.access, {.account = true});
+    PromptDenier denier;
+    auto access = host->requestAccess(module, {.keys = true, .state = true});
+    require(!access.keys && !access.state, "undeclared grants are refused, answered or not");
+    require(!host->allowed(module, host::Grant::Keys, true), "so is a call needing one");
+    require(denier.denied() == 0, "the user is not asked for an undeclared grant");
+    record.access = declared;
+    require(host->requestAccess(module, {.state = true}).state, "the declared one is back");
+}
+
+void showsAccessChanges(const QString &id, const QString &hash) {
+    auto request = ::app_plugin_access_request(rust::String(id.toStdString()),
+                                               rust::String(hash.toStdString()));
+    modal::PluginAccessPrompt prompt(QStringLiteral("Removal fixture"), QStringLiteral("1.0.0"),
+                                     request.access, request.storage_epoch, request.grant_version,
+                                     {.account = true, .labels = true},
+                                     {.added = {.labels = true}, .removed = {.keys = true}});
+    require(
+        prompt.m_account_row->isVisibleTo(&prompt) && prompt.m_labels_row->isVisibleTo(&prompt) &&
+            prompt.m_keys_row->isVisibleTo(&prompt) && !prompt.m_psbts_row->isVisibleTo(&prompt),
+        "the prompt shows what is asked and what is not asked anymore");
+    require(prompt.m_added.size() == 1 &&
+                prompt.m_labels_row->isAncestorOf(prompt.m_added.first()) &&
+                prompt.m_removed.size() == 1 &&
+                prompt.m_keys_row->isAncestorOf(prompt.m_removed.first()),
+            "only the added and the removed grants are marked");
+    prompt.m_allowed = true;
+    auto answers = prompt.withAnswer();
+    require(answers.account == PluginGrant::Allowed && answers.labels == PluginGrant::Allowed &&
+                answers.keys == request.access.keys,
+            "the answer leaves a removed grant as it was");
+}
+
 void accessAsyncSmoke() {
     MainWindow window;
     auto *module = prepareFixture(&window);
@@ -350,6 +398,8 @@ void accessAsyncSmoke() {
     auto hash = registry->pluginHash(id);
     auto *host = dynamic_cast<HostImpl *>(Host::get());
     require(host != nullptr, "the host attributes callers");
+    undeclaredAccessRefused(registry, host, module);
+    showsAccessChanges(id, hash);
     saveStateAnswer(id, hash, PluginGrant::Unasked);
     require(stateAnswer(id, hash) == PluginGrant::Unasked, "the fresh library has no answer");
 

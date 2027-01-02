@@ -216,14 +216,6 @@ public:
         return {m_module};
     }
 
-    // Named only for the test of the prompt at enable: the others answer no prompt.
-    [[nodiscard]] auto wantedAccess() const -> plugin::Access override {
-        if (std::getenv("RECKLESS_REMOVAL_WANTS_LABELS") == nullptr) {
-            return {};
-        }
-        return {.account = true, .labels = true, .state = true};
-    }
-
 private:
     RemovalModule *m_module;
 };

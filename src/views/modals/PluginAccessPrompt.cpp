@@ -5,12 +5,12 @@
 #include "catalog/SelectRow.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/ModalActions.h"
+#include "catalog/display/Badge.h"
 #include "catalog/display/Label.h"
 #include "catalog/feedback/Spinner.h"
 #include "host/PluginAccess.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
-#include "theme/Icon.h"
 
 #include <Qontrol>
 #include <common.h>
@@ -25,13 +25,15 @@ constexpr int SHORT_HASH = 16;
 } // namespace
 
 PluginAccessPrompt::PluginAccessPrompt(QString name, QString version, PluginAccess answers,
-                                       uint64_t epoch, uint64_t grant_version, plugin::Access asked)
+                                       uint64_t epoch, uint64_t grant_version, plugin::Access asked,
+                                       Changes changes)
     : m_name(std::move(name)),
       m_version(std::move(version)),
       m_answers(std::move(answers)),
       m_epoch(epoch),
       m_grant_version(grant_version),
-      m_asked(asked) {
+      m_asked(asked),
+      m_changes(changes) {
     init();
     doConnect();
     view();
@@ -40,31 +42,11 @@ PluginAccessPrompt::PluginAccessPrompt(QString name, QString version, PluginAcce
 void PluginAccessPrompt::init() {
     m_intro = new catalog::Label;
     m_intro->setWordWrap(true);
-    m_account_row = new catalog::SelectRow;
-    m_account_row->setIcon(icon::coins);
-    m_account_row->setChevron(false);
-    m_account_row->setClickable(false);
-    m_account_row->setVisible(m_asked.account);
-    m_labels_row = new catalog::SelectRow;
-    m_labels_row->setIcon(icon::pencil);
-    m_labels_row->setChevron(false);
-    m_labels_row->setClickable(false);
-    m_labels_row->setVisible(m_asked.labels);
-    m_psbts_row = new catalog::SelectRow;
-    m_psbts_row->setIcon(icon::send);
-    m_psbts_row->setChevron(false);
-    m_psbts_row->setClickable(false);
-    m_psbts_row->setVisible(m_asked.psbts);
-    m_keys_row = new catalog::SelectRow;
-    m_keys_row->setIcon(icon::key);
-    m_keys_row->setChevron(false);
-    m_keys_row->setClickable(false);
-    m_keys_row->setVisible(m_asked.keys);
-    m_state_row = new catalog::SelectRow;
-    m_state_row->setIcon(icon::folder);
-    m_state_row->setChevron(false);
-    m_state_row->setClickable(false);
-    m_state_row->setVisible(m_asked.state);
+    m_account_row = grantRow(icon::coins, &plugin::Access::account);
+    m_labels_row = grantRow(icon::pencil, &plugin::Access::labels);
+    m_psbts_row = grantRow(icon::send, &plugin::Access::psbts);
+    m_keys_row = grantRow(icon::key, &plugin::Access::keys);
+    m_state_row = grantRow(icon::folder, &plugin::Access::state);
     m_library = new catalog::Label;
     m_library->setRole(catalog::LabelRole::Caption);
     m_library->setTone(catalog::LabelTone::Muted);
@@ -76,6 +58,23 @@ void PluginAccessPrompt::init() {
     m_saving->setVisible(false);
     m_deny_btn = catalog::btnDenyAccess();
     m_allow_btn = catalog::btnAllowAccess();
+}
+
+auto PluginAccessPrompt::grantRow(IconFn icon, bool plugin::Access::*grant)
+    -> catalog::SelectRow * {
+    auto *row = new catalog::SelectRow;
+    row->setIcon(icon);
+    row->setChevron(false);
+    row->setClickable(false);
+    row->setVisible(m_asked.*grant || m_changes.removed.*grant);
+    if (m_changes.added.*grant) {
+        m_added.append(new catalog::Badge(catalog::Badge::Role::Warning));
+        row->setStatus(m_added.last());
+    } else if (m_changes.removed.*grant) {
+        m_removed.append(new catalog::Badge(catalog::Badge::Role::Off));
+        row->setStatus(m_removed.last());
+    }
+    return row;
 }
 
 void PluginAccessPrompt::doConnect() {
@@ -118,9 +117,16 @@ void PluginAccessPrompt::changeEvent(QEvent *event) {
 
 void PluginAccessPrompt::retranslateUi() {
     setWindowTitle(TR("plugin-access-prompt-title"));
+    auto intro = m_added.isEmpty() && m_removed.isEmpty() ? TR("plugin-access-prompt-intro")
+                                                          : TR("plugin-access-prompt-changed");
     m_intro->setText(
-        TR("plugin-access-prompt-intro")
-            .arg(m_name, QString::fromStdString(std::string(m_answers.plugin_id)), m_version));
+        intro.arg(m_name, QString::fromStdString(std::string(m_answers.plugin_id)), m_version));
+    for (auto *badge : std::as_const(m_added)) {
+        badge->setText(TR("plugin-access-added"));
+    }
+    for (auto *badge : std::as_const(m_removed)) {
+        badge->setText(TR("plugin-access-removed"));
+    }
     m_account_row->setTitle(TR("plugin-access-accounts"));
     m_account_row->setSub(TR("plugin-access-accounts-sub"));
     m_labels_row->setTitle(TR("plugin-access-labels"));

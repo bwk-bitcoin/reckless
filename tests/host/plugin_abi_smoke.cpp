@@ -652,7 +652,7 @@ void incompatibleImportSmoke(int version, const QByteArray &installed,
         qFatal("the import must refuse an ABI %d library declaring its own IID", version);
     }
     auto claimed =
-        installBundle(ABI1_ID, QStringLiteral("ABI fixture"), bytes, hostCompatibility());
+        installDeclared(ABI1_ID, QStringLiteral("ABI fixture"), bytes, hostCompatibility());
     if (claimed.is_ok ||
         !QString::fromUtf8(claimed.error.data(), claimed.error.size()).contains(found)) {
         qFatal("the import must refuse an ABI %d library claiming this host, found: %s", version,

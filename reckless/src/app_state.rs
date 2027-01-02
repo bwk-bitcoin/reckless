@@ -865,6 +865,30 @@ pub fn app_plugin_answers(plugin_id: String, hash: String) -> PluginAccess {
     AppState::load().plugin_answers(plugin_id, hash)
 }
 
+/// Whether the user answered anything for the library `hash`.
+pub(crate) fn has_plugin_answers(hash: &str) -> bool {
+    AppState::load()
+        .plugin_access
+        .iter()
+        .any(|entry| entry.hash == hash)
+}
+
+/// Gives the library `to` of `plugin_id` the answers kept for its library `from`, unless it
+/// has its own.
+pub(crate) fn keep_plugin_answers(plugin_id: &str, from: &str, to: &str) -> Result<(), String> {
+    let (epoch, (version, answers)) = read_for_grant(plugin_id, |state| {
+        let of = |hash: &str| state.plugin_access.iter().find(|entry| entry.hash == hash);
+        let answers = of(from).filter(|_| of(to).is_none()).cloned();
+        (state.grant_version, answers)
+    })?;
+    let Some(answers) = answers else {
+        return Ok(());
+    };
+    let mut access = PluginAccess::from(answers);
+    access.hash = to.to_string();
+    try_set_plugin_access_with_version(access, epoch, Some(version))
+}
+
 pub fn app_plugin_grants(hash: String) -> crate::ffi::PluginGrantedAccess {
     let answer = app_plugin_answers(String::new(), hash);
     crate::ffi::PluginGrantedAccess {

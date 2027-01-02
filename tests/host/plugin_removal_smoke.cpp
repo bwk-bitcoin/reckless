@@ -315,8 +315,10 @@ void checkPendingReadFailure(PluginRegistry *registry, modal::AppSettings *setti
     require(!registry->setEnabled(id, true), "registry enable cannot bypass the read failure");
     require(!::app_set_plugin_enabled(rust::String(id.toStdString()), true).empty(),
             "direct persisted enable also refuses unreadable removal state");
-    require(!installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "direct import cannot bypass the read failure");
+    require(
+        !installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+             .is_ok,
+        "direct import cannot bypass the read failure");
     PluginRegistry restarted;
     waitForRegistry(&restarted);
     require(!restarted.pluginRemovalReadError().isEmpty(),
@@ -420,8 +422,10 @@ void staleSettingsGrant(modal::AppSettings *settings, PluginRegistry *registry, 
     require(::app_begin_plugin_removal(rust::String(id.toStdString())).empty() &&
                 ::plugin_remove(rust::String(id.toStdString())).empty(),
             "real administrative removal advances the durable epoch while the view stays open");
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "same-hash reinstall clears neither the epoch nor the stale-view fence");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "same-hash reinstall clears neither the epoch nor the stale-view fence");
     if (forget) {
         allowNativeStorage(id, bytes);
         forgetAnswers(flow);
@@ -495,7 +499,8 @@ void pluginRemovalSmoke() {
                 registry->isPluginBuiltin(QStringLiteral("removal.builtin")),
             "built-in removal is refused without removing the registration");
 
-    auto installed = installBundle(id, QStringLiteral("Removal fixture"), bytes);
+    auto installed =
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")});
     require(installed.is_ok, "native bundle imports without execution");
     registry->rescanDiscoveredPlugins();
     waitForRegistry(registry);
@@ -504,8 +509,10 @@ void pluginRemovalSmoke() {
     require(probe.removed && probe.error.isEmpty(), "disabled plugin removal succeeds");
     require(read(sentinel).isEmpty(), "disabled removal never loads the library");
 
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "reinstall empty plugin");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "reinstall empty plugin");
     registry->rescanDiscoveredPlugins();
     waitForRegistry(registry);
     auto session = ::storage_session_open(rust::String(id.toStdString()), rust::String(), false);
@@ -602,8 +609,10 @@ void pluginRemovalSmoke() {
                                     : "constructor\nworker\nflush\ndestructor\n"),
             "worker completion precedes the plugin's destruction");
     require(!removalPending(id), "successful cleanup clears durable journal");
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "reinstall after successful purge");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "reinstall after successful purge");
     auto restarted = ::storage_session_open(rust::String(id.toStdString()), rust::String(), false);
     opened = storageRequest(restarted, R"({"id":"open","op":"open","storage":"private"})");
     QJsonObject inspect{{QStringLiteral("id"), QStringLiteral("inspect")},
@@ -855,8 +864,10 @@ void accessModalOverSettings(QWidget *window, modal::AppSettings *settings,
 void pluginAccessSettingsFailureSmoke(const QString &shots) {
     auto bytes = read(QStringLiteral(RECKLESS_REMOVAL_FIXTURE));
     auto id = QStringLiteral("removal.fixture");
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "access failure fixture installs without loading native code");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "access failure fixture installs without loading native code");
     auto *controller = AppController::get();
     controller->registerBuiltinPlugin(std::make_unique<MockPlugin>());
     auto *registry = controller->pluginRegistry();
@@ -880,8 +891,10 @@ void pluginAccessSettingsFailureSmoke(const QString &shots) {
 void pluginRemovalReadFailureSmoke(const QString &shots) {
     auto bytes = read(QStringLiteral(RECKLESS_REMOVAL_FIXTURE));
     auto id = QStringLiteral("removal.fixture");
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "read-failure fixture installs");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "read-failure fixture installs");
     require(::app_begin_plugin_removal(rust::String(id.toStdString())).empty(),
             "read-failure fixture has a durable pending journal");
     auto *controller = AppController::get();
@@ -986,8 +999,10 @@ void pluginRemovalReadFailureSmoke(const QString &shots) {
 void pluginRemovalUiSmoke(const QString &shots) {
     auto bytes = read(QStringLiteral(RECKLESS_REMOVAL_FIXTURE));
     auto id = QStringLiteral("removal.fixture");
-    require(installBundle(id, QStringLiteral("Removal fixture"), bytes).is_ok,
-            "UI fixture installs");
+    require(
+        installBundle(id, QStringLiteral("Removal fixture"), bytes, {QStringLiteral("saved_data")})
+            .is_ok,
+        "UI fixture installs");
     auto *controller = AppController::get();
     controller->registerBuiltinPlugin(std::make_unique<MockPlugin>());
     auto *registry = controller->pluginRegistry();
