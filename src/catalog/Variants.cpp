@@ -685,6 +685,16 @@ auto btnReadBackup() -> Button * {
         {.role = ButtonRole::Primary, .label = TR("btn-read-backup"), .width = BtnWidth::L});
 }
 
+auto btnSkipBackup() -> Button * {
+    return make(
+        {.role = ButtonRole::Default, .label = TR("btn-skip-backup"), .width = BtnWidth::Auto});
+}
+
+auto btnNextBackup() -> Button * {
+    return make(
+        {.role = ButtonRole::Primary, .label = TR("btn-next-backup"), .width = BtnWidth::Auto});
+}
+
 auto btnRestoreAccount() -> Button * {
     return make(
         {.role = ButtonRole::Primary, .label = TR("btn-restore-account"), .width = BtnWidth::L});

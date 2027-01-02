@@ -125,6 +125,8 @@ auto btnBackupAccount() -> Button *;
 auto btnSaveBackup() -> Button *;
 auto btnChooseFile() -> Button *;
 auto btnReadBackup() -> Button *;
+auto btnSkipBackup() -> Button *;
+auto btnNextBackup() -> Button *;
 auto btnRestoreAccount() -> Button *;
 // The window of an account whose saved state is unreadable.
 auto btnRecreateAccount() -> Button *;

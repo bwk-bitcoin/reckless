@@ -40,6 +40,9 @@ auto main(int argc, char *argv[]) -> int {
     if (!qEnvironmentVariableIsSet("PLASMA_INTEGRATION_USE_PORTAL")) {
         qputenv("PLASMA_INTEGRATION_USE_PORTAL", "1");
     }
+    // The desktop's file dialogs, through its portal; Qt's own where there is none. The
+    // other theme plugins one may ask for only bring fonts and colours the app sets itself.
+    qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 #endif
     host::Application app(argc, argv);
 

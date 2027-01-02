@@ -1927,11 +1927,11 @@ backup-requires-sp-scan => "Its coins and history are found again by scanning fr
 backup-requires-scan => "Its coins and history are found again from the blockchain"
 backup-requires-servers => "Servers: the backup names none, so the restored account uses the ones last used on its network. Change them in its Settings."
 restore-title => "Restore Account"
-restore-file-text => "Choose the account's backup file: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not."
+restore-file-text => "Choose the backup file of each account to restore: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not. Several can be chosen at once."
 restore-file-field => "Backup:"
 restore-no-file => "No file chosen"
 restore-open-title => "Open Account Backup"
-restore-file-filter => "Backups (*.bip138 *.json *.txt);;All files (*)"
+restore-file-filter => "Backups (*.bip138 *.bip139 *.json *.txt);;All files (*)"
 restore-open-failed => "The file is not read: %1"
 restore-choose-file => "Choose the backup file."
 restore-reading => "Reading the backup"
@@ -2241,3 +2241,11 @@ plugin-access-prompt-changed
 plugin-access-added => "New"
 
 plugin-access-removed => "No longer asked"
+
+restore-title-of => "Restore Account (%1 of %2)"
+
+restore-file-failed => "%1: %2"
+
+btn-skip-backup => "Skip This Backup"
+
+btn-next-backup => "Next Backup"

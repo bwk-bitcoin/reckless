@@ -44,8 +44,8 @@ class Column;
 
 namespace account::view {
 
-// Restores an account from its backup through `target`, a module's restore target (an
-// IAccountBackend with no account behind it): the backup file, then what inspectBackup()
+// Restores accounts, one after the other, each from its backup through `target`, a module's restore
+// target (an IAccountBackend with no account behind it): the backup file, then what inspectBackup()
 // reports it holds and needs, then restore(), which makes the account. An encrypted backup
 // asks for a key first, as Liana's decrypt modal does. A backup does not say which keys open
 // it, only their paths: the xpubs Keys caches at those paths are tried at once, asking
@@ -73,6 +73,7 @@ public slots:
     void onBackClicked();
     void onNextClicked();
     void onChooseClicked();
+    void onSkipClicked();
     void onBackupInspected(backend::RequestId request_id, const backend::BackupInfo &info);
     void onBackupLocked(backend::RequestId request_id, const QStringList &derivation_paths);
     void onRestored(backend::RequestId request_id);
@@ -96,6 +97,11 @@ public slots:
     void onNetworkChosen(int index);
 
 protected:
+    struct Backup {
+        QString path;
+        QByteArray bytes;
+    };
+
     enum class View : std::uint8_t { File, Busy, Decrypt, Review, Restored };
     // How a listed device's try goes.
     enum class DeviceStatus : std::uint8_t { Trying, Failed };
@@ -150,6 +156,10 @@ protected:
     auto viewFile() -> QWidget *;
     void showFile();
     void readBackup();
+    // Takes the next backup chosen as the current one, closing the modal after the last.
+    void nextBackup();
+    // The title, and Skip while another backup follows.
+    void refreshProgress();
 
     // Busy view
     void initBusy();
@@ -201,7 +211,7 @@ protected:
     // Review view
     void initReview();
     void connectReview();
-    auto viewReview() -> QWidget *;
+    auto viewReview() -> qontrol::Column *;
     void showReview(const backend::BackupInfo &info);
     void hideReview();
     // Restore opens once the account is named and its network known.
@@ -231,8 +241,13 @@ private:
     backend::RequestId m_cached_req = 0;
     backend::RequestId m_mnemonic_req = 0;
     backend::RequestId m_restore_req = 0;
+    // The current one.
     QByteArray m_backup;
     QString m_backup_path;
+    // The ones chosen with it, still to restore.
+    QList<Backup> m_next_backups;
+    // How many were chosen.
+    qsizetype m_chosen = 0;
     // The BIP352 scan paths whose key may open the backup: no device gives a scan key
     // (ISigner has no such request).
     QStringList m_scan_paths;
@@ -262,6 +277,7 @@ private:
     catalog::Button *m_choose = nullptr;
     catalog::Notice *m_file_error = nullptr;
     catalog::Button *m_read = nullptr;
+    catalog::Button *m_skip_file = nullptr;
     catalog::ModalActions *m_file_actions = nullptr;
 
     catalog::ModalStatus *m_busy = nullptr;
@@ -285,9 +301,10 @@ private:
     catalog::FieldGroup *m_mnemonic_fields = nullptr;
     catalog::ValidatedInput *m_mnemonic_input = nullptr;
     catalog::FieldNote *m_mnemonic_note = nullptr;
+    catalog::Button *m_skip_decrypt = nullptr;
     catalog::ModalActions *m_decrypt_actions = nullptr;
 
-    QWidget *m_review_view = nullptr;
+    qontrol::Column *m_review_view = nullptr;
     catalog::Notice *m_review_opened = nullptr;
     catalog::Label *m_review_account = nullptr;
     catalog::FieldGroup *m_review_fields = nullptr;
@@ -295,6 +312,7 @@ private:
     catalog::ComboBox *m_network_combo = nullptr;
     qontrol::Column *m_review_lists = nullptr;
     catalog::Notice *m_review_error = nullptr;
+    catalog::Button *m_skip_review = nullptr;
     catalog::Button *m_restore = nullptr;
     catalog::ModalActions *m_review_actions = nullptr;
 
@@ -303,6 +321,8 @@ private:
     // How many of the backup's PSBTs the restored account did not take, hidden for none.
     catalog::Notice *m_psbts_notice = nullptr;
     catalog::Button *m_done = nullptr;
+    // In place of Done while another backup follows.
+    catalog::Button *m_next = nullptr;
     catalog::ModalActions *m_restored_actions = nullptr;
 };
 

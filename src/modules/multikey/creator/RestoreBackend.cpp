@@ -81,6 +81,8 @@ void RestoreBackend::onTargetEvent(const QString &operation, const QJsonValue &p
 
 void RestoreBackend::onBackupInspected([[maybe_unused]] backend::RequestId request_id,
                                        const backend::BackupInfo &info) {
+    // Several backups may be restored one after the other.
+    m_restored = false;
     m_account = info.account;
     m_network = info.network;
     showBackend();

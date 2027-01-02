@@ -118,7 +118,6 @@ void RestoreAccount::changeEvent(QEvent *event) {
 }
 
 void RestoreAccount::retranslateUi() {
-    setWindowTitle(TR("restore-title"));
     m_file_text->setText(TR("restore-file-text"));
     m_file_fields->setFieldLabel(m_file_row, TR("restore-file-field"));
     if (m_backup_path.isEmpty()) {
@@ -136,6 +135,7 @@ void RestoreAccount::retranslateUi() {
     m_review_fields->setFieldLabel(m_name_input, TR("restore-name-field"));
     m_review_fields->setFieldLabel(m_network_combo, TR("restore-network-field"));
     m_network_combo->setPlaceholderText(TR("restore-choose-network"));
+    refreshProgress();
 }
 
 // ===== File view =====
@@ -146,11 +146,14 @@ void RestoreAccount::initFile() {
     m_file_text->setWordWrap(true);
     m_file_label = new catalog::Label(catalog::LabelRole::Body);
     m_file_label->setTone(catalog::LabelTone::Secondary);
+    m_file_label->setWordWrap(true);
     m_choose = catalog::btnChooseFile();
     m_file_error = new catalog::Notice(catalog::Notice::Tone::Error);
     m_file_error->setVisible(false);
     m_read = catalog::btnReadBackup();
+    m_skip_file = catalog::btnSkipBackup();
     m_file_actions = new catalog::ModalActions;
+    m_file_actions->addAction(m_skip_file);
     m_file_actions->addAction(m_read);
     m_file_fields = new catalog::FieldGroup;
 }
@@ -159,6 +162,8 @@ void RestoreAccount::connectFile() {
     connect(m_choose, &QPushButton::clicked, this, &RestoreAccount::onChooseClicked,
             qontrol::UNIQUE);
     connect(m_read, &QPushButton::clicked, this, &RestoreAccount::onNextClicked, qontrol::UNIQUE);
+    connect(m_skip_file, &QPushButton::clicked, this, &RestoreAccount::onSkipClicked,
+            qontrol::UNIQUE);
 }
 
 auto RestoreAccount::viewFile() -> QWidget * {
@@ -177,6 +182,14 @@ void RestoreAccount::showFile() {
     bool chosen = !m_backup_path.isEmpty();
     m_read->setEnabled(chosen);
     m_file_actions->setReason(chosen ? QString() : TR("restore-choose-file"));
+    if (chosen) {
+        QStringList names{QFileInfo(m_backup_path).fileName()};
+        for (const auto &backup : m_next_backups) {
+            names.append(QFileInfo(backup.path).fileName());
+        }
+        m_file_label->setText(names.join(QLatin1Char('\n')));
+    }
+    refreshProgress();
     setHeader(nullptr);
     setBody(m_file_view);
     setFooter(m_file_actions);
@@ -191,6 +204,33 @@ void RestoreAccount::readBackup() {
     showBusy(TR("restore-reading"));
     m_read_req = nextRequestId();
     m_target->inspectBackup(m_read_req, m_backup, {}, {});
+}
+
+void RestoreAccount::nextBackup() {
+    if (m_next_backups.isEmpty()) {
+        accept();
+        return;
+    }
+    clearKeys();
+    auto next = m_next_backups.takeFirst();
+    m_backup = next.bytes;
+    m_backup_path = next.path;
+    m_file_error->setVisible(false);
+    showFile();
+    readBackup();
+}
+
+void RestoreAccount::refreshProgress() {
+    setWindowTitle(m_chosen > 1
+                       ? TR("restore-title-of").arg(m_chosen - m_next_backups.size()).arg(m_chosen)
+                       : TR("restore-title"));
+    bool more = !m_next_backups.isEmpty();
+    // Before it is read, a backup is left out by choosing the others.
+    m_skip_file->setVisible(more && !m_file_error->isHidden());
+    m_skip_decrypt->setVisible(more);
+    m_skip_review->setVisible(more);
+    m_next->setVisible(more);
+    m_done->setVisible(!more);
 }
 
 // ===== Busy view =====
@@ -254,6 +294,8 @@ void RestoreAccount::initDecrypt() {
     m_options = new catalog::FoldSection(TR("restore-other-options"));
     m_decrypt_actions = new catalog::ModalActions;
     m_decrypt_actions->setBack(catalog::ModalActions::Back::Back);
+    m_skip_decrypt = catalog::btnSkipBackup();
+    m_decrypt_actions->addAction(m_skip_decrypt);
 }
 
 void RestoreAccount::connectDecrypt() {
@@ -273,6 +315,8 @@ void RestoreAccount::connectDecrypt() {
             &RestoreAccount::onMnemonicEdited, qontrol::UNIQUE);
     connect(m_decrypt_actions, &catalog::ModalActions::backClicked, this,
             &RestoreAccount::onBackClicked, qontrol::UNIQUE);
+    connect(m_skip_decrypt, &QPushButton::clicked, this, &RestoreAccount::onSkipClicked,
+            qontrol::UNIQUE);
     if (m_keys != nullptr) {
         connect(m_keys, &IKeys::spDescriptorReady, this, &RestoreAccount::onSpDescriptorReady,
                 qontrol::UNIQUE);
@@ -687,12 +731,16 @@ void RestoreAccount::initReview() {
     m_restore = catalog::btnRestoreAccount();
     m_review_actions = new catalog::ModalActions;
     m_review_actions->setBack(catalog::ModalActions::Back::Back);
+    m_skip_review = catalog::btnSkipBackup();
+    m_review_actions->addAction(m_skip_review);
     m_review_actions->addAction(m_restore);
 }
 
 void RestoreAccount::connectReview() {
     connect(m_review_actions, &catalog::ModalActions::backClicked, this,
             &RestoreAccount::onBackClicked, qontrol::UNIQUE);
+    connect(m_skip_review, &QPushButton::clicked, this, &RestoreAccount::onSkipClicked,
+            qontrol::UNIQUE);
     connect(m_name_input, &QLineEdit::textEdited, this, &RestoreAccount::onNameEdited,
             qontrol::UNIQUE);
     connect(m_network_combo, &QComboBox::currentIndexChanged, this,
@@ -703,7 +751,7 @@ void RestoreAccount::connectReview() {
             qontrol::UNIQUE);
 }
 
-auto RestoreAccount::viewReview() -> QWidget * {
+auto RestoreAccount::viewReview() -> qontrol::Column * {
     m_review_fields->addField(TR("restore-name-field"), m_name_input)
         ->addField(TR("restore-network-field"), m_network_combo);
     auto *review = (new qontrol::Column)
@@ -743,6 +791,11 @@ void RestoreAccount::showReview(const backend::BackupInfo &info) {
         m_review_lists->push(notice);
     }
     m_review_error->setVisible(false);
+    // Back from the restored view of the backup before.
+    if (m_extras != nullptr && m_extras->parentWidget() == m_restored_view) {
+        m_restored_view->take(m_extras);
+        m_review_view->insert(m_review_view->layout()->indexOf(m_review_error), m_extras);
+    }
     refreshRestore();
     setHeader(nullptr);
     setBody(m_review_view);
@@ -798,11 +851,14 @@ void RestoreAccount::initRestored() {
     m_psbts_notice->setVisible(false);
     m_done = catalog::btnDone();
     m_restored_actions = new catalog::ModalActions;
+    m_next = catalog::btnNextBackup();
+    m_restored_actions->addAction(m_next);
     m_restored_actions->addAction(m_done);
 }
 
 void RestoreAccount::connectRestored() {
     connect(m_done, &QPushButton::clicked, this, &RestoreAccount::onNextClicked, qontrol::UNIQUE);
+    connect(m_next, &QPushButton::clicked, this, &RestoreAccount::onNextClicked, qontrol::UNIQUE);
     connect(m_target, &backend::IService::valueEvent, this, &RestoreAccount::onTargetEvent,
             qontrol::UNIQUE);
 }
@@ -891,7 +947,7 @@ void RestoreAccount::onNextClicked() {
         restoreBackup();
         break;
     case View::Restored:
-        accept();
+        nextBackup();
         break;
     case View::Busy:
     case View::Decrypt:
@@ -900,24 +956,40 @@ void RestoreAccount::onNextClicked() {
 }
 
 void RestoreAccount::onChooseClicked() {
-    auto path = QFileDialog::getOpenFileName(this, TR("restore-open-title"), QDir::homePath(),
-                                             TR("restore-file-filter"));
-    if (path.isEmpty()) {
+    auto paths = QFileDialog::getOpenFileNames(this, TR("restore-open-title"), QDir::homePath(),
+                                               TR("restore-file-filter"));
+    if (paths.isEmpty()) {
         return;
     }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        m_file_error->setText(TR("restore-open-failed").arg(file.errorString()));
-        m_file_error->setVisible(true);
-        refit();
-        return;
+    QList<Backup> backups;
+    for (const auto &path : paths) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            m_file_error->setText(TR("restore-file-failed")
+                                      .arg(QFileInfo(path).fileName(),
+                                           TR("restore-open-failed").arg(file.errorString())));
+            m_file_error->setVisible(true);
+            refreshProgress();
+            refit();
+            return;
+        }
+        backups.append({.path = path, .bytes = file.readAll()});
     }
-    m_backup = file.readAll();
-    m_backup_path = path;
-    m_file_label->setText(QFileInfo(path).fileName());
+    auto first = backups.takeFirst();
+    m_backup = first.bytes;
+    m_backup_path = first.path;
+    m_next_backups = backups;
+    m_chosen = paths.size();
     m_file_error->setVisible(false);
     showFile();
     refit();
+}
+
+void RestoreAccount::onSkipClicked() {
+    if (m_view == View::Decrypt) {
+        leaveDecrypt();
+    }
+    nextBackup();
 }
 
 void RestoreAccount::onBackupInspected(backend::RequestId request_id,
@@ -1028,7 +1100,8 @@ void RestoreAccount::onServiceError(backend::RequestId request_id, const QString
     // A failed read goes back to the file, a failed restore back to the review.
     if (request_id == m_read_req) {
         m_read_req = 0;
-        m_file_error->setText(message);
+        m_file_error->setText(
+            TR("restore-file-failed").arg(QFileInfo(m_backup_path).fileName(), message));
         m_file_error->setVisible(true);
         showFile();
     } else if (request_id == m_restore_req) {

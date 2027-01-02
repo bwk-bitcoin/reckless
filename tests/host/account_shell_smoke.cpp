@@ -968,6 +968,30 @@ void pickEntry(modal::AccountType &picker, const QString &type, const QString &e
     require(!picker.isVisible(), "a started entry closes the picker");
 }
 
+// Backups chosen together are restored in turn: one that is none is said so and skipped.
+void restoresInTurn() {
+    using View = account::view::RestoreAccount::View;
+    auto modal = restoreModal(QStringLiteral("musig"), MULTIKEY_DESCRIPTOR);
+    modal->m_next_backups = {
+        {.path = QStringLiteral("/backups/broken.json"), .bytes = "broken"},
+        {.path = QStringLiteral("/backups/last.txt"), .bytes = MULTIKEY_DESCRIPTOR}};
+    modal->m_chosen = 3;
+    modal->showFile();
+    require(modal->m_skip_file->isHidden(), "nothing is skipped before it is read");
+    modal->onNextClicked();
+    waitFor([&modal] { return modal->m_view == View::Review; }, "the first backup is reviewed");
+    require(modal->windowTitle() == TR("restore-title-of").arg(1).arg(3),
+            "the title counts the backups");
+    modal->onSkipClicked();
+    waitFor([&modal] { return modal->m_view == View::File; }, "the broken backup is refused");
+    require(!modal->m_file_error->isHidden() && !modal->m_skip_file->isHidden(),
+            "its error is shown, and it can be skipped");
+    modal->onSkipClicked();
+    waitFor([&modal] { return modal->m_view == View::Review; }, "the last backup is reviewed");
+    require(modal->m_skip_review->isHidden() && modal->m_file_error->isHidden(),
+            "nothing follows the last one");
+}
+
 // The restore `modal` opened from the picker reads a backup of its own kind, `own` of the
 // account `id`, opened with `key`, and refuses `other`, a backup of another kind opened
 // with `other_key`.
@@ -1475,6 +1499,7 @@ void builtinBackups() {
     decryptWithDevice(QStringLiteral("musig"), multikeyBackup, MULTIKEY_PATH, MULTIKEY_XPUB,
                       SP_XPUB, createOnlyModule);
     droppedDataWarned();
+    restoresInTurn();
     restoreFlow(spModule, window, QStringLiteral("sp"), QStringLiteral("musig"), SP_ACCOUNT,
                 spBackup, {.mnemonic = SP_MNEMONIC});
     restoreFlow(multikeyModule, window, QStringLiteral("musig"), QStringLiteral("sp"),

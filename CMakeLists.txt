@@ -584,6 +584,12 @@ qt_add_executable(${BIN}
     ${SOURCES}
 )
 
+# The desktop's file dialogs on Linux: a static Qt does not link this plugin by default.
+get_target_property(QT_CORE_TYPE Qt6::Core TYPE)
+if(QT_CORE_TYPE STREQUAL "STATIC_LIBRARY" AND TARGET Qt6::QXdgDesktopPortalThemePlugin)
+    qt_import_plugins(${BIN} INCLUDE Qt6::QXdgDesktopPortalThemePlugin)
+endif()
+
 if(RECKLESS_I18N_TRACE_IDS)
     target_compile_definitions(${BIN} PRIVATE I18N_TRACE_IDS=1)
 endif()

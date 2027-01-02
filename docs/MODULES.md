@@ -1911,7 +1911,8 @@ saved.
 - `account::view::BackupAccount` (from Settings): Save Backup, then `backup()`, then the
   file the user picks (`.bip138`). Its saved view names the keys the backup is not
   encrypted to, as BIP138 asks.
-- `account::view::RestoreAccount`: the backup file, then `inspectBackup()`; an encrypted one
+- `account::view::RestoreAccount`: the backup files, restored one after the other, each
+  skippable while another follows: for each, `inspectBackup()`; an encrypted one
   asks for a key, as Liana's decrypt modal does (`liana-gui/src/installer/decrypt.rs` at
   liana `69657b0`): each connected signing device (`Host::signers()`) is listed, a ready one
   asked its xpub at each path the backup names (`ISigner::getXpub()`) and tried with them, a

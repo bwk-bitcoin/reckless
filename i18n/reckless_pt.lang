@@ -216,6 +216,7 @@ btn-load-signed-psbt => "Load Signed PSBT…" => "Carregar PSBT assinado…"
 btn-more => "More" => "Mais"
 btn-move-down => "Move Down" => "Mover para baixo"
 btn-move-up => "Move Up" => "Mover para cima"
+btn-next-backup => "Next Backup" => "Próximo backup"
 btn-next-scan-the-answer => "Next: Scan the Answer" => "Próximo: ler a resposta"
 btn-open => "Open" => "Abrir"
 btn-open-file => "Open File…" => "Abrir arquivo…"
@@ -254,6 +255,7 @@ btn-show-attempts => "Show signing attempts" => "Mostrar tentativas de assinatur
 btn-show-mnemonic => "Show Mnemonic" => "Mostrar mnemônico"
 btn-show-words => "Show Words" => "Mostrar palavras"
 btn-sign => "Sign" => "Assinar"
+btn-skip-backup => "Skip This Backup" => "Pular este backup"
 btn-test-ok => "✓ Test" => "✓ Testar"
 btn-try-again => "Try Again" => "Tentar novamente"
 btn-unlock => "Unlock" => "Desbloquear"
@@ -1785,13 +1787,14 @@ restore-enter-name => "Name the account." => "Dê um nome à conta."
 restore-failed
 => "The account is not restored: %1"
 => "A conta não foi restaurada: %1";;
+restore-file-failed => "%1: %2" => "%1: %2"
 restore-file-field => "Backup:" => "Backup:"
 restore-file-filter
-=> "Backups (*.bip138 *.json *.txt);;All files (*)"
-=> "Backups (*.bip138 *.json *.txt);;Todos os arquivos (*)";;
+=> "Backups (*.bip138 *.bip139 *.json *.txt);;All files (*)"
+=> "Backups (*.bip138 *.bip139 *.json *.txt);;Todos os arquivos (*)";;
 restore-file-text
-=> "Choose the account's backup file: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not."
-=> "Escolha o arquivo de backup da conta: um backup de carteira BIP139 ou um descritor, criptografado com BIP138 ou não.";;
+=> "Choose the backup file of each account to restore: a BIP139 wallet backup or a descriptor, encrypted with BIP138 or not. Several can be chosen at once."
+=> "Escolha o arquivo de backup de cada conta a restaurar: um backup de carteira BIP139 ou um descritor, criptografado com BIP138 ou não. Vários podem ser escolhidos de uma vez.";;
 restore-import-xpub-title => "Open an Xpub File" => "Abrir um arquivo xpub"
 restore-includes => "In the Backup" => "No backup"
 restore-invalid-descriptor
@@ -1844,6 +1847,7 @@ restore-reading => "Reading the backup" => "Lendo o backup"
 restore-requirements => "Restoring Needs" => "Necessário para restaurar"
 restore-restoring => "Restoring the account" => "Restaurando a conta"
 restore-title => "Restore Account" => "Restaurar conta"
+restore-title-of => "Restore Account (%1 of %2)" => "Restaurar conta (%1 de %2)"
 restore-unknown-format
 => "This file is not a backup Reckless reads: expected a BIP138 encrypted backup of a BIP139 wallet backup or of a descriptor, a BIP139 wallet backup or a descriptor."
 => "Este arquivo não é um backup que o Reckless possa ler: era esperado um backup criptografado BIP138 de um backup de carteira BIP139 ou de um descritor, um backup de carteira BIP139 ou um descritor.";;
