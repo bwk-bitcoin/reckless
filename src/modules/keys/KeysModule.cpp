@@ -794,8 +794,9 @@ void KeysModule::runFlow(flow::SigningFlow *flow) {
             qontrol::UNIQUE);
     connect(flow, &flow::SigningFlow::cancelled, m_bus.get(), &KeysBus::deliverCancelled,
             qontrol::UNIQUE);
-    if (m_open_flow != nullptr) {
-        // One keys window at a time: never two over each other.
+    if (m_open_flow != nullptr && !m_open_flow->answered()) {
+        // One keys window at a time: never two over each other. One that answered is
+        // closing, and its answer may be what asks for this one.
         m_bus->deliverError(flow->requestId(), TR("keys-flow-busy"));
         delete flow;
         return;
