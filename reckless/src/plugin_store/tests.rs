@@ -48,6 +48,7 @@ pub(crate) fn sign(statement: &Statement, seed: u8) -> Signed {
         key: key(seed),
         signature: Secp256k1::signing_only()
             .sign_schnorr_no_aux_rand(&Message::from(sighash), &pair(seed)),
+        batch: Vec::new(),
     }
 }
 

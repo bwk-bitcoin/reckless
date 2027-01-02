@@ -6,7 +6,9 @@ use bitcoin::{
 };
 use serde_json::{json, Value};
 
-use crate::signature::{content_digest, Signatures, Signed, SignedFile, Statement};
+use crate::signature::{
+    batch_digest, content_digest, Signatures, Signed, SignedFile, Statement, MAX_BATCH,
+};
 
 /// The key whose secret is `number`.
 fn key(number: u8) -> Keypair {
@@ -29,6 +31,7 @@ pub(crate) fn sign(statement: &Statement, pair: &Keypair) -> Signed {
         key,
         signature: Secp256k1::signing_only()
             .sign_schnorr_no_aux_rand(&Message::from(sighash), pair),
+        batch: Vec::new(),
     }
 }
 
@@ -166,6 +169,66 @@ fn a_signature_that_is_not_the_bundles_is_refused() {
         Err("the review does not match the bundle".into()),
         "a review names the author"
     );
+}
+
+#[test]
+fn one_signature_covers_each_bundle_of_a_batch() {
+    let build = |content: &[u8]| content_digest(vec![SignedFile::new("manifest.json", content)]);
+    let digests = [build(b"linux"), build(b"macos"), build(b"windows")];
+    let named = batch_digest(&digests).expect("the digest of the batch");
+    let [linux, macos, windows] = digests;
+    assert_eq!(
+        batch_digest(&[windows, linux, macos]),
+        Ok(named),
+        "in any order"
+    );
+    assert_eq!(batch_digest(&[linux]), Ok(linux), "a bundle alone");
+
+    let signed = |statement: Statement, number: u8, digests: &[sha256::Hash]| {
+        let Signed { key, signature, .. } = sign(&statement, &key(number));
+        Signed::new(key, signature, digests).expect("a batch")
+    };
+    let author = signed(Statement::author(&named), 1, &digests);
+    let review = signed(Statement::review(&named, &author.key), 2, &digests);
+    for digest in &digests {
+        let mut signatures =
+            Signatures::by_author(digest, author.clone()).expect("a bundle of the batch");
+        assert_eq!(signatures.review(digest, review.clone()), Ok(()));
+        let text = serde_json::to_string(&signatures).expect("signatures are JSON");
+        let read: Signatures = serde_json::from_str(&text).expect("the signatures open");
+        assert_eq!(read.check(digest), Ok(()));
+    }
+
+    let error = "the author's signature does not match the bundle";
+    let refused = |digest: &sha256::Hash, batch: Vec<sha256::Hash>, what: &str| {
+        let edited = Signed {
+            batch,
+            ..author.clone()
+        };
+        assert_eq!(
+            Signatures::by_author(digest, edited),
+            Err(error.into()),
+            "{what}"
+        );
+    };
+    let other = build(b"another");
+    refused(&other, author.batch.clone(), "a bundle out of the batch");
+    let mut more = [author.batch.clone(), vec![other]].concat();
+    more.sort();
+    refused(&other, more, "a bundle added to the batch");
+    refused(&linux, author.batch[..2].to_vec(), "one taken out");
+    refused(&linux, Vec::new(), "the batch left out");
+    let reversed = author.batch.iter().rev().copied().collect();
+    refused(&linux, reversed, "another order");
+
+    assert_eq!(
+        batch_digest(&[linux, linux]),
+        Err("the same bundle twice".into())
+    );
+    let too_many: Vec<_> = (0..=MAX_BATCH).map(|i| build(&[i as u8])).collect();
+    let error = "one signature covers 1 to 8 bundles";
+    assert_eq!(batch_digest(&too_many), Err(error.into()));
+    assert_eq!(batch_digest(&[]), Err(error.into()));
 }
 
 #[test]

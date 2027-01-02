@@ -206,6 +206,10 @@ BIP340 (Schnorr) signatures made by signing devices: no private key is ever on t
 - The author's **statement** is the tagged hash `reckless/plugin/author` of the digest.
 - A reviewer's is the tagged hash `reckless/plugin/review` of the digest and the author's
   key: a reviewed bundle cannot be given another author.
+- One signature can cover up to 8 bundles, those of a version for each platform: its entry
+  then has `"batch": ["<digest>", ...]`, the digests of all of them, sorted, the same in each
+  bundle. The statement is made with the tagged hash `reckless/plugin/batch` of these digests
+  in place of the bundle's own, which must be one of them.
 - Devices sign transactions, so a statement is signed as one that can never be valid: version
   2, locktime 0, one input spending output 0 of the transaction whose id is the statement
   (internal byte order, final sequence), a Taproot coin of 1,000 sats of the signer's key, and

@@ -17,8 +17,11 @@ use serde::{Deserialize, Serialize};
 pub const SIGNATURES: &str = "signatures.json";
 pub(crate) const MAX_SIGNATURES_BYTES: usize = 64 * 1024;
 const MAX_REVIEWS: usize = 64;
+/// How many bundles one signature covers at most.
+pub const MAX_BATCH: usize = 8;
 
 const CONTENT_TAG: &str = "reckless/plugin/content";
+const BATCH_TAG: &str = "reckless/plugin/batch";
 const AUTHOR_TAG: &str = "reckless/plugin/author";
 const REVIEW_TAG: &str = "reckless/plugin/review";
 
@@ -68,12 +71,37 @@ pub(crate) fn content_digest(mut files: Vec<SignedFile>) -> sha256::Hash {
     tagged(CONTENT_TAG, &[&content])
 }
 
+/// What a statement over the bundles of `digests` names: the digest of a bundle alone, a hash
+/// over the sorted digests of several, signed at once.
+pub fn batch_digest(digests: &[sha256::Hash]) -> Result<sha256::Hash, String> {
+    let sorted = sorted(digests)?;
+    if let [digest] = sorted[..] {
+        return Ok(digest);
+    }
+    let parts: Vec<&[u8]> = sorted.iter().map(|d| &d.as_byte_array()[..]).collect();
+    Ok(tagged(BATCH_TAG, &parts))
+}
+
+fn sorted(digests: &[sha256::Hash]) -> Result<Vec<sha256::Hash>, String> {
+    let mut sorted = digests.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    if sorted.len() != digests.len() {
+        return Err("the same bundle twice".into());
+    }
+    if sorted.is_empty() || sorted.len() > MAX_BATCH {
+        return Err(format!("one signature covers 1 to {MAX_BATCH} bundles"));
+    }
+    Ok(sorted)
+}
+
 /// What a key signs: a transaction that spends no coin, which every signing device takes. It
 /// pays an address that stands for the statement, which the device shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Statement(sha256::Hash);
 
 impl Statement {
+    /// `digest` is that of a bundle, or of a batch, as `batch_digest` gives it.
     pub fn author(digest: &sha256::Hash) -> Self {
         Statement(tagged(AUTHOR_TAG, &[digest.as_byte_array()]))
     }
@@ -137,11 +165,48 @@ impl Statement {
 pub struct Signed {
     pub key: XOnlyPublicKey,
     pub signature: schnorr::Signature,
+    /// The digests of all the bundles the signature covers, sorted. Empty for one alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub batch: Vec<sha256::Hash>,
 }
 
 impl Signed {
-    fn is_valid(&self, statement: &Statement) -> bool {
-        statement.message(&self.key).is_some_and(|message| {
+    /// A signature over the bundles of `digests`.
+    pub fn new(
+        key: XOnlyPublicKey,
+        signature: schnorr::Signature,
+        digests: &[sha256::Hash],
+    ) -> Result<Self, String> {
+        let mut batch = sorted(digests)?;
+        if batch.len() == 1 {
+            batch.clear();
+        }
+        Ok(Signed {
+            key,
+            signature,
+            batch,
+        })
+    }
+
+    /// What its statement names, when it covers the bundle of `digest`.
+    fn named(&self, digest: &sha256::Hash) -> Option<sha256::Hash> {
+        if self.batch.is_empty() {
+            return Some(*digest);
+        }
+        let valid = self.batch.len() > 1 && self.batch.is_sorted() && self.batch.contains(digest);
+        valid.then(|| batch_digest(&self.batch).ok()).flatten()
+    }
+
+    /// Signs the bundle of `digest`, `statement` being what it says of it.
+    fn is_valid(
+        &self,
+        digest: &sha256::Hash,
+        statement: impl Fn(&sha256::Hash) -> Statement,
+    ) -> bool {
+        let message = self
+            .named(digest)
+            .and_then(|named| statement(&named).message(&self.key));
+        message.is_some_and(|message| {
             Secp256k1::verification_only()
                 .verify_schnorr(&self.signature, &message, &self.key)
                 .is_ok()
@@ -176,7 +241,7 @@ impl Signatures {
         if self.reviews.len() == MAX_REVIEWS {
             return Err(format!("the bundle has {MAX_REVIEWS} reviews already"));
         }
-        if !review.is_valid(&Statement::review(digest, &self.author.key)) {
+        if !review.is_valid(digest, |named| Statement::review(named, &self.author.key)) {
             return Err("the review does not match the bundle".into());
         }
         self.reviews.push(review);
@@ -185,18 +250,18 @@ impl Signatures {
 
     /// Refuses them all when one is not valid for `digest`.
     pub fn check(&self, digest: &sha256::Hash) -> Result<(), String> {
-        if !self.author.is_valid(&Statement::author(digest)) {
+        if !self.author.is_valid(digest, Statement::author) {
             return Err("the author's signature does not match the bundle".into());
         }
         if self.reviews.len() > MAX_REVIEWS {
             return Err(format!("more than {MAX_REVIEWS} reviews"));
         }
-        let statement = Statement::review(digest, &self.author.key);
+        let statement = |named: &sha256::Hash| Statement::review(named, &self.author.key);
         for (index, review) in self.reviews.iter().enumerate() {
             if self.reviews[..index].iter().any(|r| r.key == review.key) {
                 return Err(format!("two reviews of the key {}", review.key));
             }
-            if !review.is_valid(&statement) {
+            if !review.is_valid(digest, statement) {
                 return Err(format!(
                     "the review of the key {} does not match the bundle",
                     review.key
