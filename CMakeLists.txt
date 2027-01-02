@@ -525,6 +525,8 @@ set(RECKLESS_APP_SOURCES
     src/catalog/feedback/EmptyState.cpp
     src/catalog/feedback/Notice.h
     src/catalog/feedback/Notice.cpp
+    src/catalog/feedback/ProgressBar.h
+    src/catalog/feedback/ProgressBar.cpp
     src/catalog/feedback/ScanProgress.h
     src/catalog/feedback/ScanProgress.cpp
     src/catalog/feedback/Spinner.h

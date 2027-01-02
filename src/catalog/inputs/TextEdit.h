@@ -1,6 +1,7 @@
 #pragma once
 
 #include "theme/Palette.h"
+#include <QPlainTextEdit>
 #include <QTextEdit>
 #include <QWidget>
 
@@ -44,5 +45,8 @@ private:
     QTextEdit *m_text_edit = nullptr;
     Label *m_label = nullptr;
 };
+
+// The same look on the lighter editor, for long plain text.
+[[nodiscard]] auto plainTextEdit(TextEditRole role, QWidget *parent = nullptr) -> QPlainTextEdit *;
 
 } // namespace catalog

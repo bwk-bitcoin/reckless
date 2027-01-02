@@ -607,6 +607,15 @@ public:
     QScrollArea      *createScrollArea(QWidget *parent = nullptr);
     INoticeWidget    *createNotice(QWidget *parent = nullptr);
     ICopyFieldWidget *createCopyField(QWidget *parent = nullptr);
+    QCheckBox        *createCheckBox(QWidget *parent = nullptr);
+    QPlainTextEdit   *createTextArea(QWidget *parent = nullptr);
+    QProgressBar     *createProgressBar(QWidget *parent = nullptr);
+    QTabWidget       *createTabs(QWidget *parent = nullptr);
+    IBadgeWidget     *createBadge(QWidget *parent = nullptr);
+    ISelectRowWidget *createSelectRow(QWidget *parent = nullptr);
+    ITableWidget     *createTable(QWidget *parent = nullptr);
+    void              setLabelTone(QLabel *label, plugin::Tone tone);
+    QIcon             icon(plugin::IconName name, plugin::Tone tone = plugin::Tone::Default);
 
     // UI is PUSHED by the instance: it supplies a widget + itself, gets back an id,
     // and later updates or removes the widget by that id. The host owns the
@@ -660,11 +669,19 @@ signals:
 A plain Qt widget in a plugin's page does not look like Reckless: the style sheet only
 covers Reckless's own components. Make them with the host's create functions:
 
-- `createLabel()`, `createButton()`, `createInput()`, `createComboBox()`, `createCard()` and
+- `createLabel()`, `createButton()`, `createInput()`, `createComboBox()`, `createCheckBox()`,
+  `createTextArea()`, `createProgressBar()`, `createTabs()`, `createCard()` and
   `createScrollArea()` give the component as its Qt class;
-- `createNotice()` and `createCopyField()`, with `createQrDisplay()`, `createScanProgress()`
-  and `createStepTrail()`, give the classes of `interfaces/widgets.h`;
-- `createConfirmModal()` gives the confirmation modal.
+- `createNotice()`, `createCopyField()`, `createBadge()`, `createSelectRow()` and
+  `createTable()`, with `createQrDisplay()`, `createScanProgress()` and `createStepTrail()`,
+  give the classes of `interfaces/widgets.h`;
+- `createConfirmModal()` gives the confirmation modal;
+- `icon()` gives Reckless's icons, for a button (`ButtonRole::Icon`) or a label, and
+  `setLabelTone()` changes the colour of a label.
+
+Draw only what Reckless has no component for, with the colours of the application's palette.
+The content of `openWizard()` shows no title and no close button of its own: the window has
+both, its title is the one the content gives with `window()->setWindowTitle()`.
 
 They follow the theme. The plugin owns them, as any child of its page, and sets their texts
 again when the language changes. `theme/Palette.h` has the spacings: `resolve(Spacing::M)`.

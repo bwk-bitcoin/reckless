@@ -5,11 +5,15 @@
 #include "catalog/display/Label.h"
 #include "interfaces/types.h"
 #include "interfaces/widgets.h"
+#include "theme/Icon.h"
 
 namespace catalog {
+class Badge;
 class CopyField;
 class Notice;
 class ScanProgress;
+class SelectRow;
+class Table;
 class WizardSteps;
 } // namespace catalog
 
@@ -28,6 +32,10 @@ class QVBoxLayout;
 // An unknown role, from a plugin built for another version, is the plain one.
 [[nodiscard]] auto labelRole(plugin::TextRole role) -> catalog::LabelRole;
 [[nodiscard]] auto buttonRole(plugin::ButtonRole role) -> catalog::ButtonRole;
+[[nodiscard]] auto labelTone(plugin::Tone tone) -> catalog::LabelTone;
+[[nodiscard]] auto iconColor(plugin::Tone tone) -> IconColor;
+// An unknown name gives the info icon.
+[[nodiscard]] auto iconFn(plugin::IconName name) -> IconFn;
 
 class HostQrDisplay final : public IQrDisplayWidget {
 public:
@@ -98,6 +106,7 @@ public:
     auto operator=(HostNotice &&) -> HostNotice & = delete;
 
     void setMessage(plugin::NoticeTone tone, const QString &text) override;
+    void setAction(QWidget *action) override;
 
 private:
     catalog::Notice *m_notice = nullptr;
@@ -116,6 +125,61 @@ public:
 
 private:
     catalog::CopyField *m_field = nullptr;
+};
+
+class HostBadge final : public IBadgeWidget {
+public:
+    explicit HostBadge(QWidget *parent = nullptr);
+    ~HostBadge() override = default;
+    HostBadge(const HostBadge &) = delete;
+    auto operator=(const HostBadge &) -> HostBadge & = delete;
+    HostBadge(HostBadge &&) = delete;
+    auto operator=(HostBadge &&) -> HostBadge & = delete;
+
+    void setStatus(plugin::NoticeTone tone, const QString &text) override;
+
+private:
+    catalog::Badge *m_badge = nullptr;
+};
+
+// The row inside takes the mouse and the keyboard, the button around it tells of the click.
+class HostSelectRow final : public ISelectRowWidget {
+public:
+    explicit HostSelectRow(QWidget *parent = nullptr);
+    ~HostSelectRow() override = default;
+    HostSelectRow(const HostSelectRow &) = delete;
+    auto operator=(const HostSelectRow &) -> HostSelectRow & = delete;
+    HostSelectRow(HostSelectRow &&) = delete;
+    auto operator=(HostSelectRow &&) -> HostSelectRow & = delete;
+
+    void setTitle(const QString &title) override;
+    void setSub(const QString &sub) override;
+    void setMeta(const QString &meta) override;
+    void setIcon(plugin::IconName icon) override;
+    void setStatusWidget(QWidget *status) override;
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void checkStateSet() override;
+
+private:
+    catalog::SelectRow *m_row = nullptr;
+};
+
+class HostTable final : public ITableWidget {
+public:
+    explicit HostTable(QWidget *parent = nullptr);
+    ~HostTable() override = default;
+    HostTable(const HostTable &) = delete;
+    auto operator=(const HostTable &) -> HostTable & = delete;
+    HostTable(HostTable &&) = delete;
+    auto operator=(HostTable &&) -> HostTable & = delete;
+
+    void setColumns(const QList<plugin::TableColumn> &columns) override;
+    void setRows(const QList<QStringList> &rows) override;
+
+private:
+    catalog::Table *m_table = nullptr;
 };
 
 // Reckless's confirmation, laid out like RemovePlugin and DisablePlugin

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QAbstractButton>
 #include <QByteArray>
+#include <QList>
 #include <QStringList>
 #include <QWidget>
 #include <interfaces/enums.h>
@@ -83,6 +85,8 @@ public:
     auto operator=(INoticeWidget &&) -> INoticeWidget & = delete;
 
     virtual void setMessage(plugin::NoticeTone tone, const QString &text) = 0;
+    // A button at its end, that the notice takes. Called once.
+    virtual void setAction(QWidget *action) = 0;
 };
 
 // A read-only key, path or digest in a box, with Reckless's copy button. It is cut when
@@ -97,4 +101,66 @@ public:
     auto operator=(ICopyFieldWidget &&) -> ICopyFieldWidget & = delete;
 
     virtual void setValue(const QString &value) = 0;
+};
+
+// Reckless's status pill: one or two words on the colour of a tone.
+class IBadgeWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    ~IBadgeWidget() override = default;
+    IBadgeWidget(const IBadgeWidget &) = delete;
+    auto operator=(const IBadgeWidget &) -> IBadgeWidget & = delete;
+    IBadgeWidget(IBadgeWidget &&) = delete;
+    auto operator=(IBadgeWidget &&) -> IBadgeWidget & = delete;
+
+    // Info is the neutral one.
+    virtual void setStatus(plugin::NoticeTone tone, const QString &text) = 0;
+};
+
+// A row of Reckless's pick lists. It is a button: connect QAbstractButton::clicked. A
+// checkable one is a choice, tinted and checked once chosen; another has a chevron.
+class ISelectRowWidget : public QAbstractButton {
+public:
+    using QAbstractButton::QAbstractButton;
+    ~ISelectRowWidget() override = default;
+    ISelectRowWidget(const ISelectRowWidget &) = delete;
+    auto operator=(const ISelectRowWidget &) -> ISelectRowWidget & = delete;
+    ISelectRowWidget(ISelectRowWidget &&) = delete;
+    auto operator=(ISelectRowWidget &&) -> ISelectRowWidget & = delete;
+
+    virtual void setTitle(const QString &title) = 0;
+    // Under the title, smaller. Empty hides it.
+    virtual void setSub(const QString &sub) = 0;
+    // At the end of the row: an amount, a date.
+    virtual void setMeta(const QString &meta) = 0;
+    virtual void setIcon(plugin::IconName icon) = 0;
+    // After the meta, as a badge. The row takes it. Called once.
+    virtual void setStatusWidget(QWidget *status) = 0;
+};
+
+namespace plugin {
+
+struct TableColumn {
+    QString title;
+    // 0 takes what the other columns leave.
+    int width = 0;
+    bool isMono = false;
+};
+
+} // namespace plugin
+
+// Reckless's table, of texts, as tall as its rows: put it in a scroll area. A few hundred
+// rows at most.
+class ITableWidget : public QWidget {
+public:
+    using QWidget::QWidget;
+    ~ITableWidget() override = default;
+    ITableWidget(const ITableWidget &) = delete;
+    auto operator=(const ITableWidget &) -> ITableWidget & = delete;
+    ITableWidget(ITableWidget &&) = delete;
+    auto operator=(ITableWidget &&) -> ITableWidget & = delete;
+
+    virtual void setColumns(const QList<plugin::TableColumn> &columns) = 0;
+    // The texts of each row, by column.
+    virtual void setRows(const QList<QStringList> &rows) = 0;
 };

@@ -9,13 +9,19 @@
 
 #include <interfaces/types.h>
 
+class QCheckBox;
 class QComboBox;
 class QDialog;
 class QLabel;
+class QIcon;
 class QLineEdit;
+class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
 class QScrollArea;
+class QTabWidget;
 class QWidget;
+class IBadgeWidget;
 class ICopyFieldWidget;
 class IInstance;
 class IQrDisplayWidget;
@@ -24,7 +30,9 @@ class IStepTrailWidget;
 class IKeys;
 class IModule;
 class INoticeWidget;
+class ISelectRowWidget;
 class IStorage;
+class ITableWidget;
 class ITransactions;
 
 struct PriceSource {
@@ -262,4 +270,18 @@ public:
     [[nodiscard]] virtual auto createScrollArea(QWidget *parent = nullptr) -> QScrollArea * = 0;
     [[nodiscard]] virtual auto createNotice(QWidget *parent = nullptr) -> INoticeWidget * = 0;
     [[nodiscard]] virtual auto createCopyField(QWidget *parent = nullptr) -> ICopyFieldWidget * = 0;
+    [[nodiscard]] virtual auto createCheckBox(QWidget *parent = nullptr) -> QCheckBox * = 0;
+    // Several lines of plain text, in the font of keys.
+    [[nodiscard]] virtual auto createTextArea(QWidget *parent = nullptr) -> QPlainTextEdit * = 0;
+    // Without a range (0 to 0, as it comes) it slides along: something is being done.
+    [[nodiscard]] virtual auto createProgressBar(QWidget *parent = nullptr) -> QProgressBar * = 0;
+    [[nodiscard]] virtual auto createTabs(QWidget *parent = nullptr) -> QTabWidget * = 0;
+    [[nodiscard]] virtual auto createBadge(QWidget *parent = nullptr) -> IBadgeWidget * = 0;
+    [[nodiscard]] virtual auto createSelectRow(QWidget *parent = nullptr) -> ISelectRowWidget * = 0;
+    [[nodiscard]] virtual auto createTable(QWidget *parent = nullptr) -> ITableWidget * = 0;
+    // Of a label made by createLabel(), over the colour of its role. Any time.
+    virtual void setLabelTone(QLabel *label, plugin::Tone tone) = 0;
+    // Drawn in the live theme wherever it is painted. A pixmap of it keeps its colours.
+    [[nodiscard]] virtual auto icon(plugin::IconName name,
+                                    plugin::Tone tone = plugin::Tone::Default) -> QIcon = 0;
 };

@@ -29,12 +29,14 @@
 #include "resources/icon/reckless_mark.h"
 #include "resources/icon/reckless_wordmark_black.h"
 #include "resources/icon/reckless_wordmark_white.h"
+#include "resources/icon/redo.h"
 #include "resources/icon/refresh_cw.h"
 #include "resources/icon/sd_card.h"
 #include "resources/icon/settings.h"
 #include "resources/icon/sp_mark.h"
 #include "resources/icon/trash_2.h"
 #include "resources/icon/triangle_alert.h"
+#include "resources/icon/undo.h"
 #include "resources/icon/upload.h"
 #include "resources/icon/usb.h"
 #include "resources/icon/users.h"
@@ -200,6 +202,14 @@ auto check(IconColor color) -> QIcon {
 
 auto x(IconColor color) -> QIcon {
     return renderIcon(embedded_icon::X, defaultStroke(), color);
+}
+
+auto undo(IconColor color) -> QIcon {
+    return renderIcon(embedded_icon::UNDO, defaultStroke(), color);
+}
+
+auto redo(IconColor color) -> QIcon {
+    return renderIcon(embedded_icon::REDO, defaultStroke(), color);
 }
 
 auto network(IconColor color) -> QIcon {

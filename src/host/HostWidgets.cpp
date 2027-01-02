@@ -1,7 +1,10 @@
 #include "HostWidgets.h"
 
+#include "catalog/SelectRow.h"
+#include "catalog/Table.h"
 #include "catalog/Variants.h"
 #include "catalog/containers/ModalActions.h"
+#include "catalog/display/Badge.h"
 #include "catalog/display/CopyField.h"
 #include "catalog/display/WizardSteps.h"
 #include "catalog/feedback/Notice.h"
@@ -44,6 +47,20 @@ auto noticeTone(plugin::NoticeTone tone) -> catalog::Notice::Tone {
     return catalog::Notice::Tone::Info;
 }
 
+auto badgeRole(plugin::NoticeTone tone) -> catalog::Badge::Role {
+    switch (tone) {
+    case plugin::NoticeTone::Info:
+        break;
+    case plugin::NoticeTone::Success:
+        return catalog::Badge::Role::Success;
+    case plugin::NoticeTone::Warning:
+        return catalog::Badge::Role::Warning;
+    case plugin::NoticeTone::Error:
+        return catalog::Badge::Role::Error;
+    }
+    return catalog::Badge::Role::Neutral;
+}
+
 } // namespace
 
 auto labelRole(plugin::TextRole role) -> catalog::LabelRole {
@@ -60,6 +77,8 @@ auto labelRole(plugin::TextRole role) -> catalog::LabelRole {
         return catalog::LabelRole::InfoLabel;
     case plugin::TextRole::Mono:
         return catalog::LabelRole::Mono;
+    case plugin::TextRole::Subheading:
+        return catalog::LabelRole::Subheading;
     }
     return catalog::LabelRole::Body;
 }
@@ -72,8 +91,114 @@ auto buttonRole(plugin::ButtonRole role) -> catalog::ButtonRole {
         return catalog::ButtonRole::Primary;
     case plugin::ButtonRole::Destructive:
         return catalog::ButtonRole::Destructive;
+    case plugin::ButtonRole::Icon:
+        return catalog::ButtonRole::Icon;
+    case plugin::ButtonRole::InlineIcon:
+        return catalog::ButtonRole::InlineIcon;
+    case plugin::ButtonRole::Inline:
+        return catalog::ButtonRole::Inline;
     }
     return catalog::ButtonRole::Default;
+}
+
+auto labelTone(plugin::Tone tone) -> catalog::LabelTone {
+    switch (tone) {
+    case plugin::Tone::Default:
+        break;
+    case plugin::Tone::Secondary:
+        return catalog::LabelTone::Secondary;
+    case plugin::Tone::Muted:
+        return catalog::LabelTone::Muted;
+    case plugin::Tone::Accent:
+        return catalog::LabelTone::Accent;
+    case plugin::Tone::Success:
+        return catalog::LabelTone::Success;
+    case plugin::Tone::Warning:
+        return catalog::LabelTone::Warning;
+    case plugin::Tone::Error:
+        return catalog::LabelTone::Error;
+    }
+    return catalog::LabelTone::Default;
+}
+
+auto iconColor(plugin::Tone tone) -> IconColor {
+    switch (tone) {
+    case plugin::Tone::Default:
+        break;
+    case plugin::Tone::Secondary:
+        return IconColor::Secondary;
+    case plugin::Tone::Muted:
+        return IconColor::Muted;
+    case plugin::Tone::Accent:
+        return IconColor::Accent;
+    case plugin::Tone::Success:
+        return IconColor::Success;
+    case plugin::Tone::Warning:
+        return IconColor::Warning;
+    case plugin::Tone::Error:
+        return IconColor::Error;
+    }
+    return IconColor::Default;
+}
+
+auto iconFn(plugin::IconName name) -> IconFn {
+    switch (name) {
+    case plugin::IconName::Alert:
+        return ::icon::alert;
+    case plugin::IconName::ArrowDown:
+        return ::icon::arrowDown;
+    case plugin::IconName::ArrowUp:
+        return ::icon::arrowUp;
+    case plugin::IconName::Check:
+        return ::icon::check;
+    case plugin::IconName::ChevronDown:
+        return ::icon::chevronDown;
+    case plugin::IconName::ChevronLeft:
+        return ::icon::chevronLeft;
+    case plugin::IconName::ChevronRight:
+        return ::icon::chevronRight;
+    case plugin::IconName::Coins:
+        return ::icon::coins;
+    case plugin::IconName::Copy:
+        return ::icon::copy;
+    case plugin::IconName::Cross:
+        return ::icon::x;
+    case plugin::IconName::Download:
+        return ::icon::download;
+    case plugin::IconName::Folder:
+        return ::icon::folder;
+    case plugin::IconName::Info:
+        break;
+    case plugin::IconName::Key:
+        return ::icon::key;
+    case plugin::IconName::Lock:
+        return ::icon::lock;
+    case plugin::IconName::LockOpen:
+        return ::icon::lockOpen;
+    case plugin::IconName::Minus:
+        return ::icon::minus;
+    case plugin::IconName::Pencil:
+        return ::icon::pencil;
+    case plugin::IconName::Plus:
+        return ::icon::plus;
+    case plugin::IconName::Qr:
+        return ::icon::qr;
+    case plugin::IconName::Redo:
+        return ::icon::redo;
+    case plugin::IconName::Refresh:
+        return ::icon::refresh;
+    case plugin::IconName::Settings:
+        return ::icon::settings;
+    case plugin::IconName::Trash:
+        return ::icon::trash;
+    case plugin::IconName::Undo:
+        return ::icon::undo;
+    case plugin::IconName::Upload:
+        return ::icon::upload;
+    case plugin::IconName::Usb:
+        return ::icon::usb;
+    }
+    return ::icon::info;
 }
 
 // ===== QR display =====
@@ -180,6 +305,10 @@ void HostNotice::setMessage(plugin::NoticeTone tone, const QString &text) {
     m_notice->setText(text);
 }
 
+void HostNotice::setAction(QWidget *action) {
+    m_notice->setAction(action);
+}
+
 // ===== Copy field =====
 
 HostCopyField::HostCopyField(QWidget *parent) : ICopyFieldWidget(parent) {
@@ -192,6 +321,97 @@ void HostCopyField::setValue(const QString &value) {
     auto copy = value;
     copy.detach();
     m_field->setValue(copy);
+}
+
+// ===== Badge =====
+
+HostBadge::HostBadge(QWidget *parent) : IBadgeWidget(parent) {
+    m_badge = new catalog::Badge(catalog::Badge::Role::Neutral, this);
+    column(this)->addWidget(m_badge);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+void HostBadge::setStatus(plugin::NoticeTone tone, const QString &text) {
+    m_badge->setRole(badgeRole(tone));
+    m_badge->setText(text);
+}
+
+// ===== Select row =====
+
+HostSelectRow::HostSelectRow(QWidget *parent) : ISelectRowWidget(parent) {
+    m_row = new catalog::SelectRow(this);
+    for (auto *label : m_row->findChildren<catalog::Label *>()) {
+        // A plugin's texts may come from anywhere: never read as rich text. A long title is
+        // cut, and does not widen the list.
+        label->setTextFormat(Qt::PlainText);
+        if (label->role() == catalog::LabelRole::Body) {
+            label->setMinimumWidth(1);
+        }
+    }
+    column(this)->addWidget(m_row);
+    setFocusPolicy(Qt::NoFocus);
+    setFocusProxy(m_row);
+    connect(m_row, &catalog::SelectRow::clicked, this, &QAbstractButton::click, qontrol::UNIQUE);
+    connect(this, &QAbstractButton::toggled, m_row, &catalog::SelectRow::setSelected,
+            qontrol::UNIQUE);
+}
+
+void HostSelectRow::setTitle(const QString &title) {
+    m_row->setTitle(title);
+    m_row->setAccessibleName(title);
+    m_row->setToolTip(title);
+}
+
+void HostSelectRow::setSub(const QString &sub) {
+    m_row->setSub(sub);
+}
+
+void HostSelectRow::setMeta(const QString &meta) {
+    m_row->setMeta(meta);
+}
+
+void HostSelectRow::setIcon(plugin::IconName icon) {
+    m_row->setIcon(iconFn(icon));
+}
+
+void HostSelectRow::setStatusWidget(QWidget *status) {
+    m_row->setStatus(status);
+}
+
+void HostSelectRow::paintEvent([[maybe_unused]] QPaintEvent *event) {
+    // The row draws itself.
+}
+
+void HostSelectRow::checkStateSet() {
+    // Told of a choice set to what it already is too: it then shows no chevron.
+    if (isCheckable()) {
+        m_row->setSelected(isChecked());
+    }
+}
+
+// ===== Table =====
+
+HostTable::HostTable(QWidget *parent) : ITableWidget(parent) {
+    m_table = new catalog::Table(this);
+    column(this)->addWidget(m_table);
+}
+
+void HostTable::setColumns(const QList<plugin::TableColumn> &columns) {
+    m_table->clearColumns();
+    for (const auto &column : columns) {
+        m_table->addColumn(
+            {.title = column.title,
+             .width = column.width > 0 ? column.width : width::NONE,
+             .role = column.isMono ? catalog::DisplayRole::Outpoint : catalog::DisplayRole::Default,
+             .grow = column.width <= 0});
+    }
+}
+
+void HostTable::setRows(const QList<QStringList> &rows) {
+    m_table->clearRows();
+    for (qsizetype row = 0; row < rows.size(); ++row) {
+        m_table->addRow(QString::number(row), rows.at(row));
+    }
 }
 
 // ===== Confirmation modal =====

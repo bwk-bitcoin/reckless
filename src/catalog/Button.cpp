@@ -179,6 +179,7 @@ auto Button::qss(const Palette &p) -> QString {
                 "  border: 1px solid %4; background: %5; color: %6; }"
                 "QPushButton[class=\"button\"]:hover { background: %7; }"
                 "QPushButton[class=\"button\"]:pressed { background: %8; }"
+                "QPushButton[class=\"button\"]:checked { background: %7; border-color: %11; }"
                 "QPushButton[class=\"button\"]:disabled { color: %9; border-color: %10; }")
             .arg(defaultBtn.paddingV)
             .arg(defaultBtn.paddingH)
@@ -189,7 +190,8 @@ auto Button::qss(const Palette &p) -> QString {
             .arg(p.surfaceHover.name())
             .arg(p.bg.name())
             .arg(p.textMuted.name())
-            .arg(p.borderLight.name());
+            .arg(p.borderLight.name())
+            .arg(p.accent.name());
 
     // --- Primary ---
     auto primaryQss =

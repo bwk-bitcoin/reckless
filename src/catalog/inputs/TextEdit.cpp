@@ -6,6 +6,31 @@
 
 namespace catalog {
 
+namespace {
+
+void styleEditor(QWidget *editor, TextEditRole role) {
+    const auto &ip = Theme::get()->inputPalette();
+
+    const auto *style = &ip.defaultInput;
+    switch (role) {
+    case TextEditRole::Default:
+        editor->setProperty("role", "default");
+        break;
+    case TextEditRole::Mono:
+        style = &ip.mono;
+        editor->setProperty("role", "mono");
+        break;
+    }
+
+    auto f = editor->font();
+    f.setPointSize(style->font.size);
+    f.setFamily(style->font.family);
+    f.setWeight(style->font.weight);
+    editor->setFont(f);
+}
+
+} // namespace
+
 TextEdit::TextEdit(const QString &label, TextEditRole role, QWidget *parent)
     : QWidget(parent),
       m_role(role) {
@@ -75,39 +100,31 @@ void TextEdit::setMinimumWidth(int w) {
 }
 
 void TextEdit::applyRole() {
-    const auto &ip = Theme::get()->inputPalette();
+    styleEditor(m_text_edit, m_role);
+}
 
-    const auto *style = &ip.defaultInput;
-    switch (m_role) {
-    case TextEditRole::Default:
-        style = &ip.defaultInput;
-        m_text_edit->setProperty("role", "default");
-        break;
-    case TextEditRole::Mono:
-        style = &ip.mono;
-        m_text_edit->setProperty("role", "mono");
-        break;
-    }
-
-    auto f = m_text_edit->font();
-    f.setPointSize(style->font.size);
-    f.setFamily(style->font.family);
-    f.setWeight(style->font.weight);
-    m_text_edit->setFont(f);
+auto plainTextEdit(TextEditRole role, QWidget *parent) -> QPlainTextEdit * {
+    auto *editor = new QPlainTextEdit(parent);
+    editor->setProperty("class", "textedit");
+    styleEditor(editor, role);
+    return editor;
 }
 
 auto TextEdit::qss(const Palette &p) -> QString {
-    return QString("QTextEdit[class=\"textedit\"] {"
+    return QString("QTextEdit[class=\"textedit\"], "
+                   "QPlainTextEdit[class=\"textedit\"] {"
                    "  border: 1px solid %1;"
                    "  background: %2;"
                    "  border-radius: %3px;"
                    "  padding: %4px %5px;"
                    "  color: %6;"
                    "}"
-                   "QTextEdit[class=\"textedit\"]:focus {"
+                   "QTextEdit[class=\"textedit\"]:focus, "
+                   "QPlainTextEdit[class=\"textedit\"]:focus {"
                    "  border: 1px solid %7;"
                    "}"
-                   "QTextEdit[class=\"textedit\"]:disabled {"
+                   "QTextEdit[class=\"textedit\"]:disabled, "
+                   "QPlainTextEdit[class=\"textedit\"]:disabled {"
                    "  background: %8;"
                    "  color: %9;"
                    "  border-color: %10;"

@@ -7,10 +7,14 @@
 #include "catalog/containers/Card.h"
 #include "catalog/containers/Modal.h"
 #include "catalog/containers/ScrollArea.h"
+#include "catalog/containers/Tabs.h"
 #include "catalog/display/Label.h"
 #include "catalog/feedback/MessageModal.h"
+#include "catalog/feedback/ProgressBar.h"
+#include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/ComboBox.h"
 #include "catalog/inputs/Input.h"
+#include "catalog/inputs/TextEdit.h"
 #include "host/PluginAccess.h"
 #include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
@@ -30,6 +34,7 @@
 #include "interfaces/keys.h"
 #include "interfaces/module.h"
 #include "interfaces/signer.h"
+#include "theme/Icon.h"
 #include "views/modals/PluginAccessPrompt.h"
 
 #include <algorithm>
@@ -41,9 +46,11 @@
 #include <QDebug>
 #include <QDialog>
 #include <QEventLoop>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QList>
+#include <QPlainTextEdit>
 #include <QScopeGuard>
 #include <QThread>
 #include <QTimer>
@@ -1519,6 +1526,53 @@ auto HostImpl::createNotice(QWidget *parent) -> INoticeWidget * {
 auto HostImpl::createCopyField(QWidget *parent) -> ICopyFieldWidget * {
     assertGuiThread();
     return new HostCopyField(parent);
+}
+
+auto HostImpl::createCheckBox(QWidget *parent) -> QCheckBox * {
+    assertGuiThread();
+    return new catalog::Checkbox(catalog::CheckboxRole::Default, parent);
+}
+
+auto HostImpl::createTextArea(QWidget *parent) -> QPlainTextEdit * {
+    assertGuiThread();
+    return catalog::plainTextEdit(catalog::TextEditRole::Mono, parent);
+}
+
+auto HostImpl::createProgressBar(QWidget *parent) -> QProgressBar * {
+    assertGuiThread();
+    return new catalog::ProgressBar(parent);
+}
+
+auto HostImpl::createTabs(QWidget *parent) -> QTabWidget * {
+    assertGuiThread();
+    return new catalog::Tabs(parent);
+}
+
+auto HostImpl::createBadge(QWidget *parent) -> IBadgeWidget * {
+    assertGuiThread();
+    return new HostBadge(parent);
+}
+
+auto HostImpl::createSelectRow(QWidget *parent) -> ISelectRowWidget * {
+    assertGuiThread();
+    return new HostSelectRow(parent);
+}
+
+auto HostImpl::createTable(QWidget *parent) -> ITableWidget * {
+    assertGuiThread();
+    return new HostTable(parent);
+}
+
+void HostImpl::setLabelTone(QLabel *label, plugin::Tone tone) {
+    assertGuiThread();
+    if (auto *own = qobject_cast<catalog::Label *>(label); own != nullptr) {
+        own->setTone(labelTone(tone));
+    }
+}
+
+auto HostImpl::icon(plugin::IconName name, plugin::Tone tone) -> QIcon {
+    assertGuiThread();
+    return iconFn(name)(iconColor(tone));
 }
 
 void HostImpl::dispatchFeeWrite() {

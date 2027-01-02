@@ -3,13 +3,19 @@
 // drawn in the live theme; #127 its confirmation modal (Host::createConfirmModal).
 #include "catalog/Button.h"
 #include "catalog/CopyButton.h"
+#include "catalog/SelectRow.h"
+#include "catalog/Table.h"
 #include "catalog/containers/Card.h"
 #include "catalog/containers/Modal.h"
 #include "catalog/containers/ScrollArea.h"
+#include "catalog/containers/Tabs.h"
+#include "catalog/display/Badge.h"
 #include "catalog/display/Label.h"
 #include "catalog/display/WizardSteps.h"
 #include "catalog/feedback/Notice.h"
+#include "catalog/feedback/ProgressBar.h"
 #include "catalog/feedback/ScanProgress.h"
+#include "catalog/inputs/Checkbox.h"
 #include "catalog/inputs/ComboBox.h"
 #include "catalog/inputs/Input.h"
 #include "interfaces/host.h"
@@ -22,16 +28,23 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QObject>
+#include <QPlainTextEdit>
 #include <QPointer>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QTabWidget>
 #include <QThread>
 #include <QWidget>
+
+#include <common.h>
 
 #include <algorithm>
 #include <memory>
@@ -68,7 +81,7 @@ auto dots(QWidget *widget) -> int {
     return count;
 }
 
-// What a plugin hears back from a confirmation modal.
+// What a plugin hears back from a confirmation modal, or a click on a row.
 class ConfirmProbe : public QObject {
     Q_OBJECT
 
@@ -219,6 +232,95 @@ void components(QWidget *page) {
             "the button copies the value");
 }
 
+// The mouse on the middle of `widget`.
+void clickOn(QWidget *widget) {
+    QPointF at = widget->rect().center();
+    for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type, at, widget->mapToGlobal(at), Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(widget, &event);
+    }
+}
+
+void selectRow(QWidget *page) {
+    auto *row = Host::get()->createSelectRow(page);
+    row->setTitle(QStringLiteral("<b>Ledger</b>"));
+    row->setSub(QStringLiteral("Nano X"));
+    row->show();
+    pump(50);
+    require(hasLabel(row, QStringLiteral("<b>Ledger</b>")), "a row shows its title");
+    for (const auto *label : row->findChildren<catalog::Label *>()) {
+        require(label->textFormat() == Qt::PlainText, "a row never reads rich text");
+    }
+    auto *own = row->findChild<catalog::SelectRow *>();
+    require(own != nullptr, "a row is Reckless's");
+    ConfirmProbe probe;
+    QObject::connect(row, &QAbstractButton::clicked, &probe, &ConfirmProbe::onAccepted,
+                     qontrol::UNIQUE);
+    clickOn(own);
+    require(probe.confirmed == 1, "a click on the row is a click on the button");
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(own, &enter);
+    require(probe.confirmed == 2, "Enter on the row is a click too");
+    row->setCheckable(true);
+    clickOn(own);
+    require(row->isChecked() && own->property("selected").toBool(),
+            "a clicked choice is checked and shown so");
+    row->setChecked(false);
+    require(!own->property("selected").toBool(), "a choice is shown unchecked again");
+    row->setEnabled(false);
+    clickOn(own);
+    require(probe.confirmed == 3, "a disabled row takes no click");
+}
+
+void moreComponents(QWidget *page) {
+    auto *host = Host::get();
+    require(qobject_cast<catalog::Checkbox *>(host->createCheckBox(page)) != nullptr &&
+                qobject_cast<catalog::Tabs *>(host->createTabs(page)) != nullptr,
+            "check boxes and tabs are Reckless's");
+    auto *area = host->createTextArea(page);
+    require(area->property("class").toString() == QStringLiteral("textedit") &&
+                area->property("role").toString() == QStringLiteral("mono"),
+            "a text area has Reckless's look");
+    auto *bar = host->createProgressBar(page);
+    require(qobject_cast<catalog::ProgressBar *>(bar) != nullptr && bar->maximum() == 0,
+            "a progress bar is Reckless's and slides until it has a range");
+    auto *label = host->createLabel(plugin::TextRole::Body, page);
+    host->setLabelTone(label, plugin::Tone::Error);
+    require(label->property("tone").toString() == QStringLiteral("error"),
+            "a label takes the tone given");
+    QLabel foreign;
+    host->setLabelTone(&foreign, plugin::Tone::Error);
+    require(!foreign.property("tone").isValid(), "another label is left alone");
+    require(!host->icon(plugin::IconName::Undo).pixmap(16, 16).isNull() &&
+                !host->icon(static_cast<plugin::IconName>(999)).pixmap(16, 16).isNull(),
+            "an icon is drawn, an unknown one as well");
+    auto *badge = host->createBadge(page);
+    badge->setStatus(plugin::NoticeTone::Warning, QStringLiteral("Locked"));
+    auto *pill = badge->findChild<catalog::Badge *>();
+    require(pill != nullptr && pill->role() == catalog::Badge::Role::Warning &&
+                pill->text() == QStringLiteral("Locked"),
+            "a badge is Reckless's, with the tone and the text given");
+    auto *notice = host->createNotice(page);
+    auto *action = host->createButton(plugin::ButtonRole::Inline);
+    notice->setAction(action);
+    require(notice->isAncestorOf(action), "a notice takes its action");
+    auto *table = host->createTable(page);
+    table->setColumns({{.title = QStringLiteral("Coin"), .isMono = true},
+                       {.title = QStringLiteral("Value"), .width = 120}});
+    table->setRows({{QStringLiteral("aa:0"), QStringLiteral("0.5")}});
+    page->show();
+    pump(100);
+    require(table->findChild<catalog::Table *>() != nullptr &&
+                hasLabel(table, QStringLiteral("aa:0")) && hasLabel(table, QStringLiteral("0.5")),
+            "a table is Reckless's and shows its rows");
+    table->setRows({});
+    pump(100);
+    require(!hasLabel(table, QStringLiteral("aa:0")), "the rows given replace the former ones");
+    selectRow(page);
+}
+
 } // namespace
 
 void hostWidgetsSmoke() {
@@ -281,6 +383,7 @@ void hostWidgetsSmoke() {
         require(dots(trail) == 4, "a count without names numbers its steps");
 
         components(page.get());
+        moreComponents(page.get());
 
         page.reset();
         require(display.isNull(), "the plugin's widget owns what the host made for it");

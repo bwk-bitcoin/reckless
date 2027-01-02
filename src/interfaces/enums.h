@@ -70,17 +70,65 @@ enum class StepState : std::uint32_t { Pending = 0, Passed = 1, Failed = 2, Skip
 enum class ExchangeDirection : std::uint32_t { Request = 0, Reply = 1 };
 
 // The looks of the host's components (Host::createLabel(), createButton(), INoticeWidget).
-// Name goes beside a value, Mono is for keys, addresses and digests.
+// Name goes beside a value, Mono is for keys, addresses and digests. Icon is a square button
+// of a toolbar, InlineIcon and Inline are the smaller ones of a row.
 enum class TextRole : std::uint32_t {
     Body = 0,
     Title = 1,
     Heading = 2,
     Caption = 3,
     Name = 4,
-    Mono = 5
+    Mono = 5,
+    Subheading = 6
 };
-enum class ButtonRole : std::uint32_t { Default = 0, Primary = 1, Destructive = 2 };
+enum class ButtonRole : std::uint32_t {
+    Default = 0,
+    Primary = 1,
+    Destructive = 2,
+    Icon = 3,
+    InlineIcon = 4,
+    Inline = 5
+};
 enum class NoticeTone : std::uint32_t { Info = 0, Success = 1, Warning = 2, Error = 3 };
+// The colour of a label (Host::setLabelTone()) or of an icon (Host::icon()).
+enum class Tone : std::uint32_t {
+    Default = 0,
+    Secondary = 1,
+    Muted = 2,
+    Accent = 3,
+    Success = 4,
+    Warning = 5,
+    Error = 6
+};
+enum class IconName : std::uint32_t {
+    Alert = 0,
+    ArrowDown = 1,
+    ArrowUp = 2,
+    Check = 3,
+    ChevronDown = 4,
+    ChevronLeft = 5,
+    ChevronRight = 6,
+    Coins = 7,
+    Copy = 8,
+    Cross = 9,
+    Download = 10,
+    Folder = 11,
+    Info = 12,
+    Key = 13,
+    Lock = 14,
+    LockOpen = 15,
+    Minus = 16,
+    Pencil = 17,
+    Plus = 18,
+    Qr = 19,
+    Redo = 20,
+    Refresh = 21,
+    Settings = 22,
+    Trash = 23,
+    Undo = 24,
+    Upload = 25,
+    Usb = 26
+};
 
 // The device's BIP-377 codes a DeviceRefused error carries (ENCODING.md): 0x01 to 0x0F,
 // 0xFF for a vendor error. Only the ones Reckless itself acts on are named.

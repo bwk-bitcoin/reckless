@@ -64,6 +64,15 @@ public:
     [[nodiscard]] auto createScrollArea(QWidget *parent) -> QScrollArea * override;
     [[nodiscard]] auto createNotice(QWidget *parent) -> INoticeWidget * override;
     [[nodiscard]] auto createCopyField(QWidget *parent) -> ICopyFieldWidget * override;
+    [[nodiscard]] auto createCheckBox(QWidget *parent) -> QCheckBox * override;
+    [[nodiscard]] auto createTextArea(QWidget *parent) -> QPlainTextEdit * override;
+    [[nodiscard]] auto createProgressBar(QWidget *parent) -> QProgressBar * override;
+    [[nodiscard]] auto createTabs(QWidget *parent) -> QTabWidget * override;
+    [[nodiscard]] auto createBadge(QWidget *parent) -> IBadgeWidget * override;
+    [[nodiscard]] auto createSelectRow(QWidget *parent) -> ISelectRowWidget * override;
+    [[nodiscard]] auto createTable(QWidget *parent) -> ITableWidget * override;
+    void setLabelTone(QLabel *label, plugin::Tone tone) override;
+    [[nodiscard]] auto icon(plugin::IconName name, plugin::Tone tone) -> QIcon override;
     // A plugin the user disables or removes takes the fee provider it serves with it
     // (ws-plaude/silent#109): a saved provider of that plugin goes back to none, Manual.
     void forgetFeeProvider(const QString &plugin_id);
