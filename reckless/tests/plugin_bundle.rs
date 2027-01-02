@@ -12,15 +12,12 @@ use std::{
 };
 
 use flate2::{write::DeflateEncoder, Compression};
-use reckless::{
-    app_state,
-    plugin_admission::{self, Compatibility},
-    plugin_bundle, set_datadir, state_crypt, PluginMetadataKind,
-};
+use reckless::{app_state, plugin_bundle, set_datadir, state_crypt, PluginMetadataKind};
+use reckless_plugin_format::admission::{inspect, Compatibility};
 use serde_json::{json, Value};
 
 const IID: &str = "dev.reckless.IPlugin/1.0";
-const MAX_ENTRIES: usize = 130;
+const MAX_ENTRIES: usize = 131;
 const MAX_ARCHIVE_BYTES: u64 = (256 + 16) * 1024 * 1024;
 const UNIX_REGULAR: u32 = 0o100_644;
 const UNIX_LINK: u32 = 0o120_777;
@@ -184,12 +181,14 @@ fn manifest(compatibility: &Compatibility) -> Value {
         "description": "An example plugin",
         "author": "Reckless",
         "capabilities": ["feed", "settings"],
+        "access": ["accounts", "labels"],
         "entry": {
             "kind": "native",
             "library": format!("payload/{}", library_file()),
             "compatibility": compatibility,
         },
         "translations": ["i18n/reckless_en.lang", "i18n/reckless_fr.lang"],
+        "app_translations": [],
     })
 }
 
@@ -526,7 +525,7 @@ fn resource_limits_hold_before_and_while_decoding() {
     refused_bytes(
         dir,
         &zip(&many),
-        "archive holds 131 entries, expected 1 to 130",
+        "archive holds 132 entries, expected 1 to 131",
     );
 
     // Per entry declared size, before decoding.
@@ -670,20 +669,36 @@ fn the_manifest_schema_is_strict() {
             "invalid manifest.json",
         ),
         (
-            edited(&|m| m["format_version"] = json!(3)),
-            "unsupported bundle format version 3, expected 1 to 2",
+            edited(&|m| m["format_version"] = json!(2)),
+            "unsupported bundle format version 2, expected 1",
         ),
         (
             edited(&|m| m["format_version"] = json!(0)),
-            "unsupported bundle format version 0, expected 1 to 2",
+            "unsupported bundle format version 0, expected 1",
         ),
         (
-            edited(&|m| m["format_version"] = json!(2)),
+            edited(&|m| {
+                m.as_object_mut().unwrap().remove("app_translations");
+            }),
             "missing field `app_translations`",
         ),
         (
-            edited(&|m| m["app_translations"] = json!([])),
-            "app_translations needs bundle format version 2",
+            edited(&|m| {
+                m.as_object_mut().unwrap().remove("access");
+            }),
+            "missing field `access`",
+        ),
+        (
+            edited(&|m| m["access"] = json!(["network"])),
+            "unknown variant `network`",
+        ),
+        (
+            edited(&|m| m["access"] = json!(["keys", "keys"])),
+            "duplicate access Keys",
+        ),
+        (
+            edited(&|m| m["access"] = json!(["psbts", "keys"])),
+            "access Psbts needs Accounts",
         ),
         (
             edited(&|m| m["app_translations"] = json!(null)),
@@ -691,7 +706,7 @@ fn the_manifest_schema_is_strict() {
         ),
         (
             edited(&|m| m["entry"] = json!({"kind": "translation"})),
-            "a translation entry needs bundle format version 2",
+            "a translation manifest declares no app_translations",
         ),
         (
             edited(&|m| m["id"] = json!("../escape")),
@@ -802,14 +817,17 @@ fn a_refused_bundle_leaves_installed_plugins_untouched() {
     let state = store();
     let dir = temp_dir::TempDir::new().expect("bundle dir");
 
-    // A bundle sealed by an earlier Reckless, from a folder sidecar.
+    // A sealed bundle whose sidecar says more than today's manifest.
     let id = "legacy";
     let old = json!({
-        "version": 1,
+        "version": 3,
         "sidecar": {"id": id, "name": "Legacy Plugin", "abi": 4, "enabled": true, "modules": ["a", "b"]},
         "library_name": "liblegacy.so",
         "library": "f0VMRiBsZWdhY3k=",
         "catalogs": {"reckless_en.lang": "hello => \"Hello\"\n"},
+        "app_catalogs": [],
+        "digest": "00".repeat(32),
+        "signatures": null,
     });
     let path = state.join(plugin_bundle::PLUGINS_DIR).join(format!(
         "{}.bip138",
@@ -880,7 +898,7 @@ fn an_admitted_bundle_is_sealed_replaced_and_never_run() {
     let previous = std::env::var_os("RECKLESS_ABI_SENTINEL");
     std::env::set_var("RECKLESS_ABI_SENTINEL", &sentinel);
 
-    let found = plugin_admission::inspect(&library, &host(), None).expect("fixture admission");
+    let found = inspect(&library, &host(), None).expect("fixture admission");
     let bundle = zip(&items(&manifest(&found), &library));
 
     // An extensionless file: content, not name, makes the bundle.
@@ -1222,6 +1240,10 @@ fn the_app_translations_of_a_manifest_are_strict() {
         (
             edited(&|m| m["capabilities"] = json!(["feed"])),
             "a translation manifest has no capabilities",
+        ),
+        (
+            edited(&|m| m["access"] = json!(["keys"])),
+            "a translation manifest has no access",
         ),
         (
             edited(&|m| m["entry"]["library"] = json!("payload/x.so")),

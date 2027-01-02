@@ -87,8 +87,10 @@ inline auto bundleManifest(const QString &id, const QString &name, const QString
                          {QStringLiteral("description"), name},
                          {QStringLiteral("author"), QStringLiteral("Reckless tests")},
                          {QStringLiteral("capabilities"), QJsonArray()},
+                         {QStringLiteral("access"), QJsonArray()},
                          {QStringLiteral("entry"), entry},
-                         {QStringLiteral("translations"), QJsonArray()}};
+                         {QStringLiteral("translations"), QJsonArray()},
+                         {QStringLiteral("app_translations"), QJsonArray()}};
     return QJsonDocument(manifest).toJson(QJsonDocument::Compact);
 }
 

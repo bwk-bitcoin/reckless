@@ -144,12 +144,17 @@
         root = ./.;
         fileset = pkgs.lib.fileset.unions files;
       };
-      depsOnlySource = sourceOf [ ./reckless/Cargo.toml ./reckless/Cargo.lock ];
+      depsOnlySource = sourceOf [
+        ./reckless/Cargo.toml
+        ./reckless/Cargo.lock
+        ./reckless/plugin-format/Cargo.toml
+      ];
       rustSource = sourceOf [
         ./reckless/Cargo.toml
         ./reckless/Cargo.lock
         ./reckless/build.rs
         ./reckless/src
+        ./reckless/plugin-format
         # The source an app catalog of a plugin is checked against.
         ./i18n/reckless_en.lang
       ];
@@ -237,9 +242,11 @@ CARGO_EOF
             ${sourceLayout depsOnlySource}
             ${cargoConfig}
 
-            # Stub crate: only the dependencies matter here
-            mkdir -p /build/src/reckless/reckless/src
+            # Stub crates: only the dependencies matter here
+            mkdir -p /build/src/reckless/reckless/src /build/src/reckless/reckless/plugin-format/src
             touch /build/src/reckless/reckless/src/lib.rs
+            touch /build/src/reckless/reckless/plugin-format/src/lib.rs
+            echo 'fn main() {}' > /build/src/reckless/reckless/plugin-format/src/main.rs
             echo 'fn main() {}' > /build/src/reckless/reckless/build.rs
 
             ${preBuildSetup}
@@ -253,8 +260,8 @@ CARGO_EOF
             # Save the target directory with all compiled deps
             mkdir -p $out
             cp -r target $out/target
-            # Remove what the stub crate built so reckless compiles with the real source
-            find $out/target \( -name "reckless-*" -o -name "libreckless*" \) -prune -exec rm -rf {} +
+            # Remove what the stub crates built so reckless compiles with the real source
+            find $out/target \( -name "reckless[-_]*" -o -name "libreckless*" \) -prune -exec rm -rf {} +
           '';
 
           dontFixup = true;
@@ -339,6 +346,33 @@ CARGO_EOF
 
           dontFixup = true;
         };
+
+      # Signs plugin bundles and keeps the plugin repo.
+      recklessPlugin = pkgs.stdenv.mkDerivation {
+        pname = "reckless-plugin";
+        version = "0.1.0";
+
+        dontUnpack = true;
+        dontConfigure = true;
+
+        nativeBuildInputs = [ rustToolchain pkgs.pkg-config ];
+        buildInputs = [ pkgs.openssl ];
+
+        buildPhase = ''
+          export HOME=$TMPDIR
+          ${sourceLayout rustSource}
+          ${cargoConfig}
+          cd /build/src/reckless/reckless
+          cargo build --release -j "$NIX_BUILD_CORES" -p reckless-plugin-format --features cli
+        '';
+
+        installPhase = ''
+          cd /build/src/reckless/reckless
+          install -D target/release/reckless-plugin $out/bin/reckless-plugin
+        '';
+
+        meta.mainProgram = "reckless-plugin";
+      };
 
       # Build the C++ GUI against pre-built Rust lib and static Qt6.
       # Static Qt6 requires all its dependencies available at link time.
@@ -984,6 +1018,7 @@ TOOLCHAIN
         reckless-nixos = linuxGui;
         windows-setup = windowsSetup;
         linux-trace = linuxTrace;
+        reckless-plugin = recklessPlugin;
         aarch64-apple-darwin = macosArm;
         x86_64-apple-darwin = macosX86;
         macos-universal = macosUniversal;

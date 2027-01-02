@@ -1,4 +1,4 @@
-use crate::plugin_admission::{inspect, Compatibility};
+use crate::admission::{inspect, Compatibility};
 use serde_cbor::Value;
 use std::collections::BTreeMap;
 
@@ -93,7 +93,7 @@ fn gnu_hash_header_bounds_and_valid_controls() {
             "GNU field {offset}={value} must be rejected"
         );
         let boundary = std::panic::catch_unwind(|| {
-            crate::plugin_admission::plugin_admission(&bytes, host("linux").iid, 6, 8, 1)
+            crate::admission::plugin_admission(&bytes, host("linux").iid, 6, 8, 1)
         });
         assert!(
             boundary
@@ -525,7 +525,7 @@ fn duplicate_keys_at_every_depth_and_global_cbor_budgets() {
         refuse(&elf(&bytes), "linux", "budget");
     }
     assert!(
-        crate::plugin_admission::cbor::read(&vec![0; 1024 * 1024 + 1])
+        crate::admission::cbor::read(&vec![0; 1024 * 1024 + 1])
             .err()
             .expect("oversized CBOR must reject")
             .contains("byte budget"),

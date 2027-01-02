@@ -1,0 +1,43 @@
+[package]
+name = "reckless-plugin-format"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "reckless-plugin"
+path = "src/main.rs"
+required-features = ["cli"]
+doctest = false
+
+[features]
+# The `reckless-plugin` command and the plugin repo it checks. The wallet builds without.
+cli = ["dep:bip39", "dep:clap", "dep:getrandom", "dep:rpassword", "dep:toml", "dep:ureq"]
+
+[dependencies]
+bitcoin = { version = "0.32", features = ["serde"] }
+# The archive reader is in archive.rs, these inflate and check it.
+flate2 = "1.1"
+crc32fast = "1.4"
+object = { version = "0.36", default-features = false, features = ["read", "std"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_cbor = { version = "0.11", features = ["tags"] }
+serde_json = "1.0"
+
+bip39 = { version = "2.2", optional = true }
+clap = { version = "4.5", features = ["derive"], optional = true }
+getrandom = { version = "0.2", optional = true }
+rpassword = { version = "7.4", optional = true }
+toml = { version = "0.9", optional = true }
+ureq = { version = "3.3", default-features = false, features = ["gzip", "native-tls"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+[dev-dependencies]
+hex = "0.4"
+temp-dir = "0.1"

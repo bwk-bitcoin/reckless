@@ -1,4 +1,4 @@
-use crate::plugin_admission::MAX_METADATA_BYTES;
+use crate::admission::MAX_METADATA_BYTES;
 use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_cbor::Value;
 use std::{collections::BTreeMap, fmt};

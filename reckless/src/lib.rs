@@ -26,7 +26,6 @@ pub mod keys;
 pub mod lang_catalog;
 pub mod money;
 pub mod musig;
-pub mod plugin_admission;
 pub mod plugin_bundle;
 pub mod policy;
 mod psbt_identity;
@@ -4663,7 +4662,6 @@ pub use musig::{
     musig_descriptor_fingerprints, musig_first_receive_address, new_musig_account,
     new_musig_account_offline, validate_musig_descriptor, MusigAccount, MUSIG_PLUGIN_ID,
 };
-pub use plugin_admission::{host_cpu_level, plugin_admission};
 pub use plugin_bundle::{
     plugin_app_catalogs, plugin_bundles, plugin_install, plugin_library, plugin_metadata,
     plugin_remove,
@@ -4673,6 +4671,7 @@ pub use policy::{
     renewable_height, resolve_policy_draft, review_policy, spend_path_indexes,
 };
 pub use psbt_transfer::export_psbt;
+pub use reckless_plugin_format::admission::{host_cpu_level, plugin_admission};
 pub use services::{save_endpoints, test_endpoint};
 pub use spending::key_signers;
 pub use state_crypt::{

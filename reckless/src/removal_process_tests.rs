@@ -14,6 +14,7 @@ use std::{
 };
 
 use bitcoin::hashes::{sha256, Hash};
+use reckless_plugin_format::admission::{inspect, Compatibility};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use temp_dir::TempDir;
@@ -26,7 +27,6 @@ use crate::{
     },
     config::{datadir, set_datadir},
     ffi::{PluginAccess, PluginGrant},
-    plugin_admission::Compatibility,
     plugin_bundle,
     state_crypt::{self, DurableWriteStage},
     storage,
@@ -694,8 +694,7 @@ fn stale_snapshot_setter_keeps_private_data_phase() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn bundle(version: &str) -> PathBuf {
     let library = library();
-    let found =
-        crate::plugin_admission::inspect(&library, &host(), None).expect("fixture admission");
+    let found = inspect(&library, &host(), None).expect("fixture admission");
     let manifest = json!({
         "format_version": 1,
         "id": PLUGIN,
@@ -704,12 +703,14 @@ fn bundle(version: &str) -> PathBuf {
         "description": "A plugin removed while another process runs",
         "author": "Reckless",
         "capabilities": [],
+        "access": [],
         "entry": {
             "kind": "native",
             "library": format!("payload/{LIBRARY}"),
             "compatibility": found,
         },
         "translations": [],
+        "app_translations": [],
     });
     let archive = zip(&[
         ("manifest.json", manifest.to_string().as_bytes()),

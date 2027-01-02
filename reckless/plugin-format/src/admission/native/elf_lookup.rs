@@ -1,4 +1,4 @@
-use crate::plugin_admission::native::{NativeImage, MAX_EXPORT_BYTES, MAX_SYMBOLS};
+use crate::admission::native::{NativeImage, MAX_EXPORT_BYTES, MAX_SYMBOLS};
 use object::{Object, ObjectSymbol};
 
 #[derive(Default)]
@@ -240,7 +240,7 @@ fn sysv_lookup(data: &[u8], index: usize, name: &[u8]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::plugin_admission::native::elf_lookup::{word, GnuHash};
+    use crate::admission::native::elf_lookup::{word, GnuHash};
 
     #[test]
     fn gnu_hash_truncation_returns_errors_without_unwinding() {

@@ -22,9 +22,9 @@ fn legacy_bundles_of_incompatible_abis_never_enable() {
         let id = format!("abi{version}");
         let library = fs::read(fixtures.join(format!("libplugin_abi{version}_fixture.so")))
             .expect("compiled ABI fixture");
-        // The bundle an earlier Reckless sealed from a folder import, before admission.
+        // Sealed by hand: the import would refuse it.
         let bundle = json!({
-            "version": 1,
+            "version": 3,
             "sidecar": {
                 "id": id,
                 "name": "ABI fixture",
@@ -34,6 +34,9 @@ fn legacy_bundles_of_incompatible_abis_never_enable() {
             "library_name": format!("lib{id}.so"),
             "library": STANDARD.encode(library),
             "catalogs": {},
+            "app_catalogs": [],
+            "digest": "00".repeat(32),
+            "signatures": null,
         });
         let path = data.join(plugin_bundle::PLUGINS_DIR).join(format!(
             "{}.{}",

@@ -1,4 +1,4 @@
-use crate::plugin_admission::{MAX_METADATA_BYTES, MAX_SECTIONS, NOTE_NAME, NOTE_TYPE};
+use crate::admission::{MAX_METADATA_BYTES, MAX_SECTIONS, NOTE_NAME, NOTE_TYPE};
 use object::{
     elf, macho, pe,
     read::{
@@ -10,7 +10,6 @@ use object::{
     SegmentFlags, SymbolFlags, SymbolKind,
 };
 
-#[path = "plugin_elf_lookup.rs"]
 mod elf_lookup;
 
 const MAX_SYMBOLS: usize = 65_536;

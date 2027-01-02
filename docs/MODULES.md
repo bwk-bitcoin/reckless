@@ -109,6 +109,7 @@ payload/libmyplugin.so
 i18n/reckless_en.lang          # optional
 i18n/reckless_fr.lang          # optional
 i18n/app/reckless_nl.lang      # optional, translates the app itself
+signatures.json                # optional, added by `reckless-plugin`
 ```
 
 Only declared files are allowed. Do not include directory records, source files,
@@ -127,6 +128,7 @@ built with Qt 6.8 and baseline x86-64 requirements:
   "description": "Example plugin",
   "author": "Plugin author",
   "capabilities": ["feed"],
+  "access": [],
   "entry": {
     "kind": "native",
     "library": "payload/libmyplugin.so",
@@ -139,23 +141,25 @@ built with Qt 6.8 and baseline x86-64 requirements:
       "arch_requirements": 1
     }
   },
-  "translations": ["i18n/reckless_en.lang", "i18n/reckless_fr.lang"]
+  "translations": ["i18n/reckless_en.lang", "i18n/reckless_fr.lang"],
+  "app_translations": []
 }
 ```
 
 Use the actual build's Qt version and embedded architecture requirements, not the
 example values. `format_version` versions the container contract, `version` is a
 display/release version, and `iid` versions the public plugin ABI. They are separate.
-All fields are required; the two arrays may be empty. Unknown fields, duplicate
+All fields are required; the arrays may be empty. Unknown fields, duplicate
 JSON keys, invalid field types, unsupported entry kinds and incompatible platforms
 are rejected. `entry.kind` is `native`, or `translation` for a bundle without a
 library. A future process entry can use the same outer container; no process runner
 or OS sandbox is implemented here.
 
-`format_version` 1 is the manifest above and stays accepted. Version 2 adds one
-required field, `app_translations`, and the `translation` entry kind; version 1
-refuses both. Use 2 only for a bundle that translates the app: an older Reckless
-refuses it. See [Translating the app](#translating-the-app).
+`app_translations` is for a bundle that translates the app, see
+[Translating the app](#translating-the-app).
+
+`access` lists what the plugin may ask the user for, each once: `accounts`, `labels`
+and `psbts` (both only with `accounts`), `keys`, `saved_data`.
 
 Import reads the manifest and library without loading plugin code. Native admission
 checks the exact payload bytes against the host's actual Qt/build capabilities and
@@ -167,7 +171,7 @@ entries use stored or deflate compression. ZIP64, encryption, multi-disk archive
 archive comments, overlapping records, local/central header disagreement and
 unaccounted leading/trailing bytes are rejected.
 
-The importer accepts at most 272 MiB of input, 130 entries, a 64 KiB manifest,
+The importer accepts at most 272 MiB of input, 131 entries, a 64 KiB manifest,
 a 256 MiB native library, and 64 catalogs of the plugin and 64 of the app of at
 most 1 MiB each.
 Total decoded data is limited to 272 MiB. Decompression output is bounded while
@@ -175,13 +179,44 @@ reading and must match each entry's declared size and CRC; a forged small size
 does not permit an unbounded decoded stream. Manifest text fields are limited
 to 4096 bytes and cannot be empty, padded or contain control characters.
 
-The installed format remains encrypted bundle version 1, or 2 with catalogs of the
-app, under an opaque filename in `~/.reckless/plugins/`, sealed with the existing application state key. Compatible
-old installed bundles remain readable. Import replaces only the plugin bundle,
+The installed bundle is sealed with the application state key, under an opaque
+filename in `~/.reckless/plugins/`, with its digest and its signatures. Import replaces only the plugin bundle,
 not its #60 private logical storage or per-library-hash grants. A changed library
 hash gets its own grant decisions. An invalid replacement leaves the installed
 bundle unchanged. If a plugin is already running, the new library is used after
 disabling and enabling it; import itself never loads code.
+
+### Signatures
+
+`signatures.json` holds BIP340 signatures: the author's, then any number of reviewers'.
+
+```json
+{
+  "author": { "key": "<x-only public key>", "signature": "<signature>" },
+  "reviews": [{ "key": "<x-only public key>", "signature": "<signature>" }]
+}
+```
+
+- The **digest** of a bundle is a BIP340 tagged hash, tag `reckless/plugin/content`, over
+  every file but `signatures.json`, sorted by path: the length of the path (8 bytes,
+  little endian), the path, the length of the content (the same way) and its SHA-256. It
+  names a build whoever signed it: a review added later changes the file, not the digest.
+- The author signs the tagged hash `reckless/plugin/author` of the digest.
+- A reviewer signs the tagged hash `reckless/plugin/review` of the digest and the author's
+  key, so a reviewed bundle cannot be given another author.
+- A bundle with a signature that is not valid is refused. Without `signatures.json` it is
+  unsigned.
+
+`reckless-plugin` makes them, from `cargo build --release --manifest-path
+reckless/Cargo.toml -p reckless-plugin-format --features cli` or `nix build
+.#reckless-plugin`:
+
+```sh
+reckless-plugin keygen                     # 24 words and a public key, nothing is kept
+reckless-plugin sign myplugin.reckless     # as the author, asks for the words
+reckless-plugin review myplugin.reckless   # as a reviewer, once the author signed
+reckless-plugin inspect myplugin.reckless
+```
 
 For a manual package, `zip -X -D myplugin.reckless manifest.json payload/libmyplugin.so
 i18n/reckless_en.lang` omits directory records. Prefer the producer's CMake bundle
@@ -203,7 +238,7 @@ cargo test --manifest-path reckless/Cargo.toml --test storage_example -- --ignor
 
 The legacy installed-format gate has a separate driver:
 `RECKLESS_HOST_SMOKE=<absolute-host-smoke> cargo test --manifest-path reckless/Cargo.toml
---test plugin_legacy_abi -- --ignored`. It seeds encrypted version 1 bundles for
+--test plugin_legacy_abi -- --ignored`. It seeds installed bundles for
 ABIs 2 through 12, then verifies registry refusal, expected/found
 diagnostics, retained metadata and absence of initializer/constructor side effects.
 The `--plugin-abi` host smoke uses ABI 1 as its accepted control and verifies that
@@ -2446,7 +2481,7 @@ unified. Consequences:
 
 ### Non-executing import admission
 
-Rust importers use `plugin_admission::inspect(library_bytes, &host, Some(&manifest))`
+Rust importers use `reckless_plugin_format::admission::inspect(library_bytes, &host, Some(&manifest))`
 before replacing an installed bundle. `Compatibility` describes the root `iid`,
 `target_os` (`linux`, `windows`, `macos`), `target_arch` (`x86_64`, `aarch64`, `x86`),
 Qt major/minor and Qt `arch_requirements` byte (CPU level plus debug bit).
@@ -2528,13 +2563,14 @@ one it has. Each language is one entry of `app_translations`, with its catalog a
 
 ```json
 {
-  "format_version": 2,
+  "format_version": 1,
   "id": "dutch",
   "name": "Nederlands",
   "version": "0.1.0",
   "description": "Dutch translation of Reckless",
   "author": "Reckless",
   "capabilities": [],
+  "access": [],
   "entry": { "kind": "translation" },
   "translations": ["i18n/reckless_nl.lang"],
   "app_translations": [{ "locale": "nl", "autonym": "Nederlands" }]
@@ -2542,7 +2578,7 @@ one it has. Each language is one entry of `app_translations`, with its catalog a
 ```
 
 This is `tests/plugins/translation/`, a whole plugin. A `translation` entry has no
-library: `capabilities` is empty and `app_translations` is not. A `native` plugin can
+library: `capabilities` and `access` are empty and `app_translations` is not. A `native` plugin can
 declare `app_translations` too, `[]` if it has none.
 
 - `locale` is `ll`, `ll_RR`, `ll_Ssss` or `ll_Ssss_RR` (`nl`, `pt_BR`, `zh_Hant`).

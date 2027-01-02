@@ -5,7 +5,9 @@
 //! gap, overlap or trailing data, and malformed input errors instead of panicking
 //! across the CXX bridge. Nothing is extracted to disk.
 
-use flate2::{Decompress, FlushDecompress, Status};
+use std::io::Write;
+
+use flate2::{write::DeflateEncoder, Compression, Decompress, FlushDecompress, Status};
 
 const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 const CENTRAL_SIGNATURE: u32 = 0x0201_4b50;
@@ -389,4 +391,69 @@ impl Entry<'_> {
         }
         Ok(data)
     }
+}
+
+const VERSION_NEEDED: u16 = 20;
+const MADE_BY_UNIX: u16 = (3 << 8) | VERSION_NEEDED;
+/// 1 January 1980, the first date a ZIP holds: the same files give the same archive.
+const DOS_DATE: u16 = (1 << 5) | 1;
+const REGULAR_MODE: u32 = (UNIX_REGULAR | 0o644) << 16;
+
+fn push16(out: &mut Vec<u8>, fields: &[u16]) {
+    for field in fields {
+        out.extend(field.to_le_bytes());
+    }
+}
+
+fn push32(out: &mut Vec<u8>, fields: &[u32]) {
+    for field in fields {
+        out.extend(field.to_le_bytes());
+    }
+}
+
+/// The archive of `files`, each a name and its content, as `Archive::parse` takes it.
+pub(crate) fn write(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let size = |length: usize| u32::try_from(length).map_err(|_| "the archive is over 4 GiB");
+    let mut out = Vec::new();
+    let mut directory = Vec::new();
+    for (name, content) in files {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        let data = encoder
+            .write_all(content)
+            .and_then(|()| encoder.finish())
+            .map_err(|e| format!("archive entry '{name}': {e}"))?;
+        let name_size =
+            u16::try_from(name.len()).map_err(|_| format!("archive entry name '{name}'"))?;
+        let offset = size(out.len())?;
+        let sizes = [
+            crc32fast::hash(content),
+            size(data.len())?,
+            size(content.len())?,
+        ];
+        let common = [VERSION_NEEDED, 0, METHOD_DEFLATE, 0, DOS_DATE];
+        push32(&mut out, &[LOCAL_SIGNATURE]);
+        push16(&mut out, &common);
+        push32(&mut out, &sizes);
+        push16(&mut out, &[name_size, 0]);
+        out.extend(name.as_bytes());
+        out.extend(&data);
+
+        push32(&mut directory, &[CENTRAL_SIGNATURE]);
+        push16(&mut directory, &[MADE_BY_UNIX]);
+        push16(&mut directory, &common);
+        push32(&mut directory, &sizes);
+        // No extra field, comment, disk number or internal attributes.
+        push16(&mut directory, &[name_size, 0, 0, 0, 0]);
+        push32(&mut directory, &[REGULAR_MODE, offset]);
+        directory.extend(name.as_bytes());
+    }
+    let count = u16::try_from(files.len()).map_err(|_| "the archive has too many entries")?;
+    let start = size(out.len())?;
+    let directory_size = size(directory.len())?;
+    out.extend(directory);
+    push32(&mut out, &[END_SIGNATURE]);
+    push16(&mut out, &[0, 0, count, count]);
+    push32(&mut out, &[directory_size, start]);
+    push16(&mut out, &[0]);
+    Ok(out)
 }

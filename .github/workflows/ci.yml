@@ -105,7 +105,7 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - name: tests
-        run: cargo test --manifest-path reckless/Cargo.toml
+        run: cargo test --workspace --all-features --manifest-path reckless/Cargo.toml
 
   build-linux:
     runs-on: ubuntu-latest

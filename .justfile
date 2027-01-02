@@ -92,8 +92,8 @@ format:
 
 # Lint Rust binding
 lint-rust:
-    cargo fmt --manifest-path reckless/Cargo.toml -- --check
-    cargo clippy --manifest-path reckless/Cargo.toml -- -D warnings
+    cargo fmt --all --manifest-path reckless/Cargo.toml -- --check
+    cargo clippy --workspace --all-features --manifest-path reckless/Cargo.toml -- -D warnings
 
 # Lint Rust on each commit in a range
 lint-rust-commits range="HEAD~1...HEAD":
@@ -132,7 +132,7 @@ ci-lint:
 
 # Simulate full CI pipeline locally (lint + tests + local build)
 ci: ci-lint
-    cargo test --manifest-path reckless/Cargo.toml
+    cargo test --workspace --all-features --manifest-path reckless/Cargo.toml
     just build-local
 
 # Auto-fix clang-tidy warnings

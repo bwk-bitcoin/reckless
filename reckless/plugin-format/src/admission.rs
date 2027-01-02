@@ -5,13 +5,11 @@ use object::{
     Architecture, BinaryFormat, FileKind, Object, ObjectKind, ObjectSection, SectionKind,
 };
 
-#[path = "plugin_cbor.rs"]
 mod cbor;
 
-#[path = "plugin_native.rs"]
 mod native;
 
-const MAX_LIBRARY_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_LIBRARY_BYTES: usize = 256 * 1024 * 1024;
 const MAX_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_SECTIONS: usize = 4096;
 const MAX_NATIVE_NAME_BYTES: usize = 1024 * 1024;
@@ -23,6 +21,7 @@ const NOTE_TYPE: u32 = 0x7451_0001;
 
 /// ABI/build declarations, separate from release and bundle-format versions.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Compatibility {
     pub iid: String,
     pub target_os: String,
@@ -420,5 +419,4 @@ pub fn plugin_admission(
 }
 
 #[cfg(test)]
-#[path = "plugin_admission_tests.rs"]
 mod tests;
