@@ -118,7 +118,7 @@
         outputHashes = {
           "blindbitd-0.0.1" = "sha256-XfO7P9uVLbw8mpiqLZbUoKw8XsxqM1MyeBuq6TKeZ24=";
           "bip377-0.0.1" = "sha256-SxtIh61noMCuAy4G0+CbuwOPjbeEvMDAgGAu00HbpGg=";
-          "bwk-sp-0.1.0" = "sha256-mDU2d0s/jwyYqaBGJoz/cMEumTcZxM65MXtb52gILTE=";
+          "bwk-sp-0.1.0" = "sha256-qzvuaydZ7TUZY2SUFmHYohvIK3y1hSmKSGLwUcrT0G8=";
           "electrsd-0.29.0" = "sha256-kpma4FwkvZxjvVlN/9TnpmWpABkN3iNgQZUtFNp65IM=";
         };
       };
