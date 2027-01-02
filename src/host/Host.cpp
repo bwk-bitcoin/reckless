@@ -1022,6 +1022,11 @@ Host::TabId HostImpl::openTab(QWidget *content, IInstance *owner, PagePlacement 
     m_tabs.insert(tab_id,
                   TabEntry{.id = tab_id, .content = content, .owner = owner, .module = module});
     m_tab_by_owner.insert(owner, tab_id);
+    auto *controller = AppController::get();
+    auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
+    if (registry != nullptr && registry->isUnreviewed(module)) {
+        window->markUnreviewed(content);
+    }
     return tab_id;
 }
 

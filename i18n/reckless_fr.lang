@@ -216,6 +216,7 @@ btn-fetch-xpubs-from-the-device
 btn-forget-access => "Forget" => "Oublier"
 btn-generate-new => "Generate New" => "Générer"
 btn-get-descriptor => "Get Descriptor" => "Obtenir le descripteur"
+btn-get-plugins => "Get Plugins" => "Obtenir des plugins"
 btn-get-segwit => "Segwit" => "Segwit"
 btn-get-silent-payment => "Silent Payment" => "Silent Payment"
 btn-get-taproot => "Taproot" => "Taproot"
@@ -223,6 +224,8 @@ btn-get-xpub => "Get Xpub" => "Obtenir le xpub"
 btn-hide-attempts => "Hide signing attempts" => "Masquer les tentatives de signature"
 btn-hide-words => "Hide Words" => "Masquer les mots"
 btn-import-psbt => "Import PSBT…" => "Importer un PSBT…"
+btn-install-anyway => "Install Anyway" => "Installer quand même"
+btn-install-plugin => "Install" => "Installer"
 btn-less => "Less" => "Moins"
 btn-load-signed-psbt => "Load Signed PSBT…" => "Charger le PSBT signé…"
 btn-more => "More" => "Plus"
@@ -253,6 +256,7 @@ btn-rescan => "Rescan" => "Rescanner"
 btn-restore-account => "Restore Account" => "Restaurer le compte"
 btn-retry-disable-plugin => "Retry disable" => "Réessayer de désactiver"
 btn-reveal-mnemonic => "Reveal Mnemonic" => "Révéler la phrase mnémonique"
+btn-run-anyway => "Run Anyway" => "Lancer quand même"
 btn-save => "Save" => "Enregistrer"
 btn-save-alias => "Save Alias" => "Enregistrer l'alias"
 btn-save-backup => "Save Backup" => "Enregistrer la sauvegarde"
@@ -276,6 +280,8 @@ btn-unlock => "Unlock" => "Déverrouiller"
 btn-unregister-from-device
 => "Unregister from Device"
 => "Désenregistrer de l'appareil";;
+btn-update-plugin => "Update" => "Mettre à jour"
+btn-update-plugins-list => "Update Plugins List" => "Mettre à jour la liste"
 btn-view-transaction => "View transaction" => "Voir la transaction"
 coin-details-title => "Coin" => "Pièce"
 coin-lock-after-confirm
@@ -1593,6 +1599,12 @@ pill-not-registered => "Not Registered" => "Non enregistré"
 pill-not-used => "Not Used" => "Non utilisé"
 pill-offline => "Offline" => "Hors ligne"
 pill-on-device => "On Device…" => "Sur l'appareil…"
+pill-plugin-external => "External, not reviewed" => "Externe, non vérifié"
+pill-plugin-reviewed => "Reviewed" => "Vérifié"
+pill-plugin-stopped => "Stopped" => "Arrêté"
+pill-plugin-unlisted => "No longer listed" => "N'est plus listé"
+pill-plugin-unsigned => "Unsigned, not reviewed" => "Non signé, non vérifié"
+pill-plugin-update => "Update available: %1" => "Mise à jour disponible : %1"
 pill-psbt-confirmed => "Confirmed" => "Confirmé"
 pill-psbt-deprecated => "Deprecated" => "Obsolète"
 pill-psbt-signing => "Signing" => "En signature"
@@ -1694,6 +1706,54 @@ plugin-access-state-sub
 => "Its own data, kept encrypted with Reckless's."
 => "Ses propres données, conservées chiffrées avec celles de Reckless.";;
 plugin-access-unasked => "Not asked yet: %1." => "Pas encore demandé : %1."
+plugin-mark-external
+=> "External plugin, not reviewed"
+=> "Plugin externe, non vérifié";;
+plugin-refused-author
+=> "Another author signed it than the one of the plugin installed, and nobody trusted reviewed it. Remove the installed one first to change author."
+=> "Il est signé par un autre auteur que le plugin installé, et personne de confiance ne l'a vérifié. Supprimez d'abord celui qui est installé pour changer d'auteur.";;
+plugin-refused-malicious
+=> "This version was reported as malicious."
+=> "Cette version a été signalée comme malveillante.";;
+plugin-refused-unreviewed
+=> "Nobody trusted reviewed it. Turn on \"Allow unreviewed plugins\" to add it all the same."
+=> "Personne de confiance ne l'a vérifié. Activez « Autoriser les plugins non vérifiés » pour l'ajouter quand même.";;
+plugin-refused-unsigned
+=> "Its author did not sign it."
+=> "Son auteur ne l'a pas signé.";;
+plugin-stop-earlier
+=> "The version that was running is stopped. Turn the plugin on again to run the one installed."
+=> "La version en cours a été arrêtée. Réactivez le plugin pour lancer celle qui est installée.";;
+plugin-stop-key
+=> "A key that signed it was disabled, as it may be stolen, and no other review covers it."
+=> "Une clé qui l'a signé a été désactivée, car elle a pu être volée, et aucune autre vérification ne le couvre.";;
+plugin-stop-malicious => "Reported as malicious." => "Signalé comme malveillant."
+plugin-stopped-text
+=> "Their saved data was kept. The Plugin Manager, in the settings, can turn them on again."
+=> "Leurs données enregistrées ont été conservées. Le gestionnaire de plugins, dans les réglages, peut les réactiver.";;
+plugin-stopped-title => "Plugins Stopped" => "Plugins arrêtés"
+plugin-unlisted-text
+=> "It was removed from the plugin store: you may want to turn it off."
+=> "Il a été retiré du magasin de plugins : vous voudrez peut-être le désactiver.";;
+plugin-warning-external
+=> "%1 %2 is an external plugin: its author signed it, and Reckless's maintainer did not review it."
+=> "%1 %2 est un plugin externe : son auteur l'a signé, et le mainteneur de Reckless ne l'a pas vérifié.";;
+plugin-warning-install-title
+=> "Install an Unreviewed Plugin?"
+=> "Installer un plugin non vérifié ?";;
+plugin-warning-key
+=> "Reckless stopped %1 %2: a key that signed it was disabled, as it may be stolen. Someone else than its author may have made this version."
+=> "Reckless a arrêté %1 %2 : une clé qui l'a signé a été désactivée, car elle a pu être volée. Cette version peut avoir été faite par quelqu'un d'autre que son auteur.";;
+plugin-warning-malicious
+=> "%1 %2 was reported as malicious, and Reckless stopped it."
+=> "%1 %2 a été signalé comme malveillant, et Reckless l'a arrêté.";;
+plugin-warning-risk
+=> "Nothing isolates a plugin: it can read your files, use the network and try to steal your bitcoins."
+=> "Rien n'isole un plugin : il peut lire vos fichiers, utiliser le réseau et tenter de voler vos bitcoins.";;
+plugin-warning-run-title => "Run a Stopped Plugin?" => "Lancer un plugin arrêté ?"
+plugin-warning-unsigned
+=> "%1 %2 is not signed: nothing tells who made it, and nobody trusted reviewed it."
+=> "%1 %2 n'est pas signé : rien ne dit qui l'a fait, et personne de confiance ne l'a vérifié.";;
 plugins-tab-closing-title => "Plugin Closing" => "Fermeture du plugin"
 psbt-attempt-active => "Attempt %1, active" => "Tentative %1, active"
 psbt-attempt-archived => "Attempt %1, archived" => "Tentative %1, archivée"
@@ -2150,6 +2210,18 @@ settings-section-belongs
 => "Ces paramètres appartiennent à %1. Les modifications s'appliquent lorsque vous quittez cette page.";;
 settings-section-fallback => "Section %1" => "Section %1"
 settings-section-from => "From %1." => "De %1."
+settings-store-not-saved
+=> "Could not save the plugin settings"
+=> "Impossible d'enregistrer les réglages des plugins";;
+settings-store-refresh
+=> "Update the plugins list"
+=> "Mettre à jour la liste des plugins";;
+settings-store-refresh-manual => "With the button only" => "Avec le bouton seulement"
+settings-store-refresh-periodic => "Every 10 minutes" => "Toutes les 10 minutes"
+settings-store-refresh-startup => "At app startup" => "Au démarrage de l'application"
+settings-store-unreviewed
+=> "Allow unreviewed plugins"
+=> "Autoriser les plugins non vérifiés";;
 settings-theme => "Theme:" => "Thème :"
 settings-theme-dark => "Dark" => "Sombre"
 settings-theme-light => "Light" => "Clair"
@@ -2254,6 +2326,65 @@ status-scanning-progress => "Scanning... %1 / %2" => "Scan... %1 / %2"
 status-synced-watching
 => "Synced at block %1 - Watching..."
 => "Synchronisé au bloc %1 - Surveillance...";;
+store-access => "Access" => "Accès"
+store-access-none => "It asks for no access." => "Il ne demande aucun accès."
+store-author => "Author" => "Auteur"
+store-author-key => "Author's key" => "Clé de l'auteur"
+store-category-account => "Account" => "Compte"
+store-category-chain => "Blockchain backend" => "Serveur de blockchain"
+store-category-feed => "Prices and fees" => "Prix et frais"
+store-category-signer => "Signer" => "Signataire"
+store-category-theme => "Theme" => "Thème"
+store-category-tool => "Tool" => "Outil"
+store-category-translation => "Translation" => "Traduction"
+store-changes => "Changes in this version" => "Changements de cette version"
+store-description => "Description" => "Description"
+store-empty => "No plugins listed" => "Aucun plugin listé"
+store-empty-text
+=> "Update the plugins list to see what can be installed."
+=> "Mettez à jour la liste des plugins pour voir ce qui peut être installé.";;
+store-external-text
+=> "An external plugin: its author signed it, and Reckless's maintainer did not review it. Nothing isolates a plugin: install it only if you trust its author."
+=> "Un plugin externe : son auteur l'a signé, et le mainteneur de Reckless ne l'a pas vérifié. Rien n'isole un plugin : ne l'installez que si vous faites confiance à son auteur.";;
+store-install-failed
+=> "Could not install the plugin"
+=> "Impossible d'installer le plugin";;
+store-installed
+=> "%1 %2 is installed, off: turn it on in the Plugin Manager."
+=> "%1 %2 est installé, désactivé : activez-le dans le gestionnaire de plugins.";;
+store-installing => "Installing…" => "Installation…"
+store-license => "License" => "Licence"
+store-never-updated => "Never updated" => "Jamais mise à jour"
+store-read-failed
+=> "Could not read the plugins list"
+=> "Impossible de lire la liste des plugins";;
+store-reason-installed
+=> "This version is installed."
+=> "Cette version est installée.";;
+store-reason-interface
+=> "This version was built for another version of Reckless."
+=> "Cette version est faite pour une autre version de Reckless.";;
+store-reason-platform
+=> "This version does not run on this system."
+=> "Cette version ne fonctionne pas sur ce système.";;
+store-source => "Source code" => "Code source"
+store-title => "Plugins" => "Plugins"
+store-update-failed
+=> "Could not update the plugins list"
+=> "Impossible de mettre à jour la liste des plugins";;
+store-updated
+=> "%1 %2 is installed. The plugin runs it once turned off and on again."
+=> "%1 %2 est installé. Le plugin l'utilisera une fois désactivé puis réactivé.";;
+store-updated-at => "Last updated: %1" => "Dernière mise à jour : %1"
+store-updating
+=> "Updating the plugins list…"
+=> "Mise à jour de la liste des plugins…";;
+store-version => "Version" => "Version"
+store-version-installed => "%1 (installed)" => "%1 (installée)"
+store-version-interface
+=> "%1 (for another version of Reckless)"
+=> "%1 (pour une autre version de Reckless)";;
+store-version-platform => "%1 (not for this system)" => "%1 (pas pour ce système)"
 time-ago-days => "%1 days ago" => "il y a %1 jours"
 time-ago-days-one => "1 day ago" => "il y a 1 jour"
 time-ago-hours => "%1 hours ago" => "il y a %1 heures"

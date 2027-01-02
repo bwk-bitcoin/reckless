@@ -12,7 +12,11 @@ use std::{
 };
 
 use flate2::{write::DeflateEncoder, Compression};
-use reckless::{app_state, plugin_bundle, set_datadir, state_crypt, PluginMetadataKind};
+use reckless::{
+    app_state, plugin_bundle, plugin_install, plugin_store_set_settings, set_datadir, state_crypt,
+    PluginAdmission, PluginHost, PluginInstallResult, PluginMetadataKind, StoreRefresh,
+    StoreSettings,
+};
 use reckless_plugin_format::admission::{inspect, Compatibility};
 use serde_json::{json, Value};
 
@@ -211,8 +215,44 @@ fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     path
 }
 
+fn plugin_host(host: &Compatibility) -> PluginHost {
+    PluginHost {
+        iid: host.iid.clone(),
+        qt_major: host.qt_major,
+        qt_minor: host.qt_minor,
+        arch_requirements: host.arch_requirements,
+    }
+}
+
+/// Imports the bundle at `path` as `host`, one nobody reviewed allowed and confirmed.
+fn install(path: &Path, host: &Compatibility) -> Result<String, String> {
+    let import = |confirmed: &str| -> Result<PluginInstallResult, String> {
+        let path = path.to_str().expect("a UTF-8 path").to_string();
+        let result = plugin_install(path, confirmed.into(), plugin_host(host));
+        if result.error.is_empty() {
+            Ok(result)
+        } else {
+            Err(result.error)
+        }
+    };
+    let mut result = import("")?;
+    if result.admission == PluginAdmission::Unreviewed {
+        let error = plugin_store_set_settings(StoreSettings {
+            refresh: StoreRefresh::Manual,
+            allow_unreviewed: true,
+        });
+        assert_eq!(error, "", "unreviewed plugins allowed");
+        result = import("")?;
+    }
+    assert!(!result.is_ok, "nothing is installed before the warning");
+    assert_eq!(result.admission, PluginAdmission::Confirm);
+    let result = import(&result.digest)?;
+    assert!(result.is_ok, "confirmed");
+    Ok(result.plugin_id)
+}
+
 fn refused(path: &Path, fragment: &str) {
-    let error = plugin_bundle::install(path, &host()).expect_err(fragment);
+    let error = install(path, &host()).expect_err(fragment);
     assert!(
         error.contains(fragment),
         "expected '{fragment}', got '{error}'"
@@ -820,7 +860,7 @@ fn a_refused_bundle_leaves_installed_plugins_untouched() {
     // A sealed bundle whose sidecar says more than today's manifest.
     let id = "legacy";
     let old = json!({
-        "version": 3,
+        "version": 4,
         "sidecar": {"id": id, "name": "Legacy Plugin", "abi": 4, "enabled": true, "modules": ["a", "b"]},
         "library_name": "liblegacy.so",
         "library": "f0VMRiBsZWdhY3k=",
@@ -828,6 +868,7 @@ fn a_refused_bundle_leaves_installed_plugins_untouched() {
         "app_catalogs": [],
         "digest": "00".repeat(32),
         "signatures": null,
+        "from_store": false,
         "access": ["saved_data"],
         "answered_access": null,
     });
@@ -838,7 +879,7 @@ fn a_refused_bundle_leaves_installed_plugins_untouched() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     state_crypt::write_state(&path, &old.to_string()).unwrap();
 
-    let metadata = plugin_bundle::plugin_metadata();
+    let metadata = plugin_bundle::plugin_metadata(plugin_host(&host()));
     assert_eq!(metadata.len(), 1);
     assert_eq!(metadata[0].id, "legacy");
     for (key, kind) in [
@@ -905,12 +946,12 @@ fn an_admitted_bundle_is_sealed_replaced_and_never_run() {
 
     // An extensionless file: content, not name, makes the bundle.
     let first = write(dir, "example", &bundle);
-    assert_eq!(plugin_bundle::install(&first, &host()).unwrap(), "example");
+    assert_eq!(install(&first, &host()).unwrap(), "example");
     let listed = plugin_bundle::list();
     assert_eq!(listed.len(), 1);
     let sidecar: Value = serde_json::from_str(&listed[0]).unwrap();
     assert_eq!(sidecar, manifest(&found));
-    let metadata = plugin_bundle::plugin_metadata();
+    let metadata = plugin_bundle::plugin_metadata(plugin_host(&host()));
     assert_eq!(metadata.len(), 1);
     assert_eq!(metadata[0].id, "example");
     let text = |key: &str| {
@@ -972,10 +1013,7 @@ fn an_admitted_bundle_is_sealed_replaced_and_never_run() {
 
     // The same bundle under another name, then a new version: one plugin, replaced.
     let renamed = write(dir, "renamed.zip.bin", &bundle);
-    assert_eq!(
-        plugin_bundle::install(&renamed, &host()).unwrap(),
-        "example"
-    );
+    assert_eq!(install(&renamed, &host()).unwrap(), "example");
     assert_eq!(sealed_files(&state).len(), 1);
     let mut next = manifest(&found);
     next["version"] = json!("0.3.0");
@@ -983,10 +1021,7 @@ fn an_admitted_bundle_is_sealed_replaced_and_never_run() {
     let mut next_items = items(&next, &library);
     next_items.truncate(3);
     let next_path = write(dir, "next", &zip(&next_items));
-    assert_eq!(
-        plugin_bundle::install(&next_path, &host()).unwrap(),
-        "example"
-    );
+    assert_eq!(install(&next_path, &host()).unwrap(), "example");
     let replaced = sealed_files(&state);
     assert_eq!(replaced.len(), 1);
     assert_eq!(replaced[0].0, files[0].0);
@@ -1025,7 +1060,7 @@ fn an_admitted_bundle_is_sealed_replaced_and_never_run() {
         iid: "dev.reckless.IPlugin/13.0".into(),
         ..host()
     };
-    let error = plugin_bundle::install(&first, &newer_host).unwrap_err();
+    let error = install(&first, &newer_host).unwrap_err();
     assert!(
         error.contains("expected dev.reckless.IPlugin/13.0")
             && error.contains("found dev.reckless.IPlugin/1.0"),
@@ -1061,7 +1096,7 @@ fn a_dropped_fifo_is_refused_without_waiting_for_a_writer() {
     let path = fifo.clone();
     std::thread::spawn(move || {
         sender
-            .send(plugin_bundle::install(&path, &host()))
+            .send(install(&path, &host()))
             .expect("report install");
     });
     let error = receiver
@@ -1102,13 +1137,13 @@ fn a_translation_plugin_is_admitted_listed_loaded_and_removed_without_a_library(
     ));
     let path = write(dir.path(), "dutch.zip", &bundle);
     assert_eq!(
-        plugin_bundle::install(&path, &host()),
+        install(&path, &host()),
         Ok("dutch".into()),
         "the example bundle is admitted"
     );
     assert_eq!(sealed_files(&state).len(), 1, "one sealed bundle");
 
-    let metadata = plugin_bundle::plugin_metadata();
+    let metadata = plugin_bundle::plugin_metadata(plugin_host(&host()));
     assert_eq!(metadata.len(), 1, "the plugin is listed");
     assert_eq!(metadata[0].id, "dutch");
     let descriptions: Vec<_> = metadata[0]

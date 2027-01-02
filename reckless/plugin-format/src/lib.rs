@@ -5,6 +5,8 @@
 pub mod admission;
 pub mod archive;
 pub mod bundle;
+#[cfg(feature = "download")]
+pub mod download;
 pub mod index;
 pub mod manifest;
 #[cfg(feature = "cli")]

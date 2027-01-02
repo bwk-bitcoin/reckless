@@ -8,6 +8,7 @@
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "interfaces/module.h"
+#include "theme/Icon.h"
 
 #include <QGraphicsOpacityEffect>
 #include <QVariant>
@@ -45,6 +46,12 @@ auto launcherButton(const LauncherEntry &entry) -> catalog::Button * {
     button->setProperty("instanceId", entry.id);
     button->setProperty("modulePtr",
                         QVariant::fromValue(reinterpret_cast<qulonglong>(entry.module)));
+    auto *controller = AppController::get();
+    auto *registry = controller != nullptr ? controller->pluginRegistry() : nullptr;
+    if (registry != nullptr && registry->isUnreviewed(entry.module)) {
+        button->setIcon(icon::alert(IconColor::Warning));
+        button->setToolTip(TR("plugin-mark-external"));
+    }
     return button;
 }
 

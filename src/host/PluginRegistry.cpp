@@ -214,6 +214,7 @@ void PluginRegistry::startPluginStateJob() {
     m_state_job = new PluginStateJob(request.action, request.plugin_id, request.request,
                                      request.revision, request.clear_errors);
     m_state_job->setKeepsAccounts(request.keeps_accounts);
+    m_state_job->setAcceptsStop(request.accepts_stop);
     m_state_job->setReceiver(this);
     connect(m_state_job, &QThread::finished, this, &PluginRegistry::onPluginStateJobFinished,
             qontrol::UNIQUE);
@@ -269,6 +270,10 @@ void PluginRegistry::onPluginStateJobFinished() {
     }
     startPluginStateJob();
     emit pluginStateChanged();
+    // Last: who listens shows a modal.
+    if (alive != nullptr && !m_flagged.isEmpty()) {
+        emit pluginsFlagged(std::exchange(m_flagged, {}));
+    }
 }
 
 void PluginRegistry::finishPluginScan(const PluginStateJob &job) {
@@ -338,6 +343,7 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
         record.name = meta.value(QStringLiteral("name")).trimmed();
         record.version = meta.value(QStringLiteral("version")).trimmed();
         record.meta = meta;
+        record.mark = bundle.mark;
         record.descriptions.clear();
         for (const auto &description : bundle.descriptions) {
             record.descriptions.insert(QString::fromStdString(std::string(description.locale)),
@@ -379,6 +385,10 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
     }
 
     rebuildPluginList();
+    stopFlaggedPlugins();
+    if (alive == nullptr) {
+        return;
+    }
     if (m_reload_requested) {
         m_reload_requested = false;
         applyEnabledPlugins();
@@ -389,6 +399,27 @@ void PluginRegistry::applyPluginState(const PluginStateJob &job) {
     emit enabledPluginsChanged();
     if (alive != nullptr && grantsChanged) {
         emit accountIdsChanged();
+    }
+}
+
+void PluginRegistry::stopFlaggedPlugins() {
+    QPointer<PluginRegistry> alive(this);
+    for (const auto &id : m_records.keys()) {
+        auto record = m_records.value(id);
+        bool stopped = record.mark.stop != ::PluginStop::None && !record.mark.is_accepted;
+        bool flagged = record.enabled ? stopped || record.mark.is_opened_stopped
+                                      : stopped && m_enabled_snapshot.contains(id);
+        if (!record.external || !flagged || pluginStopping(id)) {
+            continue;
+        }
+        beginPluginStop(id, false);
+        if (alive == nullptr) {
+            return;
+        }
+        // Refused while an account is being deleted: the next scan stops it.
+        if (m_stops.contains(id)) {
+            m_flagged.append(id);
+        }
     }
 }
 
@@ -705,17 +736,28 @@ bool PluginRegistry::pluginHasBuiltinModules(const QString &plugin_id) const {
                                [this](auto *module) { return m_builtin_modules.contains(module); });
 }
 
+auto PluginRegistry::enableAnyway(const QString &plugin_id) -> bool {
+    return requestEnable(plugin_id, true);
+}
+
 auto PluginRegistry::setEnabled(const QString &plugin_id, bool enabled) -> bool {
+    if (enabled) {
+        return requestEnable(plugin_id, false);
+    }
+    if (plugin_id.trimmed().isEmpty() || !m_removal_read_error.isEmpty() ||
+        (m_stops.contains(plugin_id) && !pluginDisableRetryable(plugin_id))) {
+        return false;
+    }
+    beginPluginStop(plugin_id, false);
+    return m_stops.contains(plugin_id);
+}
+
+auto PluginRegistry::requestEnable(const QString &plugin_id, bool accept_stop) -> bool {
     if (plugin_id.trimmed().isEmpty() || !m_removal_read_error.isEmpty()) {
         return false;
     }
-    if ((m_stops.contains(plugin_id) && (enabled || !pluginDisableRetryable(plugin_id))) ||
-        (enabled && m_records.value(plugin_id).removal_phase.has_value())) {
+    if (m_stops.contains(plugin_id) || m_records.value(plugin_id).removal_phase.has_value()) {
         return false;
-    }
-    if (!enabled) {
-        beginPluginStop(plugin_id, false);
-        return m_stops.contains(plugin_id);
     }
 
     if (m_enabling.contains(plugin_id)) {
@@ -726,8 +768,7 @@ auto PluginRegistry::setEnabled(const QString &plugin_id, bool enabled) -> bool 
         return false;
     }
 
-    bool previous = isPluginEnabled(plugin_id);
-    if (previous == enabled) {
+    if (isPluginEnabled(plugin_id)) {
         return true;
     }
 
@@ -744,7 +785,8 @@ auto PluginRegistry::setEnabled(const QString &plugin_id, bool enabled) -> bool 
     m_state_requests.append({.action = PluginStateAction::Enable,
                              .plugin_id = plugin_id,
                              .request = request,
-                             .revision = m_state_revision});
+                             .revision = m_state_revision,
+                             .accepts_stop = accept_stop});
     startPluginStateJob();
     emit enabledPluginsChanged();
     return true;
@@ -762,6 +804,9 @@ void PluginRegistry::finishPluginEnable(const PluginStateJob &job) {
     auto error = job.error();
     // Activation can enter a nested event loop that deletes the finished job.
     auto enablePersisted = job.enablePersisted();
+    if (job.acceptsStop() && enablePersisted) {
+        m_records[id].mark.is_accepted = true;
+    }
     auto library = job.library();
     QPointer<PluginRegistry> alive(this);
     if (error.isEmpty()) {
@@ -853,6 +898,16 @@ auto PluginRegistry::pluginDescription(const QString &plugin_id) const -> QStrin
             host::pluginMeta(recordIt->plugin).value(QStringLiteral("description")).trimmed();
     }
     return description;
+}
+
+auto PluginRegistry::pluginMark(const QString &plugin_id) const -> PluginMark {
+    return m_records.value(plugin_id).mark;
+}
+
+auto PluginRegistry::isUnreviewed(IModule *module) const -> bool {
+    auto owner = m_module_owner.constFind(module);
+    return owner != m_module_owner.constEnd() && owner->external &&
+           pluginMark(owner->plugin_id).trust != PluginTrust::Reviewed;
 }
 
 auto PluginRegistry::pluginLoadError(const QString &plugin_id) const -> QString {

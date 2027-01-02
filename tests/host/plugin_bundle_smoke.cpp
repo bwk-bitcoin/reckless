@@ -7,6 +7,7 @@
 #include "host/Host.h"
 #include "host/PluginMetadata.h"
 #include "host/PluginRegistry.h"
+#include "host/PluginStore.h"
 #include "interfaces/feed.h"
 #include "interfaces/instance.h"
 #include "interfaces/module.h"
@@ -30,9 +31,14 @@
 #include <QThread>
 #include <QtTypes>
 #include <algorithm>
+#include <array>
 #include <common.h>
+#include <netinet/in.h>
 #include <reckless.h>
 #include <string>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
 
 namespace smoke {
 namespace {
@@ -83,7 +89,7 @@ auto text(const rust::String &value) -> QString {
 }
 
 auto install(const QString &path) -> PluginInstallResult {
-    auto result = installPluginBundle(path);
+    auto result = smoke::importUnreviewed(path);
     QCoreApplication::processEvents();
     return result;
 }
@@ -100,7 +106,7 @@ auto installedManifest(const QString &plugin_id) -> QJsonObject {
 }
 
 auto isInstalled(const QString &plugin_id) -> bool {
-    auto installed = ::plugin_metadata();
+    auto installed = ::plugin_metadata(pluginHost());
     return std::ranges::any_of(
         installed, [&plugin_id](const auto &bundle) { return text(bundle.id) == plugin_id; });
 }
@@ -344,6 +350,79 @@ void claimedIdSmoke(PluginRegistry &registry, const QJsonObject &manifest,
     require(stopPlugin(&registry, claimedId, true).isEmpty(), "the claimed-id plugin is removed");
 }
 
+// Downloads `list` through the store, from a server on this machine that answers once.
+void refreshStore(PluginRegistry &registry, const QJsonObject &list) {
+    int server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(address);
+    require(server >= 0 && bind(server, reinterpret_cast<sockaddr *>(&address), length) == 0 &&
+                listen(server, 1) == 0 &&
+                getsockname(server, reinterpret_cast<sockaddr *>(&address), &length) == 0,
+            "the local store listens");
+    auto body = QJsonDocument(list).toJson(QJsonDocument::Compact);
+    std::thread answers([server, body] {
+        int client = accept(server, nullptr, nullptr);
+        std::array<char, 4096> request{};
+        (void)!read(client, request.data(), request.size());
+        auto reply = QByteArray("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: ") +
+                     QByteArray::number(body.size()) + "\r\n\r\n" + body;
+        (void)!write(client, reply.constData(), static_cast<size_t>(reply.size()));
+        close(client);
+        close(server);
+    });
+    qputenv("RECKLESS_LOCAL_STORE",
+            QByteArray("http://127.0.0.1:") + QByteArray::number(ntohs(address.sin_port)) + "/");
+    PluginStore store(&registry);
+    store.refresh();
+    QElapsedTimer timer;
+    timer.start();
+    while (store.refreshing() && timer.elapsed() < TIMEOUT_MS) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    if (store.refreshing() || !store.error().isEmpty()) {
+        qFatal("plugin bundle smoke: the list was not downloaded: %s", qPrintable(store.error()));
+    }
+    answers.join();
+    qunsetenv("RECKLESS_LOCAL_STORE");
+    waitForRegistry(registry);
+}
+
+// A build reported as malicious is stopped and not enabled again, unless the user insists.
+void maliciousSmoke(PluginRegistry &registry, const QJsonObject &manifest, const QString &digest) {
+    auto id = manifest.value(QStringLiteral("id")).toString();
+    QStringList flagged;
+    QObject::connect(&registry, &PluginRegistry::pluginsFlagged, &registry,
+                     [&flagged](const QStringList &ids) { flagged += ids; });
+    QJsonObject list{{QStringLiteral("version"), 1},
+                     {QStringLiteral("plugins"), QJsonArray()},
+                     {QStringLiteral("disabled_keys"), QJsonArray()},
+                     {QStringLiteral("malicious"), QJsonArray{digest}}};
+    refreshStore(registry, list);
+    waitForEnable(registry, id);
+    require(flagged == QStringList{id} && !registry.isPluginEnabled(id),
+            "a running plugin reported as malicious is stopped, and told");
+    require(registry.pluginMark(id).stop == PluginStop::Malicious, "its mark says why");
+
+    (void)registry.setEnabled(id, true);
+    waitForEnable(registry, id);
+    require(!registry.isPluginEnabled(id), "a stopped plugin is not enabled as another");
+
+    rescanPlugins(registry);
+    require(registry.enableAnyway(id), "the user may insist");
+    waitForEnable(registry, id);
+    rescanPlugins(registry);
+    require(registry.isPluginEnabled(id) && registry.pluginMark(id).is_accepted &&
+                flagged.size() == 1,
+            "it then runs, and is not stopped again");
+
+    list.insert(QStringLiteral("malicious"), QJsonArray());
+    refreshStore(registry, list);
+    require(registry.isPluginEnabled(id) && registry.pluginMark(id).stop == PluginStop::None,
+            "the report lifted, nothing is said of it");
+}
+
 } // namespace
 
 void pluginBundleSmoke(const QString &bundle) {
@@ -404,6 +483,7 @@ void pluginBundleSmoke(const QString &bundle) {
     requireEnabled(registry, manifest);
     require(registry.pluginHash(id) == hash, "the original bundle's library loads again");
     claimedIdSmoke(registry, manifest, directory);
+    maliciousSmoke(registry, manifest, text(imported.digest));
 
     auto *host = Host::get();
     auto shape = feedShape(id);

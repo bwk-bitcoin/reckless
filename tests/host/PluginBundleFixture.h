@@ -168,6 +168,22 @@ inline auto storedZip(const QList<QPair<QString, QByteArray>> &entries) -> QByte
     return archive;
 }
 
+// Imports the bundle at `path`, nobody having reviewed it, the user warned.
+inline auto importUnreviewed(const QString &path, const PluginHost &host = pluginHost())
+    -> PluginInstallResult {
+    auto settings =
+        ::plugin_store_set_settings({.refresh = StoreRefresh::Manual, .allow_unreviewed = true});
+    if (!settings.empty()) {
+        qWarning("plugin bundle fixture: %s", settings.c_str());
+    }
+    auto file = rust::String(path.toStdString());
+    auto warned = ::plugin_install(file, rust::String(), host);
+    if (!warned.error.empty() || warned.admission != PluginAdmission::Confirm) {
+        return warned;
+    }
+    return ::plugin_install(file, warned.digest, host);
+}
+
 // Imports `library` as the plugin `id`, its manifest declaring `compatibility` and `access`.
 inline auto installDeclared(const QString &id, const QString &name, const QByteArray &library,
                             const BundleCompatibility &compatibility,
@@ -183,7 +199,7 @@ inline auto installDeclared(const QString &id, const QString &name, const QByteA
         qFatal("plugin bundle fixture: the bundle write failed");
     }
     bundle.close();
-    return installPluginBundle(bundle.fileName());
+    return importUnreviewed(bundle.fileName());
 }
 
 // Imports `library` as the plugin `id`, its manifest declaring what the library does.

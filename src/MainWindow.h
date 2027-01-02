@@ -4,6 +4,7 @@
 #include <QEvent>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QTabBar>
 #include <QWidget>
 #include <Qontrol>
@@ -25,6 +26,8 @@ public:
                 Host::PagePlacement placement = Host::PagePlacement::Normal) -> int;
     auto removeTab(QWidget *content, bool delete_content = true) -> void;
     auto setTabTitle(QWidget *content, const QString &title) -> void;
+    // `content` belongs to a plugin nobody trusted reviewed: its tab says so while open.
+    void markUnreviewed(QWidget *content);
     auto tabExists(QWidget *content) const -> bool;
     auto updateTabs() -> void;
     void showTab(QWidget *content);
@@ -57,6 +60,7 @@ private:
     QTabBar *m_module_bar = nullptr;
     QList<QPair<QString, QWidget *>> m_tabs;
     QList<QPair<QString, QWidget *>> m_module_tabs;
+    QSet<QWidget *> m_unreviewed;
     QWidget *m_menu_tab = nullptr;
     PluginsTab *m_plugins_tab = nullptr;
     QWidget *m_settings_tab = nullptr;

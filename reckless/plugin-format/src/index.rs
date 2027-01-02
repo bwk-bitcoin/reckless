@@ -3,14 +3,17 @@
 
 use std::{cmp::Ordering, collections::BTreeSet};
 
-use bitcoin::{hashes::sha256, secp256k1::XOnlyPublicKey};
+use bitcoin::{
+    hashes::{sha256, Hash},
+    secp256k1::XOnlyPublicKey,
+};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
     admission::Compatibility,
-    bundle::MAX_ARCHIVE_BYTES,
+    bundle::{Contents, MAX_ARCHIVE_BYTES},
     manifest::{check_access, valid_name, Access},
     trusted::trusted_keys,
 };
@@ -101,6 +104,62 @@ pub struct File {
 }
 
 impl File {
+    /// What the list says of the signed bundle `bytes`, downloaded from `url`.
+    pub fn of(bytes: &[u8], contents: &Contents, url: &str) -> Result<Self, String> {
+        let signatures = contents
+            .signatures
+            .as_ref()
+            .ok_or("the bundle is not signed by its author")?;
+        Ok(File {
+            url: url.to_string(),
+            sha256: sha256::Hash::hash(bytes),
+            size: bytes.len() as u64,
+            digest: contents.digest,
+            reviewers: signatures.reviewers(),
+            target: contents.manifest.compatibility().cloned(),
+        })
+    }
+
+    /// Reads the bundle `bytes`, which must be what the list says of this file of `release`
+    /// of `plugin`. Its library is admitted for `host`, or only for itself without one.
+    pub fn open(
+        &self,
+        plugin: &Plugin,
+        release: &Release,
+        bytes: &[u8],
+        host: Option<&Compatibility>,
+    ) -> Result<Contents, String> {
+        let url = &self.url;
+        if sha256::Hash::hash(bytes) != self.sha256 {
+            return Err(format!("{url}: its SHA-256 is another one"));
+        }
+        let contents = Contents::read(bytes, host).map_err(|e| format!("{url}: {e}"))?;
+        let manifest = &contents.manifest;
+        for (field, found, listed) in [
+            ("id", &manifest.id, &plugin.id),
+            ("name", &manifest.name, &plugin.about.name),
+            ("author", &manifest.author, &plugin.about.author),
+            ("version", &manifest.version, &release.version),
+        ] {
+            if found != listed {
+                return Err(format!(
+                    "{url}: its {field} is '{found}', listed as '{listed}'"
+                ));
+            }
+        }
+        let author_key = contents.signatures.as_ref().map(|s| s.author.key);
+        if author_key != Some(release.details.author_key) {
+            return Err(format!("{url}: signed by another author key"));
+        }
+        if manifest.access != release.details.access {
+            return Err(format!("{url}: its access is listed otherwise"));
+        }
+        if File::of(bytes, &contents, url)? != *self {
+            return Err(format!("{url}: the list describes another bundle"));
+        }
+        Ok(contents)
+    }
+
     /// A reviewer Reckless trusts stands for it, as far as the list says.
     pub fn is_reviewed(&self) -> bool {
         self.reviewers

@@ -654,9 +654,9 @@ void pluginRemovalSmoke() {
             "old installation fixture bundle");
     oldBundle.close();
     // Admit with the old host expectation to model an encrypted install surviving an upgrade.
-    auto legacy = ::plugin_install(rust::String(oldBundlePath.toStdString()),
-                                   rust::String("dev.reckless.IPlugin/11.0"), QT_VERSION_MAJOR,
-                                   QT_VERSION_MINOR, hostArchRequirements());
+    auto oldHost = pluginHost();
+    oldHost.iid = rust::String("dev.reckless.IPlugin/11.0");
+    auto legacy = importUnreviewed(oldBundlePath, oldHost);
     require(legacy.is_ok, "old host admits old installation without executing it");
     auto oldSentinel = directory.filePath(QStringLiteral("old-constructor"));
     qputenv("RECKLESS_ABI_SENTINEL", QFile::encodeName(oldSentinel));

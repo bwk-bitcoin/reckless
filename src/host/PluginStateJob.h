@@ -25,12 +25,15 @@ public:
     void setReceiver(QObject *receiver);
     // What SaveAccounts saves.
     void setKeepsAccounts(bool keeps);
+    // Enable runs the plugin in spite of the alert that stopped it.
+    void setAcceptsStop(bool accepts);
     [[nodiscard]] auto action() const -> PluginStateAction;
     [[nodiscard]] auto pluginId() const -> QString;
     [[nodiscard]] auto request() const -> quint64;
     [[nodiscard]] auto revision() const -> quint64;
     [[nodiscard]] auto clearErrors() const -> bool;
     [[nodiscard]] auto error() const -> QString;
+    [[nodiscard]] auto acceptsStop() const -> bool;
     [[nodiscard]] auto enablePersisted() const -> bool;
     [[nodiscard]] auto state() const -> const PluginRemovalListResult &;
     [[nodiscard]] auto metadata() const -> const rust::Vec<PluginMetadata> &;
@@ -51,6 +54,7 @@ private:
     quint64 m_revision;
     bool m_clear_errors;
     bool m_keeps_accounts = true;
+    bool m_accepts_stop = false;
     QString m_error;
     bool m_enable_persisted = false;
     PluginRemovalListResult m_state{};

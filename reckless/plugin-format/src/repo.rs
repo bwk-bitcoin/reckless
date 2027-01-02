@@ -3,16 +3,14 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::Read,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
-use bitcoin::hashes::{sha256, Hash};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::{
     bundle::{Contents, MAX_ARCHIVE_BYTES},
+    download,
     index::{
         check_url, compare_versions, About, Category, File, Index, Plugin, Release, ReleaseDetails,
     },
@@ -24,7 +22,6 @@ const PLUGINS: &str = "plugins";
 const ABOUT: &str = "plugin.toml";
 const DESCRIPTION: &str = "description.md";
 const RELEASE_SUFFIX: &str = ".toml";
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 fn at(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |e| format!("{}: {e}", path.display())
@@ -98,22 +95,6 @@ pub fn read(root: &Path) -> Result<Index, String> {
     Ok(index)
 }
 
-/// The file an entry of the repo holds for the bundle `bytes`.
-fn describe(bytes: &[u8], contents: &Contents, url: &str) -> Result<File, String> {
-    let signatures = contents
-        .signatures
-        .as_ref()
-        .ok_or("the bundle is not signed by its author")?;
-    Ok(File {
-        url: url.to_string(),
-        sha256: sha256::Hash::hash(bytes),
-        size: bytes.len() as u64,
-        digest: contents.digest,
-        reviewers: signatures.reviewers(),
-        target: contents.manifest.compatibility().cloned(),
-    })
-}
-
 /// What `capabilities` and `contents` make of a new plugin, to correct by hand.
 fn category(contents: &Contents) -> Category {
     let has = |name: &str| contents.manifest.capabilities.iter().any(|c| c == name);
@@ -140,7 +121,7 @@ pub fn add(root: &Path, bytes: &[u8], url: &str) -> Result<PathBuf, String> {
     check_url(url, false)?;
     let contents = Contents::read(bytes, None)?;
     let manifest = &contents.manifest;
-    let file = describe(bytes, &contents, url)?;
+    let file = File::of(bytes, &contents, url)?;
     let author_key = match &contents.signatures {
         Some(signatures) => signatures.author.key,
         None => return Err("the bundle is not signed by its author".into()),
@@ -189,62 +170,6 @@ pub fn add(root: &Path, bytes: &[u8], url: &str) -> Result<PathBuf, String> {
     details.files.push(file);
     write_toml(&path, &details)?;
     Ok(path)
-}
-
-fn download(file: &File) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(DOWNLOAD_TIMEOUT))
-        .https_only(true)
-        .build()
-        .into();
-    let failed = |e: ureq::Error| format!("{}: {e}", file.url);
-    let mut response = agent.get(&file.url).call().map_err(failed)?;
-    let mut bytes = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(MAX_ARCHIVE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("{}: {e}", file.url))?;
-    Ok(bytes)
-}
-
-/// Checks that the bundle `bytes` is what the repo says of it.
-pub fn check_bundle(
-    plugin: &Plugin,
-    release: &Release,
-    file: &File,
-    bytes: &[u8],
-) -> Result<(), String> {
-    if sha256::Hash::hash(bytes) != file.sha256 {
-        return Err(format!("{}: its SHA-256 is another one", file.url));
-    }
-    let contents = Contents::read(bytes, None).map_err(|e| format!("{}: {e}", file.url))?;
-    let manifest = &contents.manifest;
-    for (field, found, listed) in [
-        ("id", &manifest.id, &plugin.id),
-        ("name", &manifest.name, &plugin.about.name),
-        ("author", &manifest.author, &plugin.about.author),
-        ("version", &manifest.version, &release.version),
-    ] {
-        if found != listed {
-            return Err(format!(
-                "{}: its {field} is '{found}', listed as '{listed}'",
-                file.url
-            ));
-        }
-    }
-    let author_key = contents.signatures.as_ref().map(|s| s.author.key);
-    if author_key != Some(release.details.author_key) {
-        return Err(format!("{}: signed by another author key", file.url));
-    }
-    if manifest.access != release.details.access {
-        return Err(format!("{}: its access is listed otherwise", file.url));
-    }
-    if describe(bytes, &contents, &file.url)? != *file {
-        return Err(format!("{}: the repo describes another bundle", file.url));
-    }
-    Ok(())
 }
 
 fn access_list(access: &[Access]) -> String {
@@ -323,7 +248,8 @@ pub fn check_changes(index: &Index, base: &Index) -> Result<String, String> {
                 continue;
             }
             for file in &release.details.files {
-                check_bundle(plugin, release, file, &download(file)?)?;
+                let bytes = download::get(&file.url, MAX_ARCHIVE_BYTES, false)?;
+                file.open(plugin, release, &bytes, None)?;
             }
             let newest = known.and_then(|known| known.versions.first());
             lines.extend(report_release(plugin, release, same.or(newest)));

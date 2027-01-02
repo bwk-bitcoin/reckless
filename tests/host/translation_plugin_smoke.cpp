@@ -49,7 +49,7 @@ auto installExample() -> PluginInstallResult {
                 bundle.write(archive) == archive.size(),
             "the example bundle is written");
     bundle.close();
-    return installPluginBundle(bundle.fileName());
+    return smoke::importUnreviewed(bundle.fileName());
 }
 
 auto offered(const QString &locale) -> bool {

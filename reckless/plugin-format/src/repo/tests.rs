@@ -5,7 +5,7 @@ use temp_dir::TempDir;
 use crate::{
     bundle::tests::{key, reviewed, signed, unsigned},
     index::{Category, Index},
-    repo::{add, check_bundle, read},
+    repo::{add, read},
 };
 
 const URL: &str = "https://example.com/dutch.reckless";
@@ -59,17 +59,14 @@ fn a_signed_bundle_is_added_and_listed_newest_first() {
         [key(2).x_only_public_key().0]
     );
     for (release, bundle) in plugin.versions.iter().zip([&second, &first]) {
-        check_bundle(plugin, release, &release.details.files[0], bundle)
+        release.details.files[0]
+            .open(plugin, release, bundle, None)
             .expect("the repo says what the bundle is");
     }
-    assert!(check_bundle(
-        plugin,
-        &plugin.versions[0],
-        &plugin.versions[0].details.files[0],
-        &first
-    )
-    .expect_err("another bundle")
-    .contains("its SHA-256 is another one"));
+    assert!(plugin.versions[0].details.files[0]
+        .open(plugin, &plugin.versions[0], &first, None)
+        .expect_err("another bundle")
+        .contains("its SHA-256 is another one"));
 
     // Added again, a version's bundle takes the place of the one before.
     add(root, &reviewed(&second, 3), URL).expect("add a second review");
@@ -152,7 +149,8 @@ fn a_bundle_of_another_plugin_or_key_is_not_the_one_listed() {
         let mut edited = index.clone();
         edit(&mut edited);
         let plugin = &edited.plugins[0];
-        check_bundle(plugin, &plugin.versions[0], file, &bundle).expect_err("another listing")
+        file.open(plugin, &plugin.versions[0], &bundle, None)
+            .expect_err("another listing")
     };
     assert!(error(&|i| i.plugins[0].id = "fake".into()).contains("its id is 'dutch'"));
     assert!(error(&|i| i.plugins[0].about.author = "Me".into()).contains("its author is"));
@@ -160,5 +158,5 @@ fn a_bundle_of_another_plugin_or_key_is_not_the_one_listed() {
         i.plugins[0].versions[0].details.author_key = key(3).x_only_public_key().0;
     })
     .contains("signed by another author key"));
-    assert_eq!(check_bundle(plugin, release, file, &bundle), Ok(()));
+    assert!(file.open(plugin, release, &bundle, None).is_ok());
 }

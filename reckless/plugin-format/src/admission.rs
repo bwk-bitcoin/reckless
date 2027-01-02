@@ -31,6 +31,35 @@ pub struct Compatibility {
     pub arch_requirements: u8,
 }
 
+/// Whether a library runs on a host, from what its bundle declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    Fits,
+    OtherInterface,
+    OtherPlatform,
+}
+
+impl Compatibility {
+    /// As `inspect` admits the library itself.
+    pub fn fit(&self, host: &Compatibility) -> Fit {
+        let same_build =
+            host.target_os != "windows" || (self.arch_requirements ^ host.arch_requirements) < 0x80;
+        if self.target_os != host.target_os
+            || self.target_arch != host.target_arch
+            || self.qt_major != host.qt_major
+            || self.qt_minor > host.qt_minor
+            || self.arch_requirements & 0x7f > host.arch_requirements & 0x7f
+            || !same_build
+        {
+            return Fit::OtherPlatform;
+        }
+        if self.iid != host.iid {
+            return Fit::OtherInterface;
+        }
+        Fit::Fits
+    }
+}
+
 /// Validate library bytes before installation or execution. The manifest, when
 /// supplied, must describe the library exactly, not just satisfy the host.
 pub fn inspect(

@@ -3,6 +3,7 @@
 #include "AppController.h"
 #include "ExternalStorageConsumer.h"
 #include "MockPlugin.h"
+#include "PluginBundleFixture.h"
 #include "PluginStopProbe.h"
 #include "StorageProbe.h"
 #include "host/Host.h"
@@ -70,7 +71,7 @@ auto sha256(const QByteArray &library) -> QString {
 }
 
 void install(const QString &bundle) {
-    auto installed = installPluginBundle(bundle);
+    auto installed = smoke::importUnreviewed(bundle);
     if (!installed.is_ok) {
         qFatal("example storage smoke: install failed: %s", installed.error.c_str());
     }

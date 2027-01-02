@@ -2249,3 +2249,158 @@ restore-file-failed => "%1: %2"
 btn-skip-backup => "Skip This Backup"
 
 btn-next-backup => "Next Backup"
+
+pill-plugin-reviewed => "Reviewed"
+
+pill-plugin-external => "External, not reviewed"
+
+pill-plugin-unsigned => "Unsigned, not reviewed"
+
+pill-plugin-stopped => "Stopped"
+
+pill-plugin-update => "Update available: %1"
+
+pill-plugin-unlisted => "No longer listed"
+
+plugin-stop-malicious => "Reported as malicious."
+
+plugin-stop-key
+=> "A key that signed it was disabled, as it may be stolen, and no other review covers it.";;
+
+plugin-stop-earlier
+=> "The version that was running is stopped. Turn the plugin on again to run the one installed.";;
+
+plugin-stopped-title => "Plugins Stopped"
+
+plugin-stopped-text
+=> "Their saved data was kept. The Plugin Manager, in the settings, can turn them on again.";;
+
+plugin-unlisted-text
+=> "It was removed from the plugin store: you may want to turn it off.";;
+
+plugin-refused-malicious => "This version was reported as malicious."
+
+plugin-refused-unreviewed
+=> "Nobody trusted reviewed it. Turn on \"Allow unreviewed plugins\" to add it all the same.";;
+
+plugin-refused-unsigned => "Its author did not sign it."
+
+plugin-refused-author
+=> "Another author signed it than the one of the plugin installed, and nobody trusted reviewed it. Remove the installed one first to change author.";;
+
+plugin-warning-install-title => "Install an Unreviewed Plugin?"
+
+plugin-warning-run-title => "Run a Stopped Plugin?"
+
+plugin-warning-external
+=> "%1 %2 is an external plugin: its author signed it, and Reckless's maintainer did not review it.";;
+
+plugin-warning-unsigned
+=> "%1 %2 is not signed: nothing tells who made it, and nobody trusted reviewed it.";;
+
+plugin-warning-malicious
+=> "%1 %2 was reported as malicious, and Reckless stopped it.";;
+
+plugin-warning-key
+=> "Reckless stopped %1 %2: a key that signed it was disabled, as it may be stolen. Someone else than its author may have made this version.";;
+
+plugin-warning-risk
+=> "Nothing isolates a plugin: it can read your files, use the network and try to steal your bitcoins.";;
+
+btn-install-anyway => "Install Anyway"
+
+btn-run-anyway => "Run Anyway"
+
+btn-get-plugins => "Get Plugins"
+
+btn-update-plugins-list => "Update Plugins List"
+
+btn-install-plugin => "Install"
+
+btn-update-plugin => "Update"
+
+settings-store-refresh => "Update the plugins list"
+
+settings-store-refresh-manual => "With the button only"
+
+settings-store-refresh-startup => "At app startup"
+
+settings-store-refresh-periodic => "Every 10 minutes"
+
+settings-store-unreviewed => "Allow unreviewed plugins"
+
+settings-store-not-saved => "Could not save the plugin settings"
+
+store-title => "Plugins"
+
+store-updated-at => "Last updated: %1"
+
+store-never-updated => "Never updated"
+
+store-updating => "Updating the plugins list…"
+
+store-update-failed => "Could not update the plugins list"
+
+store-read-failed => "Could not read the plugins list"
+
+store-empty => "No plugins listed"
+
+store-empty-text => "Update the plugins list to see what can be installed."
+
+store-external-text
+=> "An external plugin: its author signed it, and Reckless's maintainer did not review it. Nothing isolates a plugin: install it only if you trust its author.";;
+
+store-version => "Version"
+
+store-version-installed => "%1 (installed)"
+
+store-version-interface => "%1 (for another version of Reckless)"
+
+store-version-platform => "%1 (not for this system)"
+
+store-reason-interface => "This version was built for another version of Reckless."
+
+store-reason-platform => "This version does not run on this system."
+
+store-reason-installed => "This version is installed."
+
+store-installing => "Installing…"
+
+store-install-failed => "Could not install the plugin"
+
+store-installed => "%1 %2 is installed, off: turn it on in the Plugin Manager."
+
+store-updated
+=> "%1 %2 is installed. The plugin runs it once turned off and on again.";;
+
+store-author => "Author"
+
+store-author-key => "Author's key"
+
+store-license => "License"
+
+store-source => "Source code"
+
+store-access => "Access"
+
+store-access-none => "It asks for no access."
+
+store-changes => "Changes in this version"
+
+store-description => "Description"
+
+store-category-account => "Account"
+
+store-category-chain => "Blockchain backend"
+
+store-category-feed => "Prices and fees"
+
+store-category-signer => "Signer"
+
+store-category-theme => "Theme"
+
+store-category-tool => "Tool"
+
+store-category-translation => "Translation"
+
+plugin-mark-external => "External plugin, not reviewed"

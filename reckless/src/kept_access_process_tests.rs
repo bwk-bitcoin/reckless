@@ -1,15 +1,15 @@
 use bitcoin::hashes::{sha256, Hash};
 use reckless_plugin_format::{
     bundle::{with_signatures, Contents},
-    secp256k1::{Keypair, Secp256k1},
     signature::Signatures,
 };
 
 use crate::{
     app_state::{app_plugin_access_request, app_plugin_answers, app_set_plugin_access},
     ffi::{PluginAccess, PluginGrant},
-    plugin_bundle::{install, plugin_library},
-    removal_process_tests::{bundle_bytes, host, library, run_scenario, write_bundle, PLUGIN},
+    plugin_bundle::{self, plugin_library},
+    plugin_store::tests::{pair, REVIEWER},
+    removal_process_tests::{bundle_bytes, install, library, run_scenario, write_bundle, PLUGIN},
 };
 
 #[test]
@@ -28,19 +28,30 @@ fn hash(version: &str) -> String {
     sha256::Hash::hash(&version_library(version)).to_string()
 }
 
-/// Installs `version`, signed by the author whose secret key is `author`, if any.
-fn update(version: &str, author: Option<u8>, access: &[&str]) {
+/// Imports `version`, signed by the author whose secret key is `author`, if any, and
+/// `reviewed` or not.
+fn import(
+    version: &str,
+    author: Option<u8>,
+    reviewed: bool,
+    access: &[&str],
+) -> Result<String, String> {
     let mut bytes = bundle_bytes(version, &version_library(version), access);
     if let Some(author) = author {
-        let mut secret = [0; 32];
-        secret[31] = author;
-        let key = Keypair::from_seckey_slice(&Secp256k1::new(), &secret).expect("author key");
         let contents = Contents::read(&bytes, None).expect("read the unsigned bundle");
-        bytes = with_signatures(&bytes, &Signatures::by_author(&contents.digest, &key))
-            .expect("sign the bundle");
+        let mut signatures = Signatures::by_author(&contents.digest, &pair(author));
+        if reviewed {
+            signatures
+                .review(&contents.digest, &pair(REVIEWER))
+                .expect("review the bundle");
+        }
+        bytes = with_signatures(&bytes, &signatures).expect("sign the bundle");
     }
-    let path = write_bundle(version, &bytes);
-    assert_eq!(install(&path, &host()), Ok(PLUGIN.into()));
+    install(&write_bundle(version, &bytes))
+}
+
+fn update(version: &str, author: Option<u8>, access: &[&str]) {
+    assert_eq!(import(version, author, false, access), Ok(PLUGIN.into()));
 }
 
 fn answer(version: &str) {
@@ -100,10 +111,17 @@ pub(crate) fn run() {
     // Going back to a version answered finds its answers.
     update("1.1.0", Some(1), &access);
     assert_eq!(answers("1.1.0"), answered);
-    update("2.0.0", Some(2), &access);
+    assert_eq!(
+        import("2.0.0", Some(2), false, &access),
+        Err("OtherAuthor".into()),
+        "another author needs a review"
+    );
+    assert_eq!(answers("1.1.0"), answered, "what was installed is left");
+    assert_eq!(import("2.0.0", Some(2), true, &access), Ok(PLUGIN.into()));
     assert_eq!(answers("2.0.0"), unasked, "another author is asked again");
     assert!(!plugin_library(PLUGIN.into()).has_answered_access);
 
+    assert_eq!(plugin_bundle::remove(PLUGIN), Ok(()));
     update("1.1.0", None, &access);
     update("3.0.0", None, &access);
     assert_eq!(

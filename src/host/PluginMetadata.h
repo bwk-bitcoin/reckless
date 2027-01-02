@@ -12,6 +12,10 @@ auto hostArchRequirements() -> quint8;
 // Empty on admission; expected_iid is explicit so compatibility can be checked both ways.
 auto pluginMetadataError(const QByteArray &bytes, const QString &expected_iid) -> QString;
 
+// This Reckless, as a plugin library must fit it.
+auto pluginHost() -> PluginHost;
+
 // Seals the plugin bundle at `path` (a ZIP, whatever its name) into the state, its
-// library admitted against this Qt host. Blocks on I/O: off the GUI thread.
-auto installPluginBundle(const QString &path) -> PluginInstallResult;
+// library admitted against this Qt host. One that needs the user's word is sealed once
+// `confirmed` is the digest answered first. Blocks on I/O: off the GUI thread.
+auto installPluginBundle(const QString &path, const QString &confirmed = {}) -> PluginInstallResult;

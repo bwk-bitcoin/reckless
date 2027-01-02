@@ -53,9 +53,16 @@ auto pluginMetadataError(const QByteArray &bytes, const QString &expected_iid) -
     return QString::fromUtf8(error.data(), error.size());
 }
 
-auto installPluginBundle(const QString &path) -> PluginInstallResult {
-    return ::plugin_install(rust::String(path.toStdString()), rust::String(RECKLESS_IPlugin_IID),
-                            QT_VERSION_MAJOR, QT_VERSION_MINOR, hostArchRequirements());
+auto pluginHost() -> PluginHost {
+    return {.iid = rust::String(RECKLESS_IPlugin_IID),
+            .qt_major = QT_VERSION_MAJOR,
+            .qt_minor = QT_VERSION_MINOR,
+            .arch_requirements = hostArchRequirements()};
+}
+
+auto installPluginBundle(const QString &path, const QString &confirmed) -> PluginInstallResult {
+    return ::plugin_install(rust::String(path.toStdString()), rust::String(confirmed.toStdString()),
+                            pluginHost());
 }
 
 namespace {

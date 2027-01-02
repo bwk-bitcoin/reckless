@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QWidget>
 #include <Qontrol>
+#include <memory>
+#include <reckless.h>
 
 class QDragEnterEvent;
 class QDropEvent;
@@ -32,10 +34,12 @@ class ScrollArea;
 class Section;
 class SelectRow;
 class Separator;
+class Toggle;
 class ViewSlots;
 } // namespace catalog
 
 class PluginRegistry;
+class PluginStore;
 class IThemeProvider;
 
 namespace modal {
@@ -57,10 +61,6 @@ public:
     explicit AppSettings(QWidget *parent = nullptr);
     ~AppSettings() override;
 
-signals:
-    // The dropped bundles sealed into the state, by plugin id, and why the others were not.
-    void bundlesImported(const QStringList &plugin_ids, const QStringList &errors);
-
 public slots:
     void onThemeSelectionChanged(int index);
     void onLanguageSelectionChanged(int index);
@@ -74,7 +74,14 @@ public slots:
     void onPluginStopFinished(const QString &plugin_id, bool removed, const QString &error);
     void onPluginsChanged();
     void onRetryPluginState();
+    void onImportFinished();
+    // The dropped bundles sealed into the state, by plugin id, and why the others were not.
     void onBundlesImported(const QStringList &plugin_ids, const QStringList &errors);
+    void onImportConfirmed();
+    void onPluginRunConfirmed();
+    void onGetPluginsClicked();
+    void onStoreChanged();
+    void onStoreSettingsActivated();
     void onOpenSectionClicked();
     void onHostSettingsSectionsChanged();
     void onHostInstanceChanged(const QString &id);
@@ -106,8 +113,22 @@ protected:
     auto buildGeneral() -> QWidget *;
     auto buildPlugins() -> QWidget *;
     void showMain();
+    void initStore();
+    void connectStore();
+    auto buildStore() -> QWidget *;
     auto pluginRow(const QString &id, const QString &meta) -> catalog::SelectRow *;
+    // Who stands for the plugin and what the store says of it.
+    [[nodiscard]] auto pluginMarks(const QString &id) const -> QWidget *;
     void requestPluginDisable(const QString &id);
+
+    // A dropped bundle; `confirmed` is the digest of the build the user was warned about.
+    struct Drop {
+        QString path;
+        QString confirmed;
+        PluginInstallResult result{};
+    };
+
+    void importPlugins(const QList<Drop> &drops);
     // Adds the plugins dropped on the window (ws-plaude/silent#41).
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -172,12 +193,24 @@ private:
     qontrol::Column *m_plugins_column = nullptr;
     // Seals the dropped bundles off the GUI thread; no other drop is taken meanwhile.
     QPointer<QThread> m_import_worker;
+    std::shared_ptr<QList<Drop>> m_import;
+    // The drop of the warning shown, and the ones the user confirmed.
+    Drop m_warned_drop;
+    QList<Drop> m_confirmed_drops;
+    // The stopped plugin of the warning shown.
+    QString m_warned_plugin;
+    catalog::Button *m_get_plugins_btn = nullptr;
+    catalog::FieldGroup *m_store_fields = nullptr;
+    catalog::ComboBox *m_store_refresh = nullptr;
+    catalog::Toggle *m_store_unreviewed = nullptr;
+    catalog::Notice *m_store_notice = nullptr;
 
     catalog::Separator *m_extensions_separator = nullptr;
     catalog::Section *m_extensions = nullptr;
     qontrol::Column *m_section_column = nullptr;
 
     PluginRegistry *m_plugin_registry = nullptr;
+    PluginStore *m_plugin_store = nullptr;
     Host *m_host = nullptr;
     HostEvents *m_host_events = nullptr;
     QHash<QString, QString> m_plugin_meta;

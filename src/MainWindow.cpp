@@ -87,6 +87,10 @@ auto MainWindow::updateTabs() -> void {
 
     for (const auto &tab : m_tabs) {
         int index = m_tab->addTab(tab.second, tab.first);
+        if (m_unreviewed.contains(tab.second)) {
+            m_tab->setTabIcon(index, icon::alert(IconColor::Warning));
+            m_tab->setTabToolTip(index, TR("plugin-mark-external"));
+        }
         auto *btn = m_tab->tabBar()->tabButton(index, QTabBar::RightSide);
         if (btn != nullptr) {
             btn->setToolTip("");
@@ -130,6 +134,10 @@ void MainWindow::updateModuleTabs() {
     }
     for (const auto &[page, title] : modulePages()) {
         int index = m_module_bar->addTab(page == m_settings_tab ? QString() : title);
+        if (m_unreviewed.contains(page)) {
+            m_module_bar->setTabIcon(index, icon::alert(IconColor::Warning));
+            m_module_bar->setTabToolTip(index, TR("plugin-mark-external"));
+        }
         if (page == m_settings_tab) {
             auto *gear = new QToolButton;
             gear->setIcon(icon::settings());
@@ -164,6 +172,11 @@ void MainWindow::showTab(QWidget *content) {
     if (content != nullptr && m_tab->indexOf(content) >= 0) {
         m_tab->setCurrentWidget(content);
     }
+}
+
+void MainWindow::markUnreviewed(QWidget *content) {
+    m_unreviewed.insert(content);
+    updateTabs();
 }
 
 auto MainWindow::tabExists(QWidget *content) const -> bool {
@@ -207,6 +220,7 @@ auto MainWindow::removeTab(QWidget *content, bool delete_content) -> void {
                     m_tab->removeTab(tabIndex);
                 }
                 tabs->removeAt(i);
+                m_unreviewed.remove(content);
                 updateTabs();
                 if (delete_content) {
                     content->deleteLater();

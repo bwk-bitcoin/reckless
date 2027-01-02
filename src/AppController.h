@@ -17,6 +17,7 @@ class Host;
 class IModule;
 class IPlugin;
 class PluginRegistry;
+class PluginStore;
 class QWidget;
 class IThemeProvider;
 
@@ -39,6 +40,8 @@ public:
     [[nodiscard]] auto isAccountOpen(const QString &name) const -> bool;
     [[nodiscard]] auto regtestDefaults() const -> std::optional<RegtestDefaultsInfo>;
     [[nodiscard]] auto pluginRegistry() const -> PluginRegistry *;
+    // Null before initState().
+    [[nodiscard]] auto pluginStore() const -> PluginStore *;
     auto registerBuiltinPlugin(std::unique_ptr<IPlugin> plugin) -> void;
 
 signals:
@@ -61,6 +64,7 @@ public slots:
     void onRegtestDefaultsReady();
     auto onHostSettingsSectionsChanged() -> void;
     auto onPluginRegistryChanged() -> void;
+    void onPluginsFlagged(const QStringList &plugin_ids);
     void onConfigsListed();
 
 protected:
@@ -92,6 +96,7 @@ private:
     // network call and the worker holds its own reference.
     std::shared_ptr<std::optional<QString>> m_regtest_fetch;
     std::unique_ptr<PluginRegistry> m_plugin_registry;
+    std::unique_ptr<PluginStore> m_plugin_store;
     std::vector<std::unique_ptr<IPlugin>> m_builtin_plugins;
     Host *m_host = nullptr;
 

@@ -1,5 +1,7 @@
 #include "PluginStateJob.h"
 
+#include "PluginMetadata.h"
+
 #include <common.h>
 #include <string>
 #include <utility>
@@ -22,6 +24,14 @@ void PluginStateJob::setReceiver(QObject *receiver) {
 
 void PluginStateJob::setKeepsAccounts(bool keeps) {
     m_keeps_accounts = keeps;
+}
+
+void PluginStateJob::setAcceptsStop(bool accepts) {
+    m_accepts_stop = accepts;
+}
+
+auto PluginStateJob::acceptsStop() const -> bool {
+    return m_accepts_stop;
 }
 
 auto PluginStateJob::action() const -> PluginStateAction {
@@ -71,13 +81,18 @@ void PluginStateJob::run() {
     case PluginStateAction::Scan:
         m_state = ::app_removing_plugins();
         if (m_state.is_ok) {
-            m_metadata = ::plugin_metadata();
+            m_metadata = ::plugin_metadata(pluginHost());
         } else {
             error = m_state.error;
         }
         break;
     case PluginStateAction::Enable:
-        error = ::app_set_plugin_enabled(id, true);
+        if (m_accepts_stop) {
+            error = ::plugin_accept_stop(id);
+        }
+        if (error.empty()) {
+            error = ::app_set_plugin_enabled(id, true);
+        }
         if (error.empty()) {
             m_enable_persisted = true;
             m_library = ::plugin_library(id);

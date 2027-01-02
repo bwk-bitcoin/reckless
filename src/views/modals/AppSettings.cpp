@@ -2,8 +2,10 @@
 
 #include "AccessSettings.h"
 #include "DisablePlugin.h"
+#include "PluginWarning.h"
 #include "RemovePlugin.h"
 #include "appsettings/SectionFlow.h"
+#include "appsettings/StoreFlow.h"
 
 #include "AppController.h"
 #include "catalog/Button.h"
@@ -30,6 +32,7 @@
 #include "host/PluginGuard.h"
 #include "host/PluginMetadata.h"
 #include "host/PluginRegistry.h"
+#include "host/PluginStore.h"
 #include "i18n/I18nManager.h"
 #include "i18n/Tr.h"
 #include "interfaces/instance.h"
@@ -37,6 +40,7 @@
 #include "interfaces/theme.h"
 #include "theme/Icon.h"
 #include "theme/Theme.h"
+#include "views/PluginTrust.h"
 #include <QCheckBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -51,6 +55,7 @@
 #include <Qontrol>
 #include <algorithm>
 #include <common.h>
+#include <utility>
 
 namespace modal {
 
@@ -102,6 +107,7 @@ void AppSettings::init() {
     auto *controller = AppController::get();
     if (controller != nullptr) {
         m_plugin_registry = controller->pluginRegistry();
+        m_plugin_store = controller->pluginStore();
     }
     m_host = Host::get();
     if (m_host != nullptr) {
@@ -188,6 +194,7 @@ void AppSettings::initMain() {
     m_plugin_result->setVisible(false);
     m_plugins_column = (new qontrol::Column)->spacing(resolve(Spacing::S));
     setAcceptDrops(true);
+    initStore();
 
     m_extensions_separator = new catalog::Separator;
     m_section_column = (new qontrol::Column)->spacing(resolve(Spacing::S));
@@ -196,6 +203,7 @@ void AppSettings::initMain() {
 void AppSettings::connectMain() {
     connectPrices();
     connectFees();
+    connectStore();
     connect(m_removal_retry_btn, &QPushButton::clicked, this, &AppSettings::onRetryPluginState,
             qontrol::UNIQUE);
     connect(m_theme_picker, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -212,8 +220,6 @@ void AppSettings::connectMain() {
         connect(m_plugin_registry, &PluginRegistry::pluginStopFinished, this,
                 &AppSettings::onPluginStopFinished, qontrol::UNIQUE);
     }
-    connect(this, &AppSettings::bundlesImported, this, &AppSettings::onBundlesImported,
-            qontrol::UNIQUE);
     if (m_host_events != nullptr) {
         connect(m_host_events, &HostEvents::settingSectionsChanged, this,
                 &AppSettings::onHostSettingsSectionsChanged, qontrol::UNIQUE);
@@ -372,12 +378,51 @@ auto AppSettings::buildPlugins() -> QWidget * {
     m_plugins = foldable(QString());
     m_plugins->setContent((new qontrol::Column)
                               ->spacing(resolve(Spacing::S))
+                              ->push(buildStore())
                               ->push(m_removal_notice)
                               ->push(m_plugin_notice)
                               ->push(m_plugin_result)
                               ->push(m_plugins_column)
                               ->push(m_plugin_drop));
     return m_plugins;
+}
+
+void AppSettings::initStore() {
+    m_get_plugins_btn = catalog::btnGetPlugins();
+    m_store_refresh = new catalog::ComboBox;
+    m_store_refresh->setMinimumWidth(metric::SETTINGS_PICKER_WIDTH);
+    m_store_refresh->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_store_refresh->addItem(QString(), static_cast<int>(StoreRefresh::Manual));
+    m_store_refresh->addItem(QString(), static_cast<int>(StoreRefresh::Startup));
+    m_store_refresh->addItem(QString(), static_cast<int>(StoreRefresh::Periodic));
+    m_store_unreviewed = new catalog::Toggle;
+    m_store_notice = new Notice(Notice::Tone::Error);
+}
+
+void AppSettings::connectStore() {
+    connect(m_get_plugins_btn, &QPushButton::clicked, this, &AppSettings::onGetPluginsClicked,
+            qontrol::UNIQUE);
+    connect(m_store_refresh, qOverload<int>(&QComboBox::activated), this,
+            &AppSettings::onStoreSettingsActivated, qontrol::UNIQUE);
+    connect(m_store_unreviewed, &QCheckBox::clicked, this, &AppSettings::onStoreSettingsActivated,
+            qontrol::UNIQUE);
+    if (m_plugin_store != nullptr) {
+        connect(m_plugin_store, &PluginStore::changed, this, &AppSettings::onStoreChanged,
+                qontrol::UNIQUE);
+    }
+}
+
+auto AppSettings::buildStore() -> QWidget * {
+    m_store_fields = new catalog::FieldGroup;
+    m_store_fields->addField(QString(), m_store_refresh)->addField(QString(), m_store_unreviewed);
+    return (new qontrol::Column)
+        ->spacing(resolve(Spacing::S))
+        ->push((new qontrol::Row)
+                   ->spacing(resolve(Spacing::M))
+                   ->push(m_store_fields)
+                   ->pushSpacer()
+                   ->push(m_get_plugins_btn, 0, Qt::AlignTop))
+        ->push(m_store_notice);
 }
 
 void AppSettings::showMain() {
@@ -453,6 +498,33 @@ auto AppSettings::pluginRow(const QString &id, const QString &meta) -> catalog::
         row->setTrailing(toggle);
     }
     return row;
+}
+
+auto AppSettings::pluginMarks(const QString &id) const -> QWidget * {
+    auto mark = m_plugin_registry->pluginMark(id);
+    auto *marks = (new qontrol::Row)->spacing(resolve(Spacing::S));
+    marks->push(views::trustPill(mark.trust));
+    QString text;
+    if (mark.stop != PluginStop::None) {
+        marks->push(catalog::pillPluginStopped());
+        text = views::stopReason(mark.stop);
+    } else if (mark.is_unlisted) {
+        marks->push(catalog::pillPluginUnlisted());
+        text = TR("plugin-unlisted-text");
+    }
+    if (!mark.update.empty()) {
+        marks->push(
+            catalog::pillPluginUpdate(QString::fromUtf8(mark.update.data(), mark.update.size())));
+    }
+    if (text.isEmpty()) {
+        return marks->pushSpacer();
+    }
+    auto *reason = new Label(text, LabelRole::Caption);
+    reason->setWordWrap(true);
+    return (new qontrol::Column)
+        ->spacing(resolve(Spacing::XS))
+        ->push(marks->pushSpacer())
+        ->push(reason);
 }
 
 void AppSettings::rebuildSettingSectionRows() {
@@ -695,6 +767,13 @@ void AppSettings::retranslateUi() {
 
     // Helper buttons keep the language they were built in: retitle them here.
     m_plugins->header()->setLabel(TR("settings-plugin-manager"));
+    m_get_plugins_btn->setText(TR("btn-get-plugins"));
+    m_store_fields->setFieldLabel(m_store_refresh, TR("settings-store-refresh"));
+    m_store_fields->setFieldLabel(m_store_unreviewed, TR("settings-store-unreviewed"));
+    m_store_refresh->setItemText(0, TR("settings-store-refresh-manual"));
+    m_store_refresh->setItemText(1, TR("settings-store-refresh-startup"));
+    m_store_refresh->setItemText(2, TR("settings-store-refresh-periodic"));
+    onStoreChanged();
     m_plugin_drop_caption->setText(TR("settings-plugin-drop"));
     m_extensions->header()->setLabel(TR("settings-extension-settings"));
 
@@ -806,31 +885,113 @@ void AppSettings::dropEvent(QDropEvent *event) {
     event->acceptProposedAction();
     m_plugin_notice->setVisible(false);
     m_plugin_result->setVisible(false);
-    QStringList paths;
+    QList<Drop> drops;
     for (const auto &url : event->mimeData()->urls()) {
         if (url.isLocalFile()) {
-            paths.append(url.toLocalFile());
+            drops.append({.path = url.toLocalFile()});
         }
     }
-    if (paths.isEmpty()) {
-        return;
+    if (!drops.isEmpty()) {
+        importPlugins(drops);
     }
-    m_import_worker = QThread::create([this, paths] {
-        QStringList ids;
-        QStringList errors;
-        for (const auto &path : paths) {
-            auto result = installPluginBundle(path);
-            if (result.is_ok) {
-                ids.append(QString::fromUtf8(result.plugin_id.data(), result.plugin_id.size()));
-            } else {
-                errors.append(QString::fromUtf8(result.error.data(), result.error.size()));
-            }
+}
+
+void AppSettings::importPlugins(const QList<Drop> &drops) {
+    m_import = std::make_shared<QList<Drop>>(drops);
+    m_import_worker = QThread::create([import = m_import] {
+        for (auto &drop : *import) {
+            drop.result = installPluginBundle(drop.path, drop.confirmed);
         }
-        emit bundlesImported(ids, errors);
     });
+    connect(m_import_worker, &QThread::finished, this, &AppSettings::onImportFinished,
+            qontrol::UNIQUE);
     connect(m_import_worker, &QThread::finished, m_import_worker, &QThread::deleteLater,
             qontrol::UNIQUE);
     m_import_worker->start();
+}
+
+void AppSettings::onImportFinished() {
+    auto import = std::exchange(m_import, nullptr);
+    if (import == nullptr) {
+        return;
+    }
+    QStringList ids;
+    QStringList errors;
+    QList<Drop> unreviewed;
+    for (const auto &drop : *import) {
+        const auto &result = drop.result;
+        auto error = QString::fromUtf8(result.error.data(), result.error.size());
+        if (result.is_ok) {
+            ids.append(QString::fromUtf8(result.plugin_id.data(), result.plugin_id.size()));
+        } else if (!error.isEmpty()) {
+            errors.append(error);
+        } else if (result.admission == PluginAdmission::Confirm) {
+            unreviewed.append(drop);
+        } else {
+            errors.append(QStringLiteral("%1: %2").arg(
+                QString::fromUtf8(result.name.data(), result.name.size()),
+                views::refusal(result.admission, false)));
+        }
+    }
+    onBundlesImported(ids, errors);
+
+    m_confirmed_drops.clear();
+    for (const auto &drop : unreviewed) {
+        m_warned_drop = drop;
+        const auto &result = drop.result;
+        auto *modal =
+            new PluginWarning(PluginWarning::installing(result.trust),
+                              QString::fromUtf8(result.name.data(), result.name.size()),
+                              QString::fromUtf8(result.version.data(), result.version.size()));
+        connect(modal, &PluginWarning::confirmed, this, &AppSettings::onImportConfirmed,
+                qontrol::UNIQUE);
+        AppController::execModal(modal);
+    }
+    if (!m_confirmed_drops.isEmpty()) {
+        importPlugins(std::exchange(m_confirmed_drops, {}));
+    }
+}
+
+void AppSettings::onImportConfirmed() {
+    const auto &digest = m_warned_drop.result.digest;
+    m_warned_drop.confirmed = QString::fromUtf8(digest.data(), digest.size());
+    m_confirmed_drops.append(m_warned_drop);
+}
+
+void AppSettings::onPluginRunConfirmed() {
+    (void)m_plugin_registry->enableAnyway(m_warned_plugin);
+}
+
+void AppSettings::onGetPluginsClicked() {
+    if (m_plugin_store != nullptr) {
+        openFlow(new StoreFlow(m_plugin_store));
+    }
+}
+
+void AppSettings::onStoreChanged() {
+    bool known = m_plugin_store != nullptr && m_plugin_store->view().has_value() &&
+                 m_plugin_store->view()->is_ok;
+    m_get_plugins_btn->setEnabled(m_plugin_store != nullptr);
+    m_store_refresh->setEnabled(known);
+    m_store_unreviewed->setEnabled(known);
+    auto error = m_plugin_store != nullptr ? m_plugin_store->settingsError() : QString();
+    m_store_notice->setTitle(TR("settings-store-not-saved"));
+    m_store_notice->setText(error);
+    m_store_notice->setVisible(!error.isEmpty());
+    if (known) {
+        const auto &settings = m_plugin_store->view()->settings;
+        m_store_refresh->setCurrentIndex(
+            m_store_refresh->findData(static_cast<int>(settings.refresh)));
+        m_store_unreviewed->setChecked(settings.allow_unreviewed);
+    }
+}
+
+void AppSettings::onStoreSettingsActivated() {
+    if (m_plugin_store != nullptr) {
+        m_plugin_store->setSettings(
+            static_cast<StoreRefresh>(m_store_refresh->currentData().toInt()),
+            m_store_unreviewed->isChecked());
+    }
 }
 
 void AppSettings::onBundlesImported(const QStringList &plugin_ids, const QStringList &errors) {
@@ -898,6 +1059,18 @@ void AppSettings::onPluginToggled(bool enabled) {
         if (!m_disable_confirmed) {
             onPluginsChanged();
         }
+        return;
+    }
+    auto mark = m_plugin_registry->pluginMark(id);
+    if (mark.stop != PluginStop::None && !mark.is_accepted) {
+        m_warned_plugin = id;
+        auto *modal =
+            new PluginWarning(PluginWarning::running(mark.stop), m_plugin_registry->pluginName(id),
+                              m_plugin_registry->pluginVersion(id));
+        connect(modal, &PluginWarning::confirmed, this, &AppSettings::onPluginRunConfirmed,
+                qontrol::UNIQUE);
+        AppController::execModal(modal);
+        onPluginsChanged();
         return;
     }
     // A plugin that fails to load gets its error row; a loaded one rebuilds the rows
@@ -1042,6 +1215,9 @@ void AppSettings::onPluginsChanged() {
             // A row added to a shown column stays hidden until the event loop shows it,
             // so the step would be measured without it.
             row->show();
+            auto *marks = pluginMarks(id);
+            m_plugins_column->push(marks);
+            marks->show();
             ++count;
         }
     }

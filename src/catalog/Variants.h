@@ -32,6 +32,11 @@ auto btnDisablePlugin() -> Button *;
 auto btnRemovePlugin() -> Button *;
 auto btnRetryDisablePlugin() -> Button *;
 auto btnPluginAccess() -> Button *;
+auto btnGetPlugins() -> Button *;
+auto btnUpdatePluginsList() -> Button *;
+auto btnInstallPlugin() -> Button *;
+auto btnInstallAnyway() -> Button *;
+auto btnRunAnyway() -> Button *;
 auto btnForgetAccess() -> Button *;
 auto btnAllowAccess() -> Button *;
 auto btnUnlock() -> Button *;
@@ -195,6 +200,12 @@ auto pillAddrMismatch() -> Badge *;
 auto pillAddrShown() -> Badge *;
 auto pillAddrNoScreen() -> Badge *;
 auto pillPluginUnloading() -> Badge *;
+auto pillPluginReviewed() -> Badge *;
+auto pillPluginExternal() -> Badge *;
+auto pillPluginUnsigned() -> Badge *;
+auto pillPluginStopped() -> Badge *;
+auto pillPluginUpdate(const QString &version) -> Badge *;
+auto pillPluginUnlisted() -> Badge *;
 // History and Coins date column: a transaction or coin not yet in a block.
 auto pillTxUnconfirmed() -> Badge *;
 // The Multikey PSBT list: one per saved transaction.

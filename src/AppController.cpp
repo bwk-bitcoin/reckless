@@ -1,12 +1,16 @@
 #include "AppController.h"
 #include "MainWindow.h"
+#include "catalog/feedback/MessageModal.h"
 #include "host/Host.h"
 #include "host/PluginGuard.h"
 #include "host/PluginRegistry.h"
+#include "host/PluginStore.h"
+#include "i18n/Tr.h"
 #include "interfaces/instance.h"
 #include "interfaces/module.h"
 #include "interfaces/theme.h"
 #include "theme/Theme.h"
+#include "views/PluginTrust.h"
 #include <algorithm>
 #include <common.h>
 #include <qlogging.h>
@@ -31,6 +35,10 @@ auto AppController::get() -> AppController * {
 
 auto AppController::pluginRegistry() const -> PluginRegistry * {
     return m_plugin_registry.get();
+}
+
+auto AppController::pluginStore() const -> PluginStore * {
+    return m_plugin_store.get();
 }
 
 auto AppController::registerBuiltinPlugin(std::unique_ptr<IPlugin> plugin) -> void {
@@ -64,6 +72,11 @@ void AppController::initState() {
 
     connect(m_plugin_registry.get(), &PluginRegistry::enabledPluginsChanged, this,
             &AppController::onPluginRegistryChanged, qontrol::UNIQUE);
+    connect(m_plugin_registry.get(), &PluginRegistry::pluginsFlagged, this,
+            &AppController::onPluginsFlagged, qontrol::UNIQUE);
+    if (m_plugin_store == nullptr) {
+        m_plugin_store = std::make_unique<PluginStore>(m_plugin_registry.get());
+    }
 
     applyPersistedThemeAtStartup();
     listAccounts();
@@ -243,6 +256,19 @@ void AppController::onConfigsListed() {
 
 auto AppController::onPluginRegistryChanged() -> void {
     listAccounts();
+}
+
+void AppController::onPluginsFlagged(const QStringList &plugin_ids) {
+    QStringList lines;
+    for (const auto &id : plugin_ids) {
+        auto stop = m_plugin_registry->pluginMark(id).stop;
+        lines.append(QStringLiteral("%1: %2").arg(
+            m_plugin_registry->pluginName(id),
+            stop == PluginStop::None ? TR("plugin-stop-earlier") : views::stopReason(stop)));
+    }
+    lines.append(TR("plugin-stopped-text"));
+    execModal(
+        new catalog::MessageModal(TR("plugin-stopped-title"), lines.join(QStringLiteral("\n\n"))));
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)

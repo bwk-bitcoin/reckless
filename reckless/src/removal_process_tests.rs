@@ -14,7 +14,10 @@ use std::{
 };
 
 use bitcoin::hashes::{sha256, Hash};
-use reckless_plugin_format::admission::{inspect, Compatibility};
+use reckless_plugin_format::{
+    admission::{inspect, Compatibility},
+    bundle::{read_file, Contents},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use temp_dir::TempDir;
@@ -26,8 +29,8 @@ use crate::{
         app_set_plugin_access, plugin_removal_phase, AppState, RemovalPhase, StoredGrant,
     },
     config::{datadir, set_datadir},
-    ffi::{PluginAccess, PluginGrant},
-    plugin_bundle,
+    ffi::{PluginAccess, PluginGrant, StoreRefresh, StoreSettings},
+    plugin_bundle, plugin_store_set_settings,
     state_crypt::{self, DurableWriteStage},
     storage,
 };
@@ -137,6 +140,26 @@ fn wait_bounded(child: &mut Child, timeout: Duration) -> ExitStatus {
     }
 }
 
+fn allow_unreviewed() {
+    let error = plugin_store_set_settings(StoreSettings {
+        refresh: StoreRefresh::Manual,
+        allow_unreviewed: true,
+    });
+    assert_eq!(error, "", "unreviewed plugins allowed");
+}
+
+/// Imports the bundle at `path`, confirmed if nobody reviewed it.
+pub(crate) fn install(path: &Path) -> Result<String, String> {
+    let contents = Contents::read(&read_file(path)?, Some(&host()))?;
+    let digest = contents.digest.to_string();
+    let result = plugin_bundle::install(contents, false, &digest)?;
+    if result.is_ok {
+        Ok(result.plugin_id)
+    } else {
+        Err(format!("{:?}", result.admission))
+    }
+}
+
 fn collect(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut text = String::new();
@@ -176,6 +199,9 @@ fn process_role() {
         std::env::var(DATADIR).expect("child data directory"),
     ));
     state_crypt::unlock_for_tests();
+    if role != WORKER {
+        allow_unreviewed();
+    }
     match role.as_str() {
         WORKER => worker(),
         "grant-version-denial" => grant_version::run("denial"),
@@ -274,7 +300,7 @@ impl WorkerHost {
                 if pause {
                     pause_next_save();
                 }
-                match plugin_bundle::install(&path, &host()) {
+                match install(&path) {
                     Ok(id) => json!({"installed": id}),
                     Err(error) => json!({"error": error}),
                 }
@@ -770,7 +796,7 @@ fn sealed_bundles() -> Vec<(String, Vec<u8>)> {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn old_session_stays_revoked_across_same_hash_reinstall() {
     let first = bundle("0.2.0");
-    assert_eq!(plugin_bundle::install(&first, &host()), Ok(PLUGIN.into()));
+    assert_eq!(install(&first), Ok(PLUGIN.into()));
     grant();
     let mut worker = Worker::spawn();
     assert_eq!(worker.open("old"), json!({"session": true, "error": ""}));
@@ -799,7 +825,7 @@ fn old_session_stays_revoked_across_same_hash_reinstall() {
     assert_eq!(installed_version(), None, "the bundle is removed");
     assert_eq!(worker.read("old", "before"), answer("before", "revoked"));
 
-    assert_eq!(plugin_bundle::install(&first, &host()), Ok(PLUGIN.into()));
+    assert_eq!(install(&first), Ok(PLUGIN.into()));
     grant();
     assert_eq!(
         worker.write("old", "revived"),
@@ -820,10 +846,7 @@ fn old_session_stays_revoked_across_same_hash_reinstall() {
     assert_eq!(worker.read("fresh", "flush"), answer("flush", "not_found"));
     assert_eq!(worker.write("fresh", "after"), answer("after", ""));
 
-    assert_eq!(
-        plugin_bundle::install(&bundle("0.3.0"), &host()),
-        Ok(PLUGIN.into())
-    );
+    assert_eq!(install(&bundle("0.3.0")), Ok(PLUGIN.into()));
     assert_eq!(installed_version(), Some(json!("0.3.0")));
     assert_eq!(phase(), None, "an upgrade is not a removal");
     assert_eq!(epoch(), Some(1), "an upgrade keeps the storage epoch");
@@ -880,10 +903,7 @@ fn paused_install_publishes_before_removal_is_admitted() {
 /// publishes nothing; once the removal is done it installs.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn pending_removal_refuses_install_from_another_process() {
-    assert_eq!(
-        plugin_bundle::install(&bundle("0.2.0"), &host()),
-        Ok(PLUGIN.into())
-    );
+    assert_eq!(install(&bundle("0.2.0")), Ok(PLUGIN.into()));
     assert_eq!(app_begin_plugin_removal(PLUGIN.into()), "");
     let before = sealed_bundles();
     let next = bundle("0.3.0");
@@ -922,7 +942,7 @@ fn pending_removal_refuses_install_from_another_process() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn held_grant_reads_cannot_save_across_removal_and_same_hash_reinstall() {
     let first = bundle("0.2.0");
-    assert_eq!(plugin_bundle::install(&first, &host()), Ok(PLUGIN.into()));
+    assert_eq!(install(&first), Ok(PLUGIN.into()));
     grant();
     let mut worker = Worker::spawn();
     assert_eq!(
@@ -963,7 +983,7 @@ fn held_grant_reads_cannot_save_across_removal_and_same_hash_reinstall() {
     assert_eq!(epoch(), Some(1));
     assert!(app_plugin_history(PLUGIN.into()).is_empty());
 
-    assert_eq!(plugin_bundle::install(&first, &host()), Ok(PLUGIN.into()));
+    assert_eq!(install(&first), Ok(PLUGIN.into()));
     assert_eq!(phase(), None, "the reinstall finds no removal journal");
     assert_eq!(installed_version(), Some(json!("0.2.0")));
     for name in ["prompt", "settings"] {

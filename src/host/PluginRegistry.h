@@ -69,6 +69,8 @@ public:
     [[nodiscard]] auto pluginHasAccessHistory(const QString &plugin_id) const -> bool;
     // Both actions answer admission only. Runtime results arrive through the signals.
     auto setEnabled(const QString &plugin_id, bool enabled) -> bool;
+    // Enables a plugin an alert stopped, the user warned.
+    auto enableAnyway(const QString &plugin_id) -> bool;
     void removePlugin(const QString &plugin_id);
     [[nodiscard]] auto pluginStopping(const QString &plugin_id) const -> bool;
     [[nodiscard]] auto pluginStopPending(const QString &plugin_id) const -> bool;
@@ -78,6 +80,10 @@ public:
     [[nodiscard]] auto pluginName(const QString &plugin_id) const -> QString;
     [[nodiscard]] auto pluginDescription(const QString &plugin_id) const -> QString;
     [[nodiscard]] auto pluginMetadata(const QString &plugin_id) const -> QMap<QString, QString>;
+    // Who stands for an external plugin and what the store says of it, as last read.
+    [[nodiscard]] auto pluginMark(const QString &plugin_id) const -> PluginMark;
+    // An external plugin nobody trusted reviewed runs `module`.
+    [[nodiscard]] auto isUnreviewed(IModule *module) const -> bool;
     // Why the plugin failed to load, empty when it did not fail.
     [[nodiscard]] auto pluginLoadError(const QString &plugin_id) const -> QString;
     // The open accounts that close with the plugin.
@@ -133,6 +139,8 @@ signals:
     void pluginDataRemoved(QString plugin_id, QString error);
     void pluginStateChanged();
     void pluginEnableFinished(QString plugin_id, QString error);
+    // The store's alerts stop these plugins, which ran or were about to.
+    void pluginsFlagged(QStringList plugin_ids);
 
 public slots:
     void onPluginAccessSaved(uint64_t revision, const QString &error);
@@ -173,6 +181,9 @@ protected:
     void finishPluginScan(const PluginStateJob &job);
     void applyPluginState(const PluginStateJob &job);
     void applyEnabledPlugins();
+    // Stops what the store's alerts stop, before anything is loaded.
+    void stopFlaggedPlugins();
+    auto requestEnable(const QString &plugin_id, bool accept_stop) -> bool;
     void finishPluginEnable(const PluginStateJob &job);
     // Saves whether the plugin, now running, keeps accounts, when it is not known yet.
     void saveKeepsAccounts(const QString &plugin_id);
@@ -211,6 +222,7 @@ private:
         plugin::Access access;
         std::optional<plugin::Access> answered_access;
         QMap<QString, QString> meta;
+        PluginMark mark{};
         // The description its own catalogs give, by locale.
         QHash<QString, QString> descriptions;
         // The loaded library of an external plugin, null until loaded.
@@ -295,6 +307,8 @@ private:
     // Desired enable state from the same checked snapshot as the removal phases.
     QSet<QString> m_enabled_snapshot;
     QSet<QString> m_access_snapshot;
+    // Stopped by an alert, not told yet.
+    QStringList m_flagged;
     // The plugins whose last run kept no accounts.
     QSet<QString> m_accountless;
 
@@ -305,6 +319,7 @@ private:
         quint64 revision = 0;
         bool clear_errors = false;
         bool keeps_accounts = true;
+        bool accepts_stop = false;
     };
 
     QList<StateRequest> m_state_requests;

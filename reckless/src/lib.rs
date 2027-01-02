@@ -27,6 +27,7 @@ pub mod lang_catalog;
 pub mod money;
 pub mod musig;
 pub mod plugin_bundle;
+pub mod plugin_store;
 pub mod policy;
 mod psbt_identity;
 pub mod psbt_transfer;
@@ -314,6 +315,7 @@ mod ffi {
     pub struct PluginMetadata {
         pub id: String,
         pub fields: Vec<PluginMetadataField>,
+        pub mark: PluginMark,
         pub descriptions: Vec<PluginDescription>,
     }
 
@@ -1780,12 +1782,162 @@ mod ffi {
         pub error: String,
     }
 
-    /// What installing a dropped plugin gave.
+    /// This Reckless, as a plugin library must fit it.
+    #[derive(Debug, Clone)]
+    pub struct PluginHost {
+        /// The interface's exact IID.
+        pub iid: String,
+        pub qt_major: u8,
+        pub qt_minor: u8,
+        pub arch_requirements: u8,
+    }
+
+    /// Who stands for a plugin. A signature by a disabled key counts for nothing.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PluginTrust {
+        Unsigned,
+        /// Signed by its author only.
+        External,
+        /// Reviewed by a key built in Reckless.
+        Reviewed,
+    }
+
+    /// Why the store's alerts stop a plugin.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PluginStop {
+        None,
+        Malicious,
+        /// A key that signed it is disabled, and no other trusted one reviewed it.
+        Key,
+    }
+
+    /// Whether a plugin may be installed.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PluginAdmission {
+        Install,
+        /// Once the user is warned that it is not reviewed.
+        Confirm,
+        Malicious,
+        /// Not reviewed, and the settings refuse it, or the store lists it unsigned.
+        Unreviewed,
+        /// It would replace the plugin of another author.
+        OtherAuthor,
+    }
+
+    /// What the Plugin Manager says of an installed plugin.
+    #[derive(Debug, Clone)]
+    pub struct PluginMark {
+        pub trust: PluginTrust,
+        pub stop: PluginStop,
+        /// The user runs it in spite of `stop`.
+        pub is_accepted: bool,
+        /// The build opened last must stop: an update leaves it running.
+        pub is_opened_stopped: bool,
+        /// It came from the store, which does not list it any more.
+        pub is_unlisted: bool,
+        /// The version the store would replace it with, empty for none.
+        pub update: String,
+    }
+
+    /// What installing a plugin gave.
     #[derive(Debug, Clone)]
     pub struct PluginInstallResult {
         pub is_ok: bool,
         pub plugin_id: String,
+        pub name: String,
+        pub version: String,
+        /// Given back to confirm this very build.
+        pub digest: String,
+        pub trust: PluginTrust,
+        pub stop: PluginStop,
+        /// Why it was not installed, when `error` is empty.
+        pub admission: PluginAdmission,
         pub error: String,
+    }
+
+    /// When the store's list is downloaded, besides when asked.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StoreRefresh {
+        Manual,
+        Startup,
+        /// Every 10 minutes.
+        Periodic,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct StoreSettings {
+        pub refresh: StoreRefresh,
+        /// Whether a plugin nobody trusted reviewed may be dropped in.
+        pub allow_unreviewed: bool,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StoreCategory {
+        Account,
+        Chain,
+        Feed,
+        Signer,
+        Theme,
+        Tool,
+        Translation,
+    }
+
+    /// Whether a version runs on this Reckless.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StoreFit {
+        Fits,
+        OtherInterface,
+        OtherPlatform,
+    }
+
+    /// One version of a listed plugin.
+    #[derive(Debug, Clone)]
+    pub struct StoreVersion {
+        pub version: String,
+        pub author_key: String,
+        pub access: PluginGrantedAccess,
+        pub changes: String,
+        pub fit: StoreFit,
+        /// The interface it was built for, empty for a plugin that only translates the app.
+        pub iid: String,
+        pub size: u64,
+        /// Given back to confirm this very build.
+        pub digest: String,
+        /// As the list says: the bundle is checked once downloaded.
+        pub trust: PluginTrust,
+        pub stop: PluginStop,
+        pub admission: PluginAdmission,
+        pub is_installed: bool,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct StorePlugin {
+        pub id: String,
+        pub name: String,
+        pub summary: String,
+        pub category: StoreCategory,
+        pub license: String,
+        pub repository: String,
+        pub author: String,
+        /// Markdown, written by the author.
+        pub description: String,
+        /// Empty when it is not installed.
+        pub installed_version: String,
+        /// The version that would replace the one installed, empty for none.
+        pub update: String,
+        /// Newest first.
+        pub versions: Vec<StoreVersion>,
+    }
+
+    /// The store as last downloaded.
+    #[derive(Debug, Clone)]
+    pub struct PluginStoreView {
+        pub is_ok: bool,
+        pub error: String,
+        pub settings: StoreSettings,
+        /// Unix time, 0 when the list was never downloaded.
+        pub fetched_at: u64,
+        pub plugins: Vec<StorePlugin>,
     }
 
     /// One translation catalog of a plugin, by file name (`reckless_en.lang`).
@@ -2638,14 +2790,10 @@ mod ffi {
 
         /// Seals the plugin bundle dropped at `path`, whatever its file name, into the
         /// state once its library is admitted for the host, as `plugin_admission`,
-        /// replacing an earlier version of it.
-        fn plugin_install(
-            path: String,
-            expected_iid: String,
-            qt_major: u8,
-            qt_minor: u8,
-            arch_requirements: u8,
-        ) -> PluginInstallResult;
+        /// replacing an earlier version of it. One that needs the user's word is sealed
+        /// once `confirmed` is the digest answered first.
+        fn plugin_install(path: String, confirmed: String, host: PluginHost)
+            -> PluginInstallResult;
 
         fn plugin_admission(
             bytes: &[u8],
@@ -2660,7 +2808,23 @@ mod ffi {
 
         /// Every installed plugin's sidecar, as JSON text.
         fn plugin_bundles() -> Vec<String>;
-        fn plugin_metadata() -> Vec<PluginMetadata>;
+        fn plugin_metadata(host: PluginHost) -> Vec<PluginMetadata>;
+
+        /// The store as last downloaded, against what is installed. Disk I/O.
+        fn plugin_store_view(host: PluginHost) -> PluginStoreView;
+        /// Downloads the store's list and its alerts. Blocks on the network.
+        fn plugin_store_refresh() -> String;
+        fn plugin_store_set_settings(settings: StoreSettings) -> String;
+        /// Downloads and installs a listed version, as `plugin_install`. Blocks on the
+        /// network.
+        fn plugin_store_install(
+            plugin_id: String,
+            version: String,
+            confirmed: String,
+            host: PluginHost,
+        ) -> PluginInstallResult;
+        /// Lets an installed plugin run in spite of the alert that stopped it.
+        fn plugin_accept_stop(plugin_id: String) -> String;
 
         /// The library and catalogs of the installed plugin `plugin_id`.
         fn plugin_library(plugin_id: String) -> PluginLibraryResult;
@@ -4614,20 +4778,22 @@ pub use ffi::{
     MusigCoinLock, MusigCoinLocks, MusigCoinPath, MusigCreationRequest, MusigFinalizeResult,
     MusigPathLock, MusigRound, MusigSignerRoute, MusigSpendLeaf, Network, Notification,
     NotificationFlag, Output, PluginAccess, PluginAccessHistory, PluginAccessRequest,
-    PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess, PluginMetadata,
-    PluginMetadataField, PluginMetadataKind, PluginRemovalEntry, PluginRemovalListResult,
-    PluginRemovalPhase, PolicyCompileResult, PolicyDraft, PolicyDraftError, PolicyDraftResult,
-    PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath, PolicyReview,
-    PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport, PsbtFileResult,
-    PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult, QrResponseKind,
-    ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults, RetryDecision,
-    RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput, RustSelectedInput,
-    RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails, RustTxIo,
-    RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
+    PluginAdmission, PluginAppCatalog, PluginDescription, PluginGrant, PluginGrantedAccess,
+    PluginHost, PluginInstallResult, PluginMark, PluginMetadata, PluginMetadataField,
+    PluginMetadataKind, PluginRemovalEntry, PluginRemovalListResult, PluginRemovalPhase,
+    PluginStop, PluginStoreView, PluginTrust, PolicyCompileResult, PolicyDraft, PolicyDraftError,
+    PolicyDraftResult, PolicyDurationUnit, PolicyKey, PolicyKeyType, PolicyLocktime, PolicyPath,
+    PolicyReview, PolicyReviewKey, PolicyReviewPath, PolicySemantic, PolicySpec, PsbtExport,
+    PsbtFileResult, PsbtPayloadResult, PsbtValidation, QrErrorKind, QrMessageResult,
+    QrResponseKind, ReceiveAddress, ReceiveAddressResult, ReceiveKind, RegtestDefaults,
+    RetryDecision, RustChainTip, RustCoin, RustDeviceRegistration, RustExternalInput,
+    RustSelectedInput, RustSpendCoin, RustSpendLock, RustSpendVariant, RustTx, RustTxDetails,
+    RustTxIo, RustWalletRegistration, SavedPsbtAttempt, SavedPsbtAttemptState, SavedPsbtEntry,
     SavedPsbtImport, SavedPsbtInput, SavedPsbtList, SavedPsbtMutation, SavedPsbtRecord,
     SavedPsbtReset, SavedPsbtRestore, SendAmounts, SignResult, SigningCandidate, SigningPlan,
     SigningProgress, SigningStage, SpCreationRequest, SpendAvailability, SpendCoinStatus,
-    SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity, TransactionSimulation,
+    SpendCoinsResult, SpendError, SpendLockKind, SpendMaturity, StoreCategory, StoreFit,
+    StorePlugin, StoreRefresh, StoreSettings, StoreVersion, TransactionSimulation,
     TransactionTemplate, UnsignedPsbt,
 };
 pub use hwi::{new_hwi_service, HwiPoll, HwiReceiver, HwiService};
@@ -4669,8 +4835,11 @@ pub use musig::{
     new_musig_account_offline, validate_musig_descriptor, MusigAccount, MUSIG_PLUGIN_ID,
 };
 pub use plugin_bundle::{
-    plugin_app_catalogs, plugin_bundles, plugin_install, plugin_library, plugin_metadata,
-    plugin_remove,
+    plugin_accept_stop, plugin_app_catalogs, plugin_bundles, plugin_install, plugin_library,
+    plugin_metadata, plugin_remove,
+};
+pub use plugin_store::{
+    plugin_store_install, plugin_store_refresh, plugin_store_set_settings, plugin_store_view,
 };
 pub use policy::{
     bip87_account_path, compile_policy, policy_duration_blocks, policy_threshold, preview_policy,

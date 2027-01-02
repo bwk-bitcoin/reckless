@@ -91,6 +91,8 @@ set(RECKLESS_APP_SOURCES
     src/host/PluginRegistry.cpp
     src/host/PluginStateJob.h
     src/host/PluginStateJob.cpp
+    src/host/PluginStore.h
+    src/host/PluginStore.cpp
     src/host/ServiceAssembly.h
     src/host/ServiceAssembly.cpp
     src/host/UnsupportedServices.h
@@ -132,6 +134,8 @@ set(RECKLESS_APP_SOURCES
     src/catalog/Variants.cpp
     src/catalog/display/Label.h
     src/catalog/display/Label.cpp
+    src/catalog/display/Markdown.h
+    src/catalog/display/Markdown.cpp
     src/catalog/inputs/Input.h
     src/catalog/inputs/Input.cpp
     src/catalog/inputs/DateTimeInput.h
@@ -311,12 +315,16 @@ set(RECKLESS_APP_SOURCES
     src/views/MenuTab.cpp
     src/views/PluginsTab.h
     src/views/PluginsTab.cpp
+    src/views/PluginTrust.h
+    src/views/PluginTrust.cpp
     src/views/modals/AppSettings.h
     src/views/modals/AppSettings.cpp
     src/views/modals/AccessSettings.h
     src/views/modals/AccessSettings.cpp
     src/views/modals/appsettings/SectionFlow.h
     src/views/modals/appsettings/SectionFlow.cpp
+    src/views/modals/appsettings/StoreFlow.h
+    src/views/modals/appsettings/StoreFlow.cpp
     src/modules/sp/modals/CreateAccount.h
     src/modules/sp/modals/CreateAccount.cpp
     src/views/modals/ScanAddress.h
@@ -389,6 +397,8 @@ set(RECKLESS_APP_SOURCES
     src/views/modals/ConfirmDelete.cpp
     src/views/modals/DisablePlugin.h
     src/views/modals/DisablePlugin.cpp
+    src/views/modals/PluginWarning.h
+    src/views/modals/PluginWarning.cpp
     src/views/modals/RemovePlugin.h
     src/views/modals/RemovePlugin.cpp
     src/views/modals/PluginAccessPrompt.h

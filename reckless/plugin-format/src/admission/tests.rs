@@ -1,4 +1,4 @@
-use crate::admission::{inspect, Compatibility};
+use crate::admission::{inspect, Compatibility, Fit};
 use serde_cbor::Value;
 use std::collections::BTreeMap;
 
@@ -796,5 +796,37 @@ fn a_plugin_built_for_silent_is_refused_with_a_rebuild_message() {
         &elf_note(&record),
         "linux",
         "built for Silent (dev.silent.IPlugin/1.0): rebuild it for Reckless",
+    );
+}
+
+#[test]
+fn a_bundle_fits_the_host_its_library_is_admitted_on() {
+    let edited = |os: &str, edit: fn(&mut Compatibility)| {
+        let mut target = host(os);
+        edit(&mut target);
+        target.fit(&host(os))
+    };
+    for (edit, fit) in [
+        ((|_| ()) as fn(&mut Compatibility), Fit::Fits),
+        (|t| t.qt_minor = 6, Fit::Fits),
+        (|t| t.arch_requirements = 0, Fit::Fits),
+        (|t| t.qt_minor = 9, Fit::OtherPlatform),
+        (|t| t.qt_major = 5, Fit::OtherPlatform),
+        (|t| t.arch_requirements = 2, Fit::OtherPlatform),
+        (|t| t.target_os = "macos".into(), Fit::OtherPlatform),
+        (|t| t.target_arch = "aarch64".into(), Fit::OtherPlatform),
+        (
+            |t| t.iid = "dev.reckless.IPlugin/1.1".into(),
+            Fit::OtherInterface,
+        ),
+    ] {
+        assert_eq!(edited("linux", edit), fit);
+    }
+    let debug: fn(&mut Compatibility) = |t| t.arch_requirements |= 0x80;
+    assert_eq!(edited("linux", debug), Fit::Fits);
+    assert_eq!(
+        edited("windows", debug),
+        Fit::OtherPlatform,
+        "a debug build does not load in a release one there"
     );
 }

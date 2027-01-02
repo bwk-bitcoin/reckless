@@ -191,6 +191,33 @@ auto btnRetryDisablePlugin() -> Button * {
                  .width = BtnWidth::M});
 }
 
+auto btnGetPlugins() -> Button * {
+    return make(
+        {.role = ButtonRole::Default, .label = TR("btn-get-plugins"), .width = BtnWidth::Auto});
+}
+
+auto btnUpdatePluginsList() -> Button * {
+    return make({.role = ButtonRole::Default,
+                 .label = TR("btn-update-plugins-list"),
+                 .width = BtnWidth::Auto});
+}
+
+auto btnInstallPlugin() -> Button * {
+    return make(
+        {.role = ButtonRole::Primary, .label = TR("btn-install-plugin"), .width = BtnWidth::L});
+}
+
+auto btnInstallAnyway() -> Button * {
+    return make({.role = ButtonRole::Destructive,
+                 .label = TR("btn-install-anyway"),
+                 .width = BtnWidth::Auto});
+}
+
+auto btnRunAnyway() -> Button * {
+    return make(
+        {.role = ButtonRole::Destructive, .label = TR("btn-run-anyway"), .width = BtnWidth::Auto});
+}
+
 auto btnPluginAccess() -> Button * {
     return make({.role = ButtonRole::Default,
                  .label = TR("btn-plugin-access"),
@@ -951,6 +978,30 @@ auto pillAddrNoScreen() -> Badge * {
 
 auto pillPluginUnloading() -> Badge * {
     return makePill(Badge::Role::Off, TR("pill-unloading"), PillWidth::L);
+}
+
+auto pillPluginReviewed() -> Badge * {
+    return makePill(Badge::Role::Success, TR("pill-plugin-reviewed"), PillWidth::Auto);
+}
+
+auto pillPluginExternal() -> Badge * {
+    return makePill(Badge::Role::Warning, TR("pill-plugin-external"), PillWidth::Auto);
+}
+
+auto pillPluginUnsigned() -> Badge * {
+    return makePill(Badge::Role::Error, TR("pill-plugin-unsigned"), PillWidth::Auto);
+}
+
+auto pillPluginStopped() -> Badge * {
+    return makePill(Badge::Role::Error, TR("pill-plugin-stopped"), PillWidth::Auto);
+}
+
+auto pillPluginUnlisted() -> Badge * {
+    return makePill(Badge::Role::Warning, TR("pill-plugin-unlisted"), PillWidth::Auto);
+}
+
+auto pillPluginUpdate(const QString &version) -> Badge * {
+    return makePill(Badge::Role::Neutral, TR("pill-plugin-update").arg(version), PillWidth::Auto);
 }
 
 auto pillTxUnconfirmed() -> Badge * {

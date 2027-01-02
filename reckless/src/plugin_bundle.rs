@@ -1,10 +1,10 @@
 //! External plugins, kept in the app state like everything else (ws-plaude/silent#41).
 //!
 //! A plugin enters only through `install`, from the bundle the user dropped in the
-//! app, whatever its file name (ws-plaude/silent#69). The bundle is a ZIP holding a
-//! root `manifest.json`, one library under `payload/` and the translation catalogs
-//! under `i18n/` the manifest declares, nothing else. A plugin that only translates
-//! the app has no library. It is read in memory, its library admitted without running
+//! app, whatever its file name (ws-plaude/silent#69), or downloaded from the store. The
+//! bundle is a ZIP holding a root `manifest.json`, one library under `payload/` and the
+//! translation catalogs under `i18n/` the manifest declares, nothing else. A plugin that
+//! only translates the app has no library. It is read in memory, its library admitted without running
 //! it and its app catalogs checked, then sealed into one installed bundle,
 //! `plugins/<opaque>.bip138`. Nothing else under `~/.reckless/plugins/` is ever read, so
 //! a library swapped on disk is not loaded: the host loads the bytes `library`
@@ -14,6 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use base64::prelude::BASE64_STANDARD;
@@ -32,11 +33,12 @@ use crate::{
     app_state::{self, RemovalPhase},
     config::datadir,
     ffi::{
-        AppCatalogEntry, PluginAppCatalog, PluginCatalog, PluginDescription, PluginGrantedAccess,
-        PluginInstallResult, PluginLibraryResult, PluginMetadata, PluginMetadataField,
-        PluginMetadataKind,
+        AppCatalogEntry, PluginAdmission, PluginAppCatalog, PluginCatalog, PluginDescription,
+        PluginGrantedAccess, PluginHost, PluginInstallResult, PluginLibraryResult, PluginMetadata,
+        PluginMetadataField, PluginMetadataKind, PluginStop, PluginTrust,
     },
     lang_catalog,
+    plugin_store::{Build, Signers, Store},
     state_crypt::{self, SEALED_EXTENSION},
 };
 
@@ -44,14 +46,18 @@ use crate::{
 pub const PLUGINS_DIR: &str = "plugins";
 /// The sealed bundle's own format. One of another version is not read: the plugin is
 /// imported again.
-const BUNDLE_VERSION: u32 = 3;
+const BUNDLE_VERSION: u32 = 4;
 
 /// The entry of a plugin's own catalogs translating the manifest's description.
 const DESCRIPTION_ID: &str = "plugin-description";
 
+/// The build of each plugin opened last, by plugin id, its files left out: the one that may
+/// still run once an update is installed.
+static OPENED: Mutex<BTreeMap<String, Bundle>> = Mutex::new(BTreeMap::new());
+
 /// One installed plugin, as sealed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Bundle {
+pub(crate) struct Bundle {
     version: u32,
     /// The manifest, as the plugin ships it: its `id`, `name`, `version`...
     sidecar: serde_json::Map<String, serde_json::Value>,
@@ -67,6 +73,8 @@ struct Bundle {
     digest: sha256::Hash,
     /// Checked when the bundle was installed. Nothing for an unsigned one.
     signatures: Option<Signatures>,
+    /// Downloaded from the store, and not dropped in by hand.
+    from_store: bool,
     /// What the plugin may ask the user for.
     access: BTreeSet<Access>,
     /// What the version the user answered last may ask, when they are asked again for it
@@ -111,7 +119,7 @@ fn sidecar_id(sidecar: &serde_json::Map<String, serde_json::Value>) -> Option<St
 
 /// Checks what only this app can, its texts an app catalog translates, and makes the
 /// bundle to seal.
-fn sealed(contents: Contents) -> Result<Bundle, String> {
+fn sealed(contents: Contents, from_store: bool) -> Result<Bundle, String> {
     let sidecar = match serde_json::to_value(&contents.manifest).map_err(|e| e.to_string())? {
         serde_json::Value::Object(sidecar) => sidecar,
         _ => return Err("manifest is not a JSON object".into()),
@@ -140,6 +148,7 @@ fn sealed(contents: Contents) -> Result<Bundle, String> {
         app_catalogs,
         digest: contents.digest,
         signatures: contents.signatures,
+        from_store,
         access: contents.manifest.access.into_iter().collect(),
         answered_access: None,
     })
@@ -158,6 +167,38 @@ impl Bundle {
         self.signatures
             .as_ref()
             .map(|signatures| signatures.author.key)
+    }
+
+    fn text(&self, field: &str) -> &str {
+        self.sidecar
+            .get(field)
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+    }
+
+    fn without_files(&self) -> Self {
+        Self {
+            version: self.version,
+            sidecar: self.sidecar.clone(),
+            library_name: self.library_name.clone(),
+            library: String::new(),
+            catalogs: BTreeMap::new(),
+            app_catalogs: Vec::new(),
+            digest: self.digest,
+            signatures: self.signatures.clone(),
+            from_store: self.from_store,
+            access: self.access.clone(),
+            answered_access: None,
+        }
+    }
+
+    pub(crate) fn build(&self) -> Build<'_> {
+        Build {
+            id: self.text("id"),
+            version: self.text("version"),
+            digest: self.digest,
+            signers: Signers::of(self.signatures.as_ref()),
+        }
     }
 }
 
@@ -179,45 +220,97 @@ fn replace_access(bundle: &mut Bundle, installed: &Bundle) -> Result<Option<Stri
     Ok((answered && same).then_some(hash))
 }
 
-/// Seals the plugin bundle at `path` into the state once its library is admitted for
-/// `host`, replacing an earlier version of the same id. Answers its id. Nothing is
-/// written when any check fails.
-pub fn install(path: &Path, host: &Compatibility) -> Result<String, String> {
-    let bytes = read_file(path)?;
-    let in_bundle = |e: String| format!("{}: {e}", path.display());
-    let contents = Contents::read(&bytes, Some(host)).map_err(in_bundle)?;
+/// Seals the plugin `contents` into the state, replacing an earlier version of the same id,
+/// when its signatures allow it. One that needs the user's word is sealed once `confirmed`
+/// is its digest. Nothing is written otherwise, or when a check fails.
+pub fn install(
+    contents: Contents,
+    from_store: bool,
+    confirmed: &str,
+) -> Result<PluginInstallResult, String> {
     let id = contents.manifest.id.clone();
     let hash = sha256::Hash::hash(&contents.library).to_string();
-    let bundle = sealed(contents).map_err(in_bundle)?;
-    if let Some(answered) = publish(&id, bundle)? {
+    let (result, answered) = publish(sealed(contents, from_store)?, confirmed)?;
+    if let Some(answered) = answered {
         // Without them the user is only asked again.
         if let Err(error) = app_state::keep_plugin_answers(&id, &answered, &hash) {
             log::error!("the access answers of plugin '{id}' were not kept: {error}");
         }
     }
-    Ok(id)
+    Ok(result)
 }
 
-/// Seals `bundle` as the plugin `id`. Answers the library whose access answers it takes.
-fn publish(id: &str, mut bundle: Bundle) -> Result<Option<String>, String> {
+/// The bundle at `path`, its library admitted for `host`.
+fn read_dropped(path: &Path, host: &Compatibility) -> Result<Contents, String> {
+    Contents::read(&read_file(path)?, Some(host)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Seals `bundle` if it may be. Answers the library whose access answers it takes too.
+fn publish(
+    mut bundle: Bundle,
+    confirmed: &str,
+) -> Result<(PluginInstallResult, Option<String>), String> {
     let _publication = state_crypt::publication_guard();
     let _state = crate::storage::app_state_lock(&datadir())?;
-    if crate::app_state::plugin_removal_pending(id)? {
+    let id = bundle.text("id").to_string();
+    if crate::app_state::plugin_removal_pending(&id)? {
         return Err("plugin removal must be completed before reinstalling".into());
     }
-    let path = bundle_path(id)?;
-    let mut answered = None;
-    if path.exists() {
-        match read_bundle(&path).and_then(|installed| replace_access(&mut bundle, &installed)) {
-            Ok(hash) => answered = hash,
-            // It is replaced all the same, as a new plugin.
-            Err(error) => log::error!("plugin bundle: {error}"),
-        }
+    let path = bundle_path(&id)?;
+    let installed = if path.exists() {
+        // One that cannot be read is replaced all the same, as a new plugin.
+        read_bundle(&path)
+            .inspect_err(|error| log::error!("plugin bundle: {error}"))
+            .ok()
+    } else {
+        None
+    };
+
+    let store = Store::load()?;
+    let build = bundle.build();
+    let admission = store.admit(
+        &build,
+        installed.as_ref().map(Bundle::build).as_ref(),
+        bundle.from_store,
+    );
+    let mut result = PluginInstallResult {
+        is_ok: false,
+        name: bundle.text("name").to_string(),
+        version: build.version.to_string(),
+        digest: build.digest.to_string(),
+        trust: store.trust(&build.signers),
+        stop: store.stop(&build),
+        plugin_id: id,
+        admission,
+        error: String::new(),
+    };
+    match admission {
+        PluginAdmission::Install => {}
+        PluginAdmission::Confirm if confirmed == result.digest => store.accept(&build)?,
+        _ => return Ok((result, None)),
     }
+
+    let answered = match installed.map(|installed| replace_access(&mut bundle, &installed)) {
+        Some(Ok(hash)) => hash,
+        Some(Err(error)) => {
+            log::error!("plugin bundle: {error}");
+            None
+        }
+        None => None,
+    };
     let text = serde_json::to_string(&bundle).map_err(|e| e.to_string())?;
     fs::create_dir_all(datadir().join(PLUGINS_DIR)).map_err(|error| error.to_string())?;
     state_crypt::write_state_durable(&path, &text)?;
-    Ok(answered)
+    result.is_ok = true;
+    Ok((result, answered))
+}
+
+/// Lets the installed plugin `id` run in spite of the alert that stopped it.
+fn accept_stop(id: &str) -> Result<(), String> {
+    let _publication = state_crypt::publication_guard();
+    let _state = crate::storage::app_state_lock(&datadir())?;
+    let bundle = read_bundle(&bundle_path(id)?)?;
+    Store::load()?.accept(&bundle.build())
 }
 
 fn read_bundle(path: &Path) -> Result<Bundle, String> {
@@ -246,7 +339,7 @@ pub fn list() -> Vec<String> {
 }
 
 /// Every installed bundle that opens and matches its id, without its library.
-fn installed() -> Vec<Bundle> {
+pub(crate) fn installed() -> Vec<Bundle> {
     let dir = datadir().join(PLUGINS_DIR);
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
@@ -302,12 +395,27 @@ fn descriptions(catalogs: &BTreeMap<String, String>) -> Vec<PluginDescription> {
     descriptions
 }
 
-pub fn plugin_metadata() -> Vec<PluginMetadata> {
+pub fn plugin_metadata(host: PluginHost) -> Vec<PluginMetadata> {
+    let host = host.into();
+    let store = match Store::load() {
+        Ok(store) => store,
+        Err(error) => {
+            log::error!("plugin store: {error}");
+            return Vec::new();
+        }
+    };
+    let opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
     let mut result = Vec::new();
     for bundle in installed() {
         let Some(id) = sidecar_id(&bundle.sidecar) else {
             continue;
         };
+        let mark = store.mark(
+            &bundle.build(),
+            opened.get(&id).map(Bundle::build).as_ref(),
+            bundle.from_store,
+            &host,
+        );
         let mut fields = Vec::new();
         for (key, value) in bundle.sidecar {
             if key == "id" {
@@ -347,6 +455,7 @@ pub fn plugin_metadata() -> Vec<PluginMetadata> {
         result.push(PluginMetadata {
             id,
             fields,
+            mark,
             descriptions: descriptions(&bundle.catalogs),
         });
     }
@@ -354,12 +463,17 @@ pub fn plugin_metadata() -> Vec<PluginMetadata> {
     result
 }
 
-/// The library and catalogs of the plugin `id`.
+/// The library and catalogs of the plugin `id`, unless an alert stops it.
 pub fn open(id: &str) -> Result<Opened, String> {
     if !valid_name(id) {
         return Err(format!("invalid plugin id '{id}'"));
     }
     let bundle = read_bundle(&bundle_path(id)?)?;
+    Store::load()?.check_runs(&bundle.build())?;
+    OPENED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.to_string(), bundle.without_files());
     let library = BASE64_STANDARD
         .decode(bundle.library.as_bytes())
         .map_err(|e| format!("plugin '{id}': {e}"))?;
@@ -373,7 +487,7 @@ pub fn open(id: &str) -> Result<Opened, String> {
     })
 }
 
-fn granted(access: &BTreeSet<Access>) -> PluginGrantedAccess {
+pub(crate) fn granted(access: &BTreeSet<Access>) -> PluginGrantedAccess {
     PluginGrantedAccess {
         account: access.contains(&Access::Accounts),
         labels: access.contains(&Access::Labels),
@@ -432,33 +546,29 @@ fn remove_bundle(id: &str) -> Result<(), String> {
 
 // ===== Bridge =====
 
-pub fn plugin_install(
-    path: String,
-    expected_iid: String,
-    qt_major: u8,
-    qt_minor: u8,
-    arch_requirements: u8,
-) -> PluginInstallResult {
-    let host = Compatibility {
-        iid: expected_iid,
-        target_os: std::env::consts::OS.into(),
-        target_arch: std::env::consts::ARCH.into(),
-        qt_major,
-        qt_minor,
-        arch_requirements,
-    };
-    match install(Path::new(&path), &host) {
-        Ok(plugin_id) => PluginInstallResult {
-            is_ok: true,
-            plugin_id,
-            error: String::new(),
-        },
-        Err(error) => PluginInstallResult {
-            is_ok: false,
-            plugin_id: String::new(),
-            error,
-        },
+/// What a failed installation answers.
+pub(crate) fn failed(error: String) -> PluginInstallResult {
+    PluginInstallResult {
+        is_ok: false,
+        plugin_id: String::new(),
+        name: String::new(),
+        version: String::new(),
+        digest: String::new(),
+        trust: PluginTrust::Unsigned,
+        stop: PluginStop::None,
+        admission: PluginAdmission::Install,
+        error,
     }
+}
+
+pub fn plugin_install(path: String, confirmed: String, host: PluginHost) -> PluginInstallResult {
+    read_dropped(Path::new(&path), &host.into())
+        .and_then(|contents| install(contents, false, &confirmed))
+        .unwrap_or_else(failed)
+}
+
+pub fn plugin_accept_stop(plugin_id: String) -> String {
+    accept_stop(&plugin_id).err().unwrap_or_default()
 }
 
 pub fn plugin_bundles() -> Vec<String> {
@@ -506,7 +616,11 @@ pub fn plugin_app_catalogs() -> Vec<PluginAppCatalog> {
             Ok(path) if path.exists() => path,
             _ => continue,
         };
-        match read_bundle(&path) {
+        let bundle = read_bundle(&path).and_then(|bundle| {
+            Store::load()?.check_runs(&bundle.build())?;
+            Ok(bundle)
+        });
+        match bundle {
             Ok(bundle) => catalogs.extend(checked_app_catalogs(&id, bundle.app_catalogs)),
             Err(e) => log::error!("app catalogs of '{id}': {e}"),
         }
