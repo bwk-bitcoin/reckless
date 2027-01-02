@@ -69,7 +69,6 @@ const PROPRIETARY_KEY: &str = "silent";
 const KEYS_ENTRY: &str = "keys";
 const SAVED_PSBTS_ENTRY: &str = "saved_psbts";
 /// The index of the xpub SP backups are encrypted to, under the app's own path.
-/// The index 1 is the key of the Plugin Signer plugin.
 const SP_BACKUP_KEY_INDEX: u32 = 0;
 /// How many accounts' scan paths a backup that names no path is tried at: as many as the
 /// common paths of BIP138.
