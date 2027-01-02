@@ -23,7 +23,7 @@
     };
 
     bwk = {
-      url = "github:bwk-bitcoin/bwk/1f29c224d7693f2eb19f879c0536c5bb75a469ff";
+      url = "github:bwk-bitcoin/bwk/332becb1ee3575669252bd87f8bb3692cecb768a";
       flake = false;
     };
 
@@ -167,9 +167,9 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/bwk-bitcoin/bwk.git?rev=1f29c224d7693f2eb19f879c0536c5bb75a469ff"]
+[source."git+https://github.com/bwk-bitcoin/bwk.git?rev=332becb1ee3575669252bd87f8bb3692cecb768a"]
 git = "https://github.com/bwk-bitcoin/bwk.git"
-rev = "1f29c224d7693f2eb19f879c0536c5bb75a469ff"
+rev = "332becb1ee3575669252bd87f8bb3692cecb768a"
 replace-with = "vendored-sources"
 
 [source."git+https://github.com/pythcoiner/bip377.git?branch=sp_descriptor"]
