@@ -24,7 +24,7 @@ signals:
 
 public slots:
     void onItemClicked();
-    void onHostInstanceChanged(const QString &id);
+    void onOpenAccountsChanged();
     void onPluginRegistryChanged();
 
 protected:

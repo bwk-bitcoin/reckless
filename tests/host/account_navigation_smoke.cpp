@@ -26,6 +26,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QGraphicsEffect>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPixmap>
@@ -310,6 +311,36 @@ void openRemainingAccount(MainWindow &window, MenuTab &launcher, PluginRegistry 
 #endif
 
 #ifdef RECKLESS_CUSTOM_WIDGET_FIXTURE
+// The plugin's button is dimmed while the plugin is open, and only then, whichever way it
+// closes.
+void reopenedPlugin(MainWindow &window, PluginsTab &plugins, catalog::Tabs &tabs, IModule *module) {
+    const auto id = QStringLiteral("custom-widget-instance");
+    for (const bool by_tab : {true, true, false, false}) {
+        window.showTab(&plugins);
+        QApplication::processEvents();
+        auto *button = launcherButton(plugins, id);
+        require(button != nullptr && button->isEnabled() && button->graphicsEffect() == nullptr,
+                "a closed plugin can be opened from the Plugins tab");
+        click(button);
+        auto pages = window.findChildren<QPushButton *>(QStringLiteral("custom-plugin-widget"));
+        require(pages.size() == 1, "the plugin opens its page, once");
+        button = launcherButton(plugins, id);
+        require(button != nullptr && !button->isEnabled() && button->graphicsEffect() != nullptr,
+                "an open plugin is dimmed in the Plugins tab");
+        if (by_tab) {
+            emit tabs.tabCloseRequested(tabs.indexOf(pages.first()));
+        } else {
+            Host::get()->removeInstance(id, module);
+        }
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QApplication::processEvents();
+        require(window.findChild<QPushButton *>(QStringLiteral("custom-plugin-widget")) == nullptr,
+                "the plugin's page closes with it");
+    }
+    window.showTab(&plugins);
+    QApplication::processEvents();
+}
+
 void customWidget(MainWindow &window) {
     QFile library(QString::fromUtf8(RECKLESS_CUSTOM_WIDGET_FIXTURE));
     require(library.open(QIODevice::ReadOnly), "read external widget fixture");
@@ -317,6 +348,8 @@ void customWidget(MainWindow &window) {
                           QStringLiteral("Custom widget fixture"), library.readAll())
                 .is_ok,
             "install SDK-only fixture");
+    // After the window is made, as main() does.
+    AppController::get()->initState();
     auto *registry = AppController::get()->pluginRegistry();
     rescanPluginsAndWait(registry);
     QPointer<MenuTab> launcher = window.findChild<MenuTab *>();
@@ -343,6 +376,7 @@ void customWidget(MainWindow &window) {
         require(tabs->currentWidget() == plugins, "the Plugins tab shows once it lists a plugin");
         require(launcherButton(*plugins, QStringLiteral("boundary-sp")) == nullptr,
                 "the Plugins tab lists no account");
+        reopenedPlugin(window, *plugins, *tabs, module);
         auto *button = launcherButton(*plugins, QStringLiteral("custom-widget-instance"));
         require(button != nullptr && button->isEnabled(),
                 "the Plugins tab lists the reloaded fixture");

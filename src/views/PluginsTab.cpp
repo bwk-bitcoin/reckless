@@ -3,7 +3,6 @@
 #include "AppController.h"
 #include "catalog/Button.h"
 #include "catalog/ClearRows.h"
-#include "host/Host.h"
 #include "host/PluginRegistry.h"
 #include "i18n/Tr.h"
 #include "views/LauncherEntries.h"
@@ -23,16 +22,11 @@ void PluginsTab::init() {
 
 void PluginsTab::doConnect() {
     auto *controller = AppController::get();
+    connect(controller, &AppController::openAccountsChanged, this,
+            &PluginsTab::onOpenAccountsChanged, qontrol::UNIQUE);
     if (controller != nullptr && controller->pluginRegistry() != nullptr) {
         connect(controller->pluginRegistry(), &PluginRegistry::enabledPluginsChanged, this,
                 &PluginsTab::onPluginRegistryChanged, qontrol::UNIQUE);
-    }
-    auto *host = Host::get();
-    if (host != nullptr && host->events() != nullptr) {
-        connect(host->events(), &HostEvents::instanceRegistered, this,
-                &PluginsTab::onHostInstanceChanged, qontrol::UNIQUE);
-        connect(host->events(), &HostEvents::instanceRemoved, this,
-                &PluginsTab::onHostInstanceChanged, qontrol::UNIQUE);
     }
 }
 
@@ -76,7 +70,7 @@ void PluginsTab::onItemClicked() {
     views::openLauncherEntry(sender(), TR("plugins-tab-closing-title"));
 }
 
-void PluginsTab::onHostInstanceChanged([[maybe_unused]] const QString &id) {
+void PluginsTab::onOpenAccountsChanged() {
     rebuildRows();
 }
 

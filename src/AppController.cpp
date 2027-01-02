@@ -270,6 +270,7 @@ void AppController::showKeysTab() {
 
 auto AppController::onHostInstanceRemoved(const QString &id) -> void {
     m_open_accounts.remove(id);
+    emit openAccountsChanged(id);
     applyPersistedThemeAtStartup();
     if (m_plugin_registry != nullptr && m_plugin_registry->accountDeletionPending(id)) {
         return;
@@ -280,6 +281,7 @@ auto AppController::onHostInstanceRemoved(const QString &id) -> void {
 
 auto AppController::onHostInstanceRegistered(const QString &id) -> void {
     m_open_accounts.insert(id);
+    emit openAccountsChanged(id);
     applyPersistedThemeAtStartup();
     listAccounts();
 }

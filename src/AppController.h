@@ -43,6 +43,9 @@ public:
 
 signals:
     void accountList(QList<QString>);
+    // isAccountOpen() changed for `id`. What shows it listens to this, not to the host's
+    // instance signals, which may come before the change.
+    void openAccountsChanged(const QString &id);
 
 public slots:
     void initState();

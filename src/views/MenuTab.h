@@ -34,7 +34,7 @@ public slots:
     void onTrashClicked();
     void onDeleteConfirmed();
     void onAccountDeletionFinished(IModule *module, const QString &id, const QString &error);
-    void onHostInstanceChanged(const QString &id);
+    void onOpenAccountsChanged(const QString &id);
     void onHostSettingsChanged();
     void onPluginRegistryChanged();
     void onRefreshLauncherItems();

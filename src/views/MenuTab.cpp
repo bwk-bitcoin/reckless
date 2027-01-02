@@ -45,6 +45,8 @@ void MenuTab::doConnect() {
     connect(m_create_btn, &QPushButton::clicked, this, &MenuTab::onCreateClicked, qontrol::UNIQUE);
     connect(controller, &AppController::accountList, this, &MenuTab::onAccountList,
             qontrol::UNIQUE);
+    connect(controller, &AppController::openAccountsChanged, this, &MenuTab::onOpenAccountsChanged,
+            qontrol::UNIQUE);
     if (controller != nullptr && controller->pluginRegistry() != nullptr) {
         connect(controller->pluginRegistry(), &PluginRegistry::enabledPluginsChanged, this,
                 &MenuTab::onPluginRegistryChanged, qontrol::UNIQUE);
@@ -52,10 +54,6 @@ void MenuTab::doConnect() {
                 &MenuTab::onAccountDeletionFinished, qontrol::UNIQUE);
     }
     if (m_host_events != nullptr) {
-        connect(m_host_events, &HostEvents::instanceRegistered, this,
-                &MenuTab::onHostInstanceChanged, qontrol::UNIQUE);
-        connect(m_host_events, &HostEvents::instanceRemoved, this, &MenuTab::onHostInstanceChanged,
-                qontrol::UNIQUE);
         connect(m_host_events, &HostEvents::settingSectionsChanged, this,
                 &MenuTab::onHostSettingsChanged, qontrol::UNIQUE);
     }
@@ -166,11 +164,10 @@ void MenuTab::onRefreshLauncherItems() {
     rebuildRows();
 }
 
-void MenuTab::onHostInstanceChanged(const QString &id) {
+void MenuTab::onOpenAccountsChanged(const QString &id) {
     if (AppController::get()->pluginRegistry()->accountDeletionPending(id)) {
         return;
     }
-    AppController::get()->listAccounts();
     onRefreshLauncherItems();
 }
 
