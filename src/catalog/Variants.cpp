@@ -500,7 +500,7 @@ auto btnRevealMnemonic() -> Button * {
                  .label = TR("btn-reveal-mnemonic"),
                  .icon = icon::eye,
                  .iconSize = 16,
-                 .width = BtnWidth::XL});
+                 .width = BtnWidth::Auto});
 }
 
 auto btnScanAgain() -> Button * {
@@ -530,7 +530,7 @@ auto btnDelete() -> Button * {
 
 auto btnRemoveKey() -> Button * {
     return make(
-        {.role = ButtonRole::Destructive, .label = TR("btn-remove-key"), .width = BtnWidth::M});
+        {.role = ButtonRole::Destructive, .label = TR("btn-remove-key"), .width = BtnWidth::Auto});
 }
 
 auto btnAddLabel() -> Button * {

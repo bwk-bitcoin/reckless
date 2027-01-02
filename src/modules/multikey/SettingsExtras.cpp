@@ -297,16 +297,15 @@ void SettingsExtras::initRescan() {
     m_rescan_status = new catalog::Label;
     m_rescan_status->setWordWrap(true);
     m_rescan_status->setVisible(false);
-    m_rescan =
-        (new qontrol::Column)
-            ->spacing(resolve(Spacing::S))
-            ->push(new catalog::Label(TR("musig-rescan-label"), catalog::LabelRole::InputLabel))
-            ->push((new qontrol::Row)
-                       ->spacing(resolve(Spacing::S))
-                       ->push(m_rescan_input)
-                       ->push(m_rescan_btn)
-                       ->pushSpacer())
-            ->push(m_rescan_status);
+    m_rescan = (new qontrol::Column)
+                   ->spacing(resolve(Spacing::S))
+                   ->push(new catalog::Label(TR("musig-rescan-label"), catalog::LabelRole::Body))
+                   ->push((new qontrol::Row)
+                              ->spacing(resolve(Spacing::S))
+                              ->push(m_rescan_input)
+                              ->push(m_rescan_btn)
+                              ->pushSpacer())
+                   ->push(m_rescan_status);
     m_rescan->setVisible(m_backend != nullptr);
 }
 

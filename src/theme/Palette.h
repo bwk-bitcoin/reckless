@@ -105,7 +105,7 @@ namespace metric {
 // 211.83 proportions kept.
 const int MENU_LOGO_WIDTH = 300;
 const int MENU_LOGO_HEIGHT = 76;
-const int SIDEBAR_WIDTH = 200;
+const int SIDEBAR_WIDTH = 220;
 const int STATUS_BAR_HEIGHT = 30;
 const int CHECKBOX_BOX = 18;
 const int TOGGLE_WIDTH = 40;
